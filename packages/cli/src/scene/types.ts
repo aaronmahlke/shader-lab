@@ -67,6 +67,12 @@ export type Shot = {
   comp?: string;
   /** Next shot starts this many seconds before this one ends. */
   overlap_next?: number;
+  /**
+   * How this shot comes IN from the previous one, over their overlap (previous shot's overlap_next):
+   * whip-left / whip-right / whip-up / whip-down: both slide together (motion blur makes it a whip pan).
+   * The direction is where the content moves (whip-left: old slides out left, new comes in from the right).
+   */
+  transition?: "whip-left" | "whip-right" | "whip-up" | "whip-down" | { type: string; ease?: [number, number, number, number] };
   camera?: ShotCamera;
   /** Layer scale over the shot (e.g. [1, 1.02]). */
   scale?: [number, number];

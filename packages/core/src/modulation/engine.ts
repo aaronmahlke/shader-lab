@@ -111,14 +111,18 @@ export class ModulationEngine {
     return this.hasParents;
   }
 
-  /** World transform through the parent chain at the sampled time (cached per frame). */
-  worldTransform(layer: LayerInstance, read: LocalReader): WorldTransform {
+  /**
+   * World transform through the parent chain (cached per frame). Callers reading OTHER times (motion-blur
+   * shutter open/close, cloner stagger) must pass their own cache: one shared cache returned the same
+   * world position for every time, so parented layers never got motion blur.
+   */
+  worldTransform(layer: LayerInstance, read: LocalReader, cache: Map<string, WorldTransform> = this.worldCache): WorldTransform {
     return resolveWorldTransform(
       layer,
       (id) => this.layersById.get(id),
       read,
       this.aspect,
-      this.worldCache,
+      cache,
       (parent, point) =>
         attachPointOffset(parent, point as AttachPoint, read, this.measure, this.compWidth, this.compHeight),
     );

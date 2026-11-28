@@ -40,6 +40,10 @@ export function createAnimatedModulationFn(
 
   /** Keyframe evaluation at time `t` (staggered cloner copies read at an earlier t). */
   function evaluatorAt(t: number): Evaluator {
+    // World transforms depend on time. Each evaluator (one per fn and time) keeps its own cache: motion blur
+    // builds separate fns for shutter open / close on the SAME engine, and a shared cache gave them all the
+    // same parent-chain position (parented layers never blurred).
+    const worldCache = new Map<string, ReturnType<typeof engine.worldTransform>>();
     const direct: ModulationFn = (layerId, paramName, baseValue) => {
       const track = index.get(`${layerId}\u0000${paramName}`);
       const base = track?.enabled ? evaluatePropertyTrack(track, t, baseValue) : baseValue;
@@ -67,7 +71,7 @@ export function createAnimatedModulationFn(
 
     function world(layer: LayerInstance, paramName: string, baseValue: number): number {
       if (!layer.parent || !PARENT_PARAMS.has(paramName)) return local(layer, paramName, baseValue);
-      return worldParam(engine.worldTransform(layer, readLocal), paramName, engine.getAspect());
+      return worldParam(engine.worldTransform(layer, readLocal, worldCache), paramName, engine.getAspect());
     }
 
     return { direct, world };

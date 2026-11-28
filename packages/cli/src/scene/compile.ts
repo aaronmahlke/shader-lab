@@ -397,8 +397,29 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
         sounds.push(`${key}: ${r.label}`);
       });
     }
+    if (s.transition) sounds.unshift(`in: ${typeof s.transition === "string" ? s.transition : s.transition.type}`);
     outline.push({ name: s.name, start: s.start, end: s.end, kind: s.ui ? "ui" : s.card ? "card" : "comp", what, camera: camDesc.get(s.name) ?? "", sounds });
   }
+  // Transitions into a shot, over its overlap with the previous one.
+  for (const s of shots) {
+    if (!s.transition) continue;
+    const p = `shots[${s.index}] (${s.name}).transition`;
+    const prev = shots[s.index - 1];
+    const type = typeof s.transition === "string" ? s.transition : s.transition.type;
+    const m = /^whip-(left|right|up|down)$/.exec(type);
+    if (!prev) { problems.push({ path: p, message: "the first shot has nothing to transition from" }); continue; }
+    if (!m) { problems.push({ path: p, message: `unknown transition "${type}" (whip-left, whip-right, whip-up, whip-down)` }); continue; }
+    const a = s.start, b = prev.end;
+    if (!(b - a > 1e-6)) { problems.push({ path: p, message: `needs an overlap: set overlap_next on "${prev.name}" (the transition length, e.g. 0.9)` }); continue; }
+    const cv = (typeof s.transition === "object" && s.transition.ease) || [0.3, 0, 0.22, 1];
+    // Content direction → layer position (x: +right; y: +UP in layer space, so "up" is +1).
+    const dir = m[1]!;
+    const param = dir === "left" || dir === "right" ? "layerPositionX" : "layerPositionY";
+    const out = dir === "left" || dir === "down" ? -1 : 1;
+    tracks.push({ layerId: prev.layerId, paramName: param, enabled: true, keys: [{ time: a, value: 0, curve: cv }, { time: b, value: out }] });
+    tracks.push({ layerId: s.layerId, paramName: param, enabled: true, keys: [{ time: a, value: -out, curve: cv }, { time: b, value: 0 }] });
+  }
+
   // Transparent cards: layers that start under a card stay hidden until it ends.
   for (const card of cardIds) {
     for (const s of shots) {

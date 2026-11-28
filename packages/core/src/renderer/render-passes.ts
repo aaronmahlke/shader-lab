@@ -221,6 +221,15 @@ function applyMotionBlur(
   const c = at(mb.close);
   const W = ctx.width;
   const H = ctx.height;
+  // A hard cut (keys ~1 frame apart, on the layer or a parent) is a jump, not a move: all travel lands in
+  // ONE half of the shutter. A real move travels in both halves. Cuts stay clean instead of smearing.
+  if (ctx.getModulatedValue) {
+    const m = at(ctx.getModulatedValue);
+    const d = (a: typeof o, b: typeof o) => Math.hypot((b.x - a.x) * W, (b.y - a.y) * H) + (Math.abs(b.s - a.s) / 100) * Math.max(W, H) * 0.5;
+    const first = d(o, m), second = d(m, c);
+    const big = Math.max(first, second);
+    if (big > 8 && Math.min(first, second) < big * 0.05) return;
+  }
   const size = Math.max(W, H) * 0.5 * Math.max(o.s, c.s) / 100;
   const deg = Math.PI / 180;
   // Rough screen travel in px (upper-ish bound; samples are cheap).

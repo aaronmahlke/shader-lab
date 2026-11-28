@@ -9,6 +9,7 @@ import { clipCommand, eventsCommand, inspectCommand, meterCommand, stillCommand 
 import { qaCommand } from "./commands/qa";
 import { docsCommand } from "./commands/docs";
 import { parityCommand } from "./commands/parity";
+import { compareCommand } from "./commands/compare";
 import { buildCommand, checkCommand, outlineCommand } from "./commands/scene";
 
 const main = defineCommand({
@@ -29,6 +30,7 @@ const main = defineCommand({
     build: buildCommand,
     outline: outlineCommand,
     parity: parityCommand,
+    compare: compareCommand,
     docs: docsCommand,
   },
 });
