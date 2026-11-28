@@ -9,6 +9,12 @@
 - Master ≈ **-14 LUFS**, true peak < -1 dBFS. Check with `shaderlab meter` (also shows each hit's offset to its event).
 - Listen with `shaderlab clip <project> -r 15-16.5` (or `--audio-only`). Don't trust numbers alone.
 
+## The 120 BPM trick (default)
+
+Cut on **whole seconds** and use music at **120 BPM**: a beat is exactly 0.5 s, a bar exactly 2 s. Every whole second
+is on the beat, every even second is a bar line, so cuts land on the music without thinking in beats.
+Scenes default to `film.bpm: 120`. Prefer 120 BPM tracks/kits from the library.
+
 ## Structure: build-up, tension, release
 
 - Know the track: `shaderlab music analyze <file>` shows tempo, bars, an energy bar per bar and sections

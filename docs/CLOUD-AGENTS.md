@@ -234,6 +234,11 @@ Result: a solid but unconvincing draft (`~/Documents/Shader Lab/atlasflow-lifecy
 5. **No variety**: same samples as the Workbox film. Needs a bigger library and picking per film.
 Agent also can't hear audio (only numbers).
 
+## 16. Music: the 120 BPM trick
+
+- Aaron cuts on **whole seconds** and scores at **120 BPM** (beat = 0.5 s, bar = 2 s): every whole second is on the beat.
+- Default: scenes are 120 BPM unless set; the library prefers 120 BPM kits (or ones that stretch cleanly to 120).
+
 ## Later topics (not discussed yet)
 
 - UI kits (vendor-ui) and fonts in the cloud

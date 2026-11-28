@@ -242,6 +242,8 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
   });
 
   const warnings: Problem[] = [];
+  // The 120 BPM trick: beat = 0.5 s, bar = 2 s, so whole-second cuts are always on the beat.
+  scene.film.bpm ??= 120;
   GRID_BPM = scene.film.bpm;
   const fps = scene.film.fps ?? 60;
   const [width, height] = Array.isArray(scene.film.size) ? scene.film.size : scene.film.size === "1080p" ? [1920, 1080] : [3840, 2160];
