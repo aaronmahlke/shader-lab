@@ -26,4 +26,5 @@ const main = defineCommand({
   },
 });
 
-runMain(main);
+// Exit when done: browsers/servers/timers must never keep a finished job alive.
+runMain(main).then(() => process.exit(process.exitCode ?? 0));

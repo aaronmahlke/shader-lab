@@ -140,6 +140,8 @@ export async function openSession(o: SessionOptions): Promise<Session> {
 
     let reportedGpu = false;
     const openPage = async () => {
+      const t0 = Date.now();
+      const mark = (what: string) => process.env.SHADERLAB_DEBUG && log(`  page: ${what} at ${((Date.now() - t0) / 1000).toFixed(1)}s`);
       const browser = await puppeteer.launch({
         executablePath: chromePath(),
         headless: true,
@@ -174,8 +176,13 @@ export async function openSession(o: SessionOptions): Promise<Session> {
       });
       if (o.noFold) await page.evaluateOnNewDocument(() => ((globalThis as any).__SHADERLAB_NO_VIEW_FOLD = true));
       // nosave: a CLI tab never writes the comp back.
+      mark("browser up");
       await page.goto(`${url}/shader/${comp.id}?nosave`, { waitUntil: "domcontentloaded", timeout: 180_000 });
+      mark("dom loaded");
+      await page.waitForFunction(() => !!(window as any).__shaderlab, { timeout: 180_000, polling: 100 });
+      mark("app mounted");
       await page.waitForFunction(() => (window as any).__shaderlab?.ready?.(), { timeout: 180_000, polling: 250 });
+      mark("comp ready");
       if (!reportedGpu) {
         reportedGpu = true;
         const gpu = await page.evaluate(() => {
@@ -186,6 +193,7 @@ export async function openSession(o: SessionOptions): Promise<Session> {
         log(`renderer: ${renderer} (${gpu})`);
       }
       await page.evaluate(() => document.fonts.ready);
+      mark("fonts ready");
       await sleep(2500); // nested comps, components, fonts and media settle
       if (o.mix) {
         const r = (await page.evaluate((m) => (window as any).__shaderlab.mix(m), o.mix)) as { ok: boolean; versions: string[] };

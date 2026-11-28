@@ -1,7 +1,7 @@
 import { computed, onBeforeUnmount, shallowRef, watch, type Ref } from "vue";
 import type { AudioEffect } from "#shared/editor/audio-effects";
 import { buildFxChain, duckCurve, type DuckCurves, type FxAutomation } from "~/utils/audio-fx";
-import { triggerHits } from "~/utils/audio-triggers";
+import { compEventsFor, triggerHits } from "~/utils/audio-triggers";
 import { isSynthSrc, renderSynth } from "~/utils/audio-synth";
 import { isRuleLayerId } from "#shared/editor/sound-rules";
 import { stageCuesVersion } from "~/composables/use-stage-cues";
@@ -159,6 +159,8 @@ export function collectAudio(
   env?: AudioEnv,
 ): AudioEntry[] {
   const out: AudioEntry[] = [];
+  // Picture events are the same for every trigger in this comp: collect them once (32 rules = 32× the work before).
+  let events: ReturnType<typeof compEventsFor> | null = null;
   for (const layer of layers) {
     if (!layer.enabled) continue;
     const a = offset + (layer.timing?.in ?? 0);
@@ -169,7 +171,8 @@ export function collectAudio(
       const key = `${prefix}${layer.id}`;
       if (layer.trigger && env && resolve) {
         // One voice per picture event (press, motion peak, cue…), anchored.
-        const hits = triggerHits(layer, { layers, tracks, settings: env.settings }, { prefix, resolveComposition: resolve, frame: env.frame, buffers: env.buffers });
+        events ??= compEventsFor({ layers, tracks, settings: env.settings }, { prefix, resolveComposition: resolve, frame: env.frame });
+        const hits = triggerHits(layer, { layers, tracks, settings: env.settings }, { prefix, resolveComposition: resolve, frame: env.frame, buffers: env.buffers, events });
         hits.forEach((h, i) => {
           const start = offset + h.start;
           const buf = env.buffers(h.src);

@@ -70,10 +70,18 @@ function easeProgress(t: number, ease: KeyframeEasing): number {
 }
 
 /** Interpolate a sorted keyframe list at `time` (seconds). */
+/** Keys are stored sorted almost always: only copy + sort when they aren't (hot path: thousands of calls per frame). */
+function sortedKeys(keys: Keyframe[]): Keyframe[] {
+  for (let i = 1; i < keys.length; i++) {
+    if (keys[i]!.time < keys[i - 1]!.time) return [...keys].sort((a, b) => a.time - b.time);
+  }
+  return keys;
+}
+
 export function evaluateKeyframes(keys: Keyframe[], time: number, fallback: number): number {
   if (keys.length === 0) return fallback;
 
-  const sorted = [...keys].sort((a, b) => a.time - b.time);
+  const sorted = sortedKeys(keys);
 
   if (time <= sorted[0]!.time) return sorted[0]!.value;
   if (time >= sorted[sorted.length - 1]!.time) return sorted[sorted.length - 1]!.value;

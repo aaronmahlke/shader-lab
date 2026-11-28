@@ -94,6 +94,17 @@ const EVENT_TYPE: Record<AudioTrigger["on"], CompEvent["type"]> = {
   marker: "marker",
 };
 
+/** All picture events of a comp (motion peaks, presses, cues…). Expensive: collect once, pass to every rule. */
+export function compEventsFor(
+  comp: { layers: readonly LayerInstance[]; tracks: readonly PropertyTrack[]; settings?: CompositionConfig["settings"] },
+  opts: { prefix: string; resolveComposition: (id: string) => CompositionConfig | null | undefined; frame: { width: number; height: number } },
+) {
+  return collectCompEvents(
+    { version: 1, layers: comp.layers as LayerInstance[], lfos: [], assignments: [], settings: comp.settings, tracks: comp.tracks as PropertyTrack[] },
+    { resolveComposition: opts.resolveComposition, frame: opts.frame, prefix: opts.prefix },
+  );
+}
+
 /** Every hit of a trigger layer, in its comp's local time. */
 export function triggerHits(
   layer: LayerInstance,
@@ -103,15 +114,14 @@ export function triggerHits(
     resolveComposition: (id: string) => CompositionConfig | null | undefined;
     frame: { width: number; height: number };
     buffers: (src: string) => AudioBuffer | null;
+    /** The comp's events, when the caller already collected them (one pass for all rules). */
+    events?: ReturnType<typeof collectCompEvents>;
   },
 ): TriggerHit[] {
   const trig = layer.trigger as AudioTrigger | undefined;
   const mainSrc = typeof layer.values.src === "string" ? layer.values.src : "";
   if (!trig?.on || !mainSrc) return [];
-  const events = collectCompEvents(
-    { version: 1, layers: comp.layers as LayerInstance[], lfos: [], assignments: [], settings: comp.settings, tracks: comp.tracks as PropertyTrack[] },
-    { resolveComposition: opts.resolveComposition, frame: opts.frame, prefix: opts.prefix },
-  );
+  const events = opts.events ?? compEventsFor(comp, opts);
   const type = EVENT_TYPE[trig.on];
   const inWin = (t: number) => t >= (layer.timing?.in ?? -Infinity) && t < (layer.timing?.out ?? Infinity);
   const targetId = trig.target ? `${opts.prefix}${trig.target}` : null;
