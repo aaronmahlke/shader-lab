@@ -21,7 +21,7 @@ export type SessionOptions = {
   noFold?: boolean;
 };
 
-export type CompInfo = { duration: number; fps: number; width: number; height: number };
+export type CompInfo = { duration: number; fps: number; width: number; height: number; loudnessTarget?: number | null };
 
 export type Session = {
   url: string;

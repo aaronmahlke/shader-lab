@@ -6,6 +6,10 @@
 - Render with **software rendering (CPU)**, made fast by **multithreading**: split frames across parallel workers, then stitch. Every frame is computed from time alone, so that's safe.
 - The hosted service / GPU targets in topics 1 and 5 move to "later". The QA report becomes a CLI command.
 - **Benchmark (2026-11-28, M5 MacBook, one renderer, Film v2 27 s @ 1080p30):** GPU 241 s (3.9 fps) vs **software 499 s (1.7 fps)**, only ~2× slower. Most time is DOM capture, which is CPU work anyway. Merge close-up alone: GPU 30 s vs CPU 33 s. With 10 cores and frame-split workers, CPU should beat today's single GPU render. Sandbox CPUs will be slower than an M5.
+  - **Update after building the CLI (same comp, production build):**
+    - Page mount went 32 s → 3 s (sound rules re-collected all events 32×; keyframes re-sorted per call). Full film on one GPU worker: 241 s → **66 s**. Software: **334 s**.
+    - **Parallel workers on one machine don't pay off**: GPU 4 workers 64–90 s, software 5 workers 303 s. They compete for the same GPU/CPU (SwiftShader already uses all cores). Default = 1 worker; workers stay available for spare capacity / multiple machines.
+    - Slowest frames: 3D canvases (the cube: canvas → PNG every frame, ~0.4 s/frame). Optimization target.
   - Open: the mesh background drifts to **slightly different positions** on software vs GPU. Renders should be identical everywhere, so investigate.
 - The CLI is **everything except the editor UI**:
   - build scenes: comps, layers, keyframes, camera, components

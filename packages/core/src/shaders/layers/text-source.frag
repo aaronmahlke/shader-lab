@@ -1,5 +1,5 @@
 #ifdef GL_ES
-precision mediump float;
+precision highp float;  // highp everywhere: GPU (fp16 mediump on Apple) and software must render identically
 #endif
 
 // Blits an externally rasterized layer texture (text) into the layer FBO.

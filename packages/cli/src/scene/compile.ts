@@ -343,6 +343,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
         { id: "limiter-scene", type: "limiter", enabled: true, params: { ceiling: -1, release: 60 } },
       ],
       soundRules: rules,
+      loudnessTarget: scene.film.loudness ?? -14,
       intentionalHolds: shots.filter((s) => s.hold === "intentional").map((s) => [s.start, s.end]),
       generatedFrom: relative(project.folder, sceneFile),
     },

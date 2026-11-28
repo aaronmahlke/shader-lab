@@ -1,5 +1,4 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpus, freemem, totalmem } from "node:os";
 import { dirname, resolve } from "node:path";
 
 export const REPO = resolve(dirname(new URL(import.meta.url).pathname), "../../../..");
@@ -30,14 +29,13 @@ export function ffmpegAnalyze(args: string[]): string {
 }
 
 /**
- * Parallel workers that fit this machine: each headless browser costs ~1.5 GB at 4K
- * and a couple of cores (capture + raster + encode).
+ * Default workers: 1. Measured (M5, Film v2 27 s @ 1080p30): GPU 1 worker 66 s vs 4 workers 64–90 s;
+ * software 334 s vs 5 workers 303 s. Workers on one machine compete for the same GPU / CPU (SwiftShader
+ * already uses every core), so they don't pay off locally. Override with --workers / SHADERLAB_WORKERS.
  */
 export function autoWorkers(): number {
-  const byCpu = Math.max(1, Math.floor(cpus().length / 2));
-  const memGb = Math.max(freemem(), totalmem() * 0.5) / 2 ** 30;
-  const byMem = Math.max(1, Math.floor(memGb / 1.5));
-  return Math.max(1, Math.min(byCpu, byMem, 8));
+  const env = Number(process.env.SHADERLAB_WORKERS);
+  return Number.isInteger(env) && env > 0 ? env : 1;
 }
 
 export function parseRange(s: string): [number, number] {

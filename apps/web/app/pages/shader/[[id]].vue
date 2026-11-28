@@ -995,7 +995,47 @@ if (import.meta.client) {
   (window as unknown as { __shaderlab?: unknown }).__shaderlab = {
     render: renderComp,
     /** Comp basics for the CLI (frame ranges for parallel workers). */
-    info: () => ({ duration: settings.value.duration, fps: settings.value.fps, width: settings.value.width, height: settings.value.height }),
+    info: () => ({
+      duration: settings.value.duration, fps: settings.value.fps, width: settings.value.width, height: settings.value.height,
+      loudnessTarget: (settings.value as { loudnessTarget?: number }).loudnessTarget ?? null,
+    }),
+    /**
+     * What's inside the comp at `time` (CLI `inspect`): each component layer with its named targets
+     * (`data-frame` / `data-cursor`, rect in stage fractions) and the cues it emits.
+     */
+    inspect: async (time = 0) => {
+      seekStageToCompTime(time);
+      await nextTick();
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      const cues = collectCompEvents(
+        { version: 1, layers: layers.value, lfos: lfos.value, assignments: assignments.value, settings: settings.value, tracks: tracks.value },
+        { resolveComposition, frame: settings.value },
+      ).filter((e) => e.type === "cue");
+      return stagedComponentLayers.value.map((l) => {
+        const host = stageHostRef.value?.getElement(l.id);
+        const root = host?.firstElementChild as HTMLElement | null;
+        const box = root?.getBoundingClientRect();
+        const targets = root && box && box.width > 0
+          ? [...root.querySelectorAll<HTMLElement>("[data-frame],[data-cursor]")].map((el) => {
+              const r = el.getBoundingClientRect();
+              return {
+                name: el.dataset.frame ?? el.dataset.cursor,
+                kind: el.dataset.frame != null ? "frame" : "cursor",
+                rect: [(r.left - box.left) / box.width, (r.top - box.top) / box.height, r.width / box.width, r.height / box.height].map((v) => Math.round(v * 1000) / 1000),
+              };
+            })
+          : [];
+        const mine = cues.filter((c) => c.layerId === l.id);
+        return {
+          layer: l.name ?? l.id,
+          layerId: l.id,
+          component: componentNameFromValues(l.values),
+          timing: l.timing ?? null,
+          cues: [...new Set(mine.map((c) => c.name))].map((name) => ({ name, times: mine.filter((c) => c.name === name).map((c) => Math.round(c.time * 1000) / 1000) })),
+          targets,
+        };
+      });
+    },
     /** One frame at `time` (s) and `scale` × comp size, as a PNG data URL (export path: capture + render). */
     still: async (time: number, scale = 1) => {
       const width = Math.round(settings.value.width * scale);

@@ -100,3 +100,22 @@ export const meterCommand = defineCommand({
     });
   },
 });
+
+/** `inspect`: components in a comp, their cues and named targets (camera framings / cursor) at a time. */
+export const inspectCommand = defineCommand({
+  meta: { name: "inspect", description: "What's inside a comp: each component's cues (with times) and named targets (data-frame / data-cursor) at a time. JSON." },
+  args: {
+    ...sessionArgs,
+    at: { type: "string", alias: "t", description: "Comp time for target positions", default: "0" },
+    out: { type: "string", alias: "o", description: "Write JSON here (default: stdout)" },
+  },
+  async run({ args }) {
+    await withSession(args, "inspect", async (s) => {
+      const { page } = await s.openPage();
+      const r = await page.evaluate((t) => (window as any).__shaderlab.inspect(t), Number(args.at));
+      const json = JSON.stringify(r, null, 2);
+      if (args.out) writeFileSync(resolve(String(args.out)), json), log(`inspect → ${args.out}`);
+      else process.stdout.write(json + "\n");
+    });
+  },
+});

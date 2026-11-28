@@ -4,7 +4,7 @@ import { defineCommand } from "citty";
 import type { Page } from "puppeteer-core";
 import { withLock } from "../lib/lock";
 import { compInfo, defaultRenderer, openSession, type Renderer, type Session } from "../lib/session";
-import { autoWorkers, ffmpeg, log, progressLine } from "../lib/util";
+import { autoWorkers, ffmpeg, ffmpegAnalyze, log, progressLine } from "../lib/util";
 import { sessionArgs, validateArgs } from "./shared";
 
 type Stored = { path: string; container?: string; frozen?: [number, number][] };
@@ -17,6 +17,8 @@ export type RenderJob = {
   range?: [number, number];
   workers?: number;
   audio?: boolean;
+  /** Integrated loudness target in LUFS (default: the comp's loudnessTarget; none = leave the mix as is). */
+  loudness?: number;
   out: string;
 };
 
@@ -60,49 +62,59 @@ export async function renderWithSession(session: Session, job: RenderJob): Promi
   for (const extra of opened.slice(workers)) await extra.browser.close().catch(() => {});
   log(`${session.project.name} → ${session.comp.name}: ${total} frames @ ${fps} fps, ${workers} worker${workers > 1 ? "s" : ""}, ${session.renderer}`);
 
-  // Chunks: contiguous frame ranges, one per worker.
+  // Work queue: ~6 chunks per worker; a free worker takes the next one, so slow parts (3D, nested comps) spread out.
+  const nChunks = workers === 1 ? 1 : Math.min(Math.ceil(total / 10), workers * 6);
   const chunks: [number, number][] = [];
-  for (let i = 0; i < workers; i++) chunks.push([f0 + Math.floor((total * i) / workers), f0 + Math.floor((total * (i + 1)) / workers)]);
+  for (let i = 0; i < nChunks; i++) chunks.push([f0 + Math.floor((total * i) / nChunks), f0 + Math.floor((total * (i + 1)) / nChunks)]);
   const pages: Page[] = opened.slice(0, workers).map((o) => o.page);
-  const renderStart = Date.now();
+  const wantAudio = job.audio !== false;
+  // The sound mix gets its own browser and runs alongside the picture.
+  const audioPage = wantAudio && workers > 1 ? (await session.openPage()).page : wantAudio ? pages[0]! : null;
 
-  // Workers reset their counter when they finish: keep each one's best, and full chunks once done.
-  const best = chunks.map(() => 0);
-  const finished = chunks.map(() => false);
+  const done = chunks.map(() => 0);
+  const busy = new Map<number, Page>();
   const tick = setInterval(async () => {
-    const now = await Promise.all(pages.map(pageProgress));
-    now.forEach((n, i) => (best[i] = finished[i] ? chunks[i]![1] - chunks[i]![0] : Math.max(best[i]!, n)));
-    const done = best.reduce((a, b) => a + b, 0);
+    await Promise.all([...busy].map(async ([ci, p]) => (done[ci] = Math.max(done[ci]!, await pageProgress(p)))));
+    const sum = done.reduce((x, y) => x + y, 0);
     const secs = (Date.now() - started) / 1000;
-    const rate = done / Math.max(secs, 0.001);
-    const left = rate > 0 ? Math.round((total - done) / rate) : 0;
-    progressLine(`frame ${done}/${total}  ${rate.toFixed(1)} fps  ~${left}s left`);
+    const rate = sum / Math.max(secs, 0.001);
+    const left = rate > 0 ? Math.round((total - sum) / rate) : 0;
+    progressLine(`frame ${sum}/${total}  ${rate.toFixed(1)} fps  ~${left}s left`);
   }, 1000);
 
   const tag = `${process.pid}-${Date.now().toString(36)}`;
   const base = { scale: job.scale, fps, fresh: true, format: "mp4" };
+  const segments: RenderResult[] = new Array(nChunks);
   let audio: Stored | null = null;
-  let segments: RenderResult[];
   try {
-    const wantAudio = job.audio !== false;
-    const audioTask = wantAudio
-      ? pageRender(first.page, { audioOnly: true, part: `${tag}-audio` }).then((r) => (r.ok && r.stored ? r.stored : null))
+    const audioTask = audioPage
+      ? pageRender(audioPage, { audioOnly: true, part: `${tag}-audio` }).then((r) => (r.ok && r.stored ? r.stored : null))
       : Promise.resolve(null);
-    // The audio mix runs first on worker 0 (seconds), then its video chunk.
-    audio = await audioTask;
-    segments = await Promise.all(
-      chunks.map((c, i) => pageRender(pages[i]!, { ...base, frameRange: c, noAudio: true, part: `${tag}-v${i}` }).then((r) => {
-          finished[i] = true;
-          if (process.env.SHADERLAB_DEBUG) log(`\nworker ${i}: ${c[1] - c[0]} frames in ${((Date.now() - renderStart) / 1000).toFixed(1)}s`);
-          return r;
-        })),
+    if (audioPage === pages[0]) audio = await audioTask; // single worker: sound first, then picture
+    let next = 0;
+    const renderStart = Date.now();
+    await Promise.all(
+      pages.map(async (p, wi) => {
+        for (;;) {
+          const ci = next++;
+          if (ci >= nChunks) return;
+          busy.set(ci, p);
+          const c = chunks[ci]!;
+          segments[ci] = await pageRender(p, { ...base, frameRange: c, noAudio: true, part: `${tag}-v${String(ci).padStart(3, "0")}` });
+          busy.delete(ci);
+          done[ci] = c[1] - c[0];
+          if (!segments[ci]!.ok) throw new Error(segments[ci]!.error ?? `chunk ${ci} failed`);
+          if (process.env.SHADERLAB_DEBUG) log(`\nworker ${wi}: chunk ${ci} (${c[1] - c[0]} frames) done at ${((Date.now() - renderStart) / 1000).toFixed(1)}s`);
+        }
+      }),
     );
+    if (audioPage !== pages[0]) audio = await audioTask;
   } finally {
     clearInterval(tick);
     process.stderr.write("\n");
   }
-  const failed = segments.find((s) => !s.ok || !s.stored);
-  if (failed) throw new Error(failed.error ?? "A worker failed to render");
+  const failed = segments.find((s) => !s?.ok || !s.stored);
+  if (failed) throw new Error(failed?.error ?? "A worker failed to render");
 
   const out = resolve(job.out);
   const parts = segments.map((s) => s.stored!.path);
@@ -112,9 +124,20 @@ export async function renderWithSession(session: Session, job: RenderJob): Promi
   writeFileSync(list, parts.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join("\n"));
   const outExt = extname(out).slice(1).toLowerCase() || container;
   const copyVideo = (outExt === "mp4" && container === "mp4") || (outExt === "webm" && container === "webm") || outExt === "mkv" || outExt === "mov";
-  // Audio is trimmed to the rendered range.
+  // Audio is trimmed to the rendered range and, with a loudness target, gained to hit it (true peak held at -1 dBFS).
+  const target = job.loudness ?? info.loudnessTarget ?? null;
+  let gain = 0;
+  if (audio && target != null) {
+    const eb = ffmpegAnalyze(["-i", audio.path, "-af", "ebur128", "-f", "null", "-"]);
+    const measured = Number(/I:\s+(-?[\d.]+) LUFS/.exec(eb.slice(eb.lastIndexOf("Summary:")))?.[1]);
+    if (Number.isFinite(measured)) {
+      gain = Math.round((target - measured) * 10) / 10;
+      log(`loudness: mix ${measured} LUFS → target ${target} LUFS (${gain >= 0 ? "+" : ""}${gain} dB)`);
+    }
+  }
+  const audioFilter = gain ? ["-af", `volume=${gain}dB,alimiter=limit=0.89:level=false`] : [];
   const audioArgs = audio
-    ? ["-ss", String(f0 / fps), "-t", String(total / fps), "-i", audio.path, "-map", "0:v", "-map", "1:a", "-c:a", outExt === "webm" ? "libopus" : "aac", "-b:a", "192k", "-shortest"]
+    ? ["-ss", String(f0 / fps), "-t", String(total / fps), "-i", audio.path, "-map", "0:v", "-map", "1:a", ...audioFilter, "-c:a", outExt === "webm" ? "libopus" : "aac", "-b:a", "192k", "-shortest"]
     : ["-map", "0:v"];
   ffmpeg(["-f", "concat", "-safe", "0", "-i", list, ...audioArgs, ...(copyVideo ? ["-c:v", "copy"] : ["-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p"]), ...(outExt === "mp4" ? ["-movflags", "+faststart"] : []), out]);
 
@@ -134,6 +157,8 @@ export async function renderWithSession(session: Session, job: RenderJob): Promi
     workers,
     frozen,
     audio: !!audio,
+    loudnessTarget: target,
+    loudnessGainDb: gain,
     renderSeconds: seconds,
   };
   writeFileSync(`${out}.json`, JSON.stringify(sidecar, null, 2));
@@ -153,8 +178,9 @@ export const renderCommand = defineCommand({
     scale: { type: "string", description: "Size factor (0.5 = half res draft)", default: "1" },
     fps: { type: "string", description: "Frame rate (default: comp fps)" },
     range: { type: "string", description: "Only this time range in seconds, e.g. 15-21" },
-    workers: { type: "string", alias: "w", description: "Parallel browsers (default: fits CPU/RAM)" },
+    workers: { type: "string", alias: "w", description: "Parallel browsers (default 1: on one machine they compete for GPU/CPU)" },
     "no-audio": { type: "boolean", description: "Picture only" },
+    loudness: { type: "string", description: "Integrated loudness target in LUFS, e.g. -14 (default: the comp's target)" },
     force: { type: "boolean", description: "Allow overwriting --out" },
   },
   async run({ args }) {
@@ -179,6 +205,7 @@ export const renderCommand = defineCommand({
           range: args.range ? parseRange(String(args.range)) : undefined,
           workers: args.workers ? Number(args.workers) : undefined,
           audio: !args["no-audio"],
+          loudness: args.loudness != null ? Number(args.loudness) : undefined,
         });
       } finally {
         await session.close();

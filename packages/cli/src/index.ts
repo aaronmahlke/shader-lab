@@ -5,9 +5,10 @@
  */
 import { defineCommand, runCommand, runMain } from "citty";
 import { renderCommand } from "./commands/render";
-import { clipCommand, eventsCommand, meterCommand, stillCommand } from "./commands/inspect-media";
+import { clipCommand, eventsCommand, inspectCommand, meterCommand, stillCommand } from "./commands/inspect-media";
 import { qaCommand } from "./commands/qa";
 import { docsCommand } from "./commands/docs";
+import { parityCommand } from "./commands/parity";
 import { buildCommand, checkCommand, outlineCommand } from "./commands/scene";
 
 const main = defineCommand({
@@ -22,10 +23,12 @@ const main = defineCommand({
     clip: clipCommand,
     events: eventsCommand,
     meter: meterCommand,
+    inspect: inspectCommand,
     qa: qaCommand,
     check: checkCommand,
     build: buildCommand,
     outline: outlineCommand,
+    parity: parityCommand,
     docs: docsCommand,
   },
 });

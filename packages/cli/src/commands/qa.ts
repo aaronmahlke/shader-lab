@@ -81,6 +81,7 @@ export async function runQa(file: string, opts: { intentional?: [number, number]
     if (loudness.truePeakDb! > -1) hints.push({ kind: "peak", at: 0, why: `true peak ${loudness.truePeakDb} dBFS (keep < -1)` });
     const si = ffmpegAnalyze(["-i", video, "-af", "silencedetect=n=-50dB:d=1", "-vn", "-f", "null", "-"]);
     for (const m of si.matchAll(/silence_start: ([\d.]+)[\s\S]*?silence_end: ([\d.]+)/g)) {
+      if (isIntentional(Number(m[1]) + offset)) continue;
       hints.push({ kind: "silence", at: Number(m[1]) + offset, until: Number(m[2]) + offset, why: "≥ 1 s of silence: missing music or sound effects?" });
     }
   } else hints.push({ kind: "no-audio", at: 0, why: "the file has no audio track" });

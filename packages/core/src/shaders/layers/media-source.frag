@@ -1,5 +1,5 @@
 #ifdef GL_ES
-precision mediump float;
+precision highp float;  // highp everywhere: GPU (fp16 mediump on Apple) and software must render identically
 #endif
 
 // Blits a host-pushed media frame (image or video) into the layer FBO,
