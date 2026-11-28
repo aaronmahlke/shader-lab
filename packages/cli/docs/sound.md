@@ -26,3 +26,8 @@ Scenes default to `film.bpm: 120`. Prefer 120 BPM tracks/kits from the library.
 - Layers must belong together: same tempo and key, ideally from the same song/pack. Don't stack an unrelated drum loop
   on an ambient bed that does its own thing.
 - Variety: don't reuse the last film's track; pick from the library by mood, tempo and key.
+- A drop must be EARNED: hold back in the build (filtered, no bass/drums), then change several things at once on the
+  drop: filter opens, bass + drums in, impact + sub. "Just unmuting the drums" doesn't land.
+- Listen: `shaderlab clip … --audio-only`, then `shaderlab listen <wav>` (a model describes arrangement, build/drop,
+  clashes, mix). Its timing and some claims are unreliable (it once missed sound effects that were there): check facts
+  with `music analyze` / `meter`, and always let a human listen before shipping.

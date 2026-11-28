@@ -107,6 +107,34 @@ export type Music = {
   align?: { bar: number; at: string | number };
 };
 
+/** One section of an arranged music kit (starts at `at`, runs until the next section). */
+export type MusicSection = {
+  /** Time key where the section starts: seconds, shot name, "<shot>+1", "bar 9", "start". */
+  at: string | number;
+  /** Which kit stems play (pack roles without "music.": pad, melody, chords, bass, drums, kick, hats…). */
+  stems: string[];
+  /** Low-pass in Hz, "open", or [from, to] swept across the section (a build). */
+  filter?: number | "open" | [number | "open", number | "open"];
+  /** Extra gain on all stems in dB, or [from, to] across the section (crescendo / fade). */
+  gain?: number | [number, number];
+  /** Silence everything for this many seconds right BEFORE the section starts (tension before a drop). */
+  vacuum?: number;
+  /** Sound-pack role(s) hit exactly on the section start (e.g. hit.drop, sub). */
+  hit?: string | string[];
+  /** Sound-pack role whose END lands exactly on the section start (a riser into the drop). */
+  riser?: string;
+};
+
+/** A music kit (pack folder with music.* stems, all same tempo/key, whole bars) arranged in sections. */
+export type MusicArrangement = {
+  /** Folder with the kit's pack.yaml (relative to the project or absolute). */
+  kit: string;
+  sections: MusicSection[];
+  /** Stem levels in dB (override the defaults: pad -10, melody -12, bass -10, drums -9…). */
+  levels?: Record<string, number>;
+  name?: string;
+};
+
 export type Scene = {
   film: {
     name: string;
@@ -125,7 +153,7 @@ export type Scene = {
     keys?: CameraKey[];
   };
   shots: Shot[];
-  music?: Music[];
+  music?: Array<Music | MusicArrangement>;
 };
 
 /** Sound pack (`pack.yaml`): roles → variants. */

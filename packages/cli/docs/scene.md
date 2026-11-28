@@ -58,6 +58,27 @@ music:
     filter: { at_start: 650, PR page: 18000 }               # low-pass Hz (the drop = filter opens on a cut)
 ```
 
+## Music kits, arranged (build-up → drop → settle)
+
+A kit is a folder with a `pack.yaml` of `music.*` stems from one song (same tempo/key, whole bars), e.g. the team
+library `~/Documents/Shader Lab/library/music/<kit>`. Arrange it in sections; each runs until the next:
+
+```yaml
+music:
+  - kit: ../library/music/freedom
+    sections:
+      - { at: start,   stems: [pad],                              filter: 600 }            # intro: thin, filtered
+      - { at: Build,   stems: [pad, chords],                      filter: [700, 2500] }    # sweep = build
+      - { at: Tension, stems: [pad, chords, melody],              filter: [2500, 9000], gain: [0, 2] }
+      - { at: Drop,    stems: [pad, chords, melody, bass, drums], filter: open, vacuum: 0.25, riser: riser, hit: [hit.drop, sub] }
+      - { at: Settle,  stems: [pad, melody],                      filter: 3000 }
+      - { at: End,     stems: [pad],                              gain: [0, -30] }         # fade out
+```
+Stems loop in sync on the grid (bar 1 = 0 s) and switch at section starts (30 ms crossfades). `filter`: Hz, `open`,
+or `[from, to]` swept across the section. `gain`: dB or `[from, to]`. `vacuum`: silence right before the section.
+`riser`: a pack role whose end lands on the section start. `hit`: pack roles on the section start. Levels per stem
+default to a balanced mix (`levels: { drums: -8 }` to override). Sections should start on bar lines (2 s at 120 BPM).
+
 ## Beat grid (cut on the music)
 
 With `film.bpm`, durations and times can be musical: `dur: 2 bars`, `dur: "1 bar 2 beats"`, `overlap_next: 1 beat`,
