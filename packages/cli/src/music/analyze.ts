@@ -9,11 +9,16 @@ import { basename } from "node:path";
 
 export type Bar = { index: number; start: number; energy: number; low: number; high: number; onsets: number };
 export type Section = { label: "intro" | "build" | "drop" | "break" | "outro" | "body"; startBar: number; endBar: number; start: number; end: number; energy: number };
+/** Bump when results change: cached <file>.music.json from older analyzers are recomputed. */
+export const ANALYZER_VERSION = 5;
+
 export type MusicAnalysis = {
+  analyzer: number;
   file: string;
   duration: number;
   bpm: number;
-  bpmSource: "name" | "detected";
+  /** Where the tempo came from. "detected" is UNRELIABLE (blind detection got 5/40 Splice loops right): set bpm. */
+  bpmSource: "hint" | "name" | "splice" | "detected";
   beatsPerBar: number;
   /** Time of the first beat (s). */
   firstBeat: number;
@@ -98,6 +103,23 @@ function frames(x: Float32Array) {
   return { flux, low, high, rms, fps: SR / HOP };
 }
 
+/** Tempo from the Splice desktop app's local database (same file name), when it's on this machine. */
+function spliceBpm(file: string): number | null {
+  try {
+    const db = `${process.env.HOME}/Library/Application Support/com.splice.Splice/users/default`;
+    const { readdirSync, existsSync } = require("node:fs") as typeof import("node:fs");
+    if (!existsSync(db)) return null;
+    for (const u of readdirSync(db)) {
+      const path = `${db}/${u}/sounds.db`;
+      if (!existsSync(path)) continue;
+      const name = basename(file).replace(/'/g, "''");
+      const out = execFileSync("sqlite3", ["-readonly", path, `select bpm from samples where filename='${name}' and bpm>0 limit 1`], { encoding: "utf8" }).trim();
+      if (Number(out) > 0) return Number(out);
+    }
+  } catch {}
+  return null;
+}
+
 function bpmFromName(file: string): number | null {
   const name = basename(file);
   const m = /(?:^|[_\-\s])(\d{2,3})(?:[_\-\s]?bpm)?(?=[_\-\s.])/i.exec(name) ?? /bpm[_\-\s]?(\d{2,3})/i.exec(name);
@@ -119,7 +141,23 @@ function detectBpm(flux: Float64Array, fps: number): number {
     const w = 1 + 0.1 * Math.exp(-(((bpm - 118) / 25) ** 2));
     if (s * w > best) [best, bestLag] = [s * w, lag];
   }
-  return Math.round(((60 * fps) / bestLag) * 10) / 10;
+  // The lag grid is coarse (one frame ≈ 5 BPM near 120): refine with a comb over the whole track in 0.05 BPM steps.
+  const coarse = (60 * fps) / bestLag;
+  let bestBpm = coarse, bestS = -1;
+  for (let b = coarse - 4; b <= coarse + 4; b += 0.05) {
+    const period = 60 / b;
+    let sc = 0;
+    // Best phase for this tempo, summed over the track.
+    for (let k = 0; k < 16; k++) {
+      let ss = 0;
+      for (let t = (k / 16) * period; t * fps < v.length; t += period) ss += v[Math.round(t * fps)] ?? 0;
+      sc = Math.max(sc, ss / (v.length / fps / period));
+    }
+    if (sc > bestS) [bestS, bestBpm] = [sc, b];
+  }
+  // Most produced music sits on whole BPM.
+  const whole = Math.round(bestBpm);
+  return Math.abs(bestBpm - whole) < 0.35 ? whole : Math.round(bestBpm * 10) / 10;
 }
 
 /** Phase of a periodic comb over the envelope: the offset (s) where pulses at `period` line up best. */
@@ -142,7 +180,13 @@ export function analyzeMusic(file: string, opts: { bpm?: number; beatsPerBar?: n
   const duration = x.length / SR;
   const { flux, low, high, rms, fps } = frames(x);
   const named = opts.bpm ?? bpmFromName(file);
-  const bpm = named ?? detectBpm(flux, fps);
+  let bpmSource: MusicAnalysis["bpmSource"] = opts.bpm ? "hint" : named ? "name" : "detected";
+  let bpm = named ?? 0;
+  if (!bpm) {
+    const fromSplice = spliceBpm(file);
+    if (fromSplice) [bpm, bpmSource] = [fromSplice, "splice"];
+    else bpm = detectBpm(flux, fps);
+  }
   const beat = 60 / bpm;
   const beatsPerBar = opts.beatsPerBar ?? 4;
   const barLen0 = beat * beatsPerBar;
@@ -220,5 +264,5 @@ export function analyzeMusic(file: string, opts: { bpm?: number; beatsPerBar?: n
     const jump = sections[k]!.energy - sections[k - 1]!.energy;
     if (jump > 0.1 && (!drop || jump > drop.jump)) drop = { bar: sections[k]!.startBar, time: sections[k]!.start, jump: Math.round(jump * 1000) / 1000 };
   }
-  return { file, duration: Math.round(duration * 1000) / 1000, bpm, bpmSource: named ? "name" : "detected", beatsPerBar, firstBeat: Math.round(firstBeat * 1000) / 1000, firstDownbeat: Math.round(firstDownbeat * 1000) / 1000, gridSource: wholeBars ? "loop-length" : "detected", bars, sections, drop };
+  return { analyzer: ANALYZER_VERSION, file, duration: Math.round(duration * 1000) / 1000, bpm, bpmSource, beatsPerBar, firstBeat: Math.round(firstBeat * 1000) / 1000, firstDownbeat: Math.round(firstDownbeat * 1000) / 1000, gridSource: wholeBars ? "loop-length" : "detected", bars, sections, drop };
 }

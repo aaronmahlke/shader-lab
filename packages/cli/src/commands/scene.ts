@@ -31,6 +31,7 @@ function compile(args: { project: string; scene: string }, dry: boolean): { c: C
 }
 
 function report(c: Compiled): boolean {
+  for (const w of c.warnings ?? []) log(`⚠ ${w.path}: ${w.message}`);
   if (!c.problems.length) return true;
   for (const p of c.problems) log(`✗ ${p.path}: ${p.message}`);
   log(`${c.problems.length} problem${c.problems.length > 1 ? "s" : ""}`);

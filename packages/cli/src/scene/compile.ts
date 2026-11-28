@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSyn
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse } from "yaml";
 import type { CameraKey, MeshPoint, Music, Pack, Scene, Shot, ShotCamera, SoundRef } from "./types";
+import { ANALYZER_VERSION, analyzeMusic, type MusicAnalysis } from "../music/analyze";
 
 // ---------------------------------------------------------------- project
 
@@ -51,22 +52,46 @@ export type Problem = { path: string; message: string };
 
 // ---------------------------------------------------------------- timeline
 
-export type Placed = Shot & { start: number; end: number; index: number; layerId: string };
+export type Placed = Omit<Shot, "dur"> & { dur: number; start: number; end: number; index: number; layerId: string };
+
+/** "2 bars", "4 beats", "1 bar 2 beats", "0.5 bar" → seconds on the film's grid; plain numbers are seconds. */
+export function beatsToSeconds(v: number | string | undefined, bpm: number | undefined, beatsPerBar = 4): number {
+  if (v == null) return 0;
+  if (typeof v === "number") return v;
+  const str = v.trim();
+  if (/^-?[\d.]+\s*s?$/.test(str)) return Number(str.replace(/s$/, ""));
+  if (!bpm) throw new Error(`"${v}" needs film.bpm (beat grid)`);
+  let beats = 0, matched = false;
+  for (const m of str.matchAll(/([\d.]+)\s*(bars?|beats?)/g)) {
+    matched = true;
+    beats += Number(m[1]) * (m[2]!.startsWith("bar") ? beatsPerBar : 1);
+  }
+  if (!matched) throw new Error(`can't read duration "${v}" (use seconds, "2 bars", "4 beats", "1 bar 2 beats")`);
+  return (beats * 60) / bpm;
+}
 
 export function place(scene: Scene): { shots: Placed[]; duration: number } {
   let t = 0;
+  const bpm = scene.film.bpm;
   const shots = scene.shots.map((s, index) => {
+    const dur = beatsToSeconds(s.dur, bpm);
     const start = t;
-    const end = start + s.dur;
-    t = end - (s.overlap_next ?? 0);
-    return { ...s, start, end, index, layerId: sid(scene.film.name, "shot", s.name) };
+    const end = start + dur;
+    t = end - beatsToSeconds(s.overlap_next, bpm);
+    return { ...s, dur, overlap_next: beatsToSeconds(s.overlap_next, bpm), start, end, index, layerId: sid(scene.film.name, "shot", s.name) };
   });
   return { shots, duration: Math.max(...shots.map((s) => s.end)) };
 }
 
 /** Time keys: number (s), shot name (its start), "<shot>.end", "at_start", "end". */
+let GRID_BPM: number | undefined;
 function timeOf(key: string | number, shots: Placed[], duration: number): number | null {
   if (typeof key === "number") return key;
+  const bar = /^bar\s+([\d.]+)(?:\s+beat\s+([\d.]+))?$/i.exec(key.trim());
+  if (bar) {
+    if (!GRID_BPM) return null;
+    return ((Number(bar[1]) - 1) * 4 + (bar[2] ? Number(bar[2]) - 1 : 0)) * (60 / GRID_BPM);
+  }
   const off = /^(.*?)([+-][\d.]+)$/.exec(key);
   if (off && off[1] && !/^-?[\d.]+$/.test(key)) {
     const base = timeOf(off[1].trim(), shots, duration);
@@ -147,6 +172,8 @@ function resolveSound(ref: SoundRef, ctx: { project: Project; pack: Pack | null;
 // ---------------------------------------------------------------- compile
 
 export type Compiled = {
+  /** Non-blocking notes (cuts off the beat, music grid mismatch). */
+  warnings: Problem[];
   comp: Record<string, unknown>;
   compId: string;
   compName: string;
@@ -194,7 +221,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
   if (!scene?.film?.name) problems.push({ path: "film.name", message: "required" });
   if (!Array.isArray(scene?.shots) || !scene.shots.length) {
     problems.push({ path: "shots", message: "at least one shot is required" });
-    return { comp: {}, compId: "", compName: "", file: "", problems, outline: [] };
+    return { comp: {}, compId: "", compName: "", file: "", problems, warnings: [], outline: [] };
   }
   const names = new Set<string>();
   scene.shots.forEach((s, i) => {
@@ -202,7 +229,11 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     if (!s?.name) problems.push({ path: p, message: "name is required" });
     else if (names.has(s.name)) problems.push({ path: p, message: `duplicate shot name "${s.name}"` });
     names.add(s.name);
-    if (!(s.dur > 0)) problems.push({ path: p, message: "dur must be > 0 (seconds)" });
+    try {
+      if (!(beatsToSeconds(s.dur, scene.film?.bpm) > 0)) problems.push({ path: p, message: "dur must be > 0 (seconds, or \"2 bars\" / \"4 beats\" with film.bpm)" });
+    } catch (e) {
+      problems.push({ path: `${p}.dur`, message: (e as Error).message });
+    }
     const kinds = [s.ui, s.card, s.comp].filter((x) => x != null).length;
     if (kinds !== 1) problems.push({ path: p, message: "exactly one of ui / card / comp" });
     if (s.ui && !project.components.has(s.ui)) problems.push({ path: `${p}.ui`, message: `no component "${s.ui}" in components/ (have: ${[...project.components].slice(0, 12).join(", ")}…)` });
@@ -210,9 +241,26 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     if (s.props) problems.push({ path: `${p}.props`, message: "component props aren't supported yet: bake timing into the component (or a small wrapper component)" });
   });
 
+  const warnings: Problem[] = [];
+  GRID_BPM = scene.film.bpm;
   const fps = scene.film.fps ?? 60;
   const [width, height] = Array.isArray(scene.film.size) ? scene.film.size : scene.film.size === "1080p" ? [1920, 1080] : [3840, 2160];
-  const { shots, duration } = place(scene);
+  let placed: ReturnType<typeof place>;
+  try {
+    placed = place(scene);
+  } catch (e) {
+    problems.push({ path: "shots", message: (e as Error).message });
+    return { comp: {}, compId: "", compName: "", file: "", problems, warnings, outline: [] };
+  }
+  const { shots, duration } = placed;
+  if (scene.film.bpm) {
+    const beat = 60 / scene.film.bpm;
+    for (const s of shots.slice(1)) {
+      const off = ((s.start % beat) + beat) % beat;
+      const dev = Math.min(off, beat - off);
+      if (dev > 0.03) warnings.push({ path: `shots[${s.index}] (${s.name})`, message: `cut at ${s.start.toFixed(3)} s is ${Math.round(dev * 1000)} ms off the beat (nearest beat ${(Math.round(s.start / beat) * beat).toFixed(3)} s); use durations in beats/bars` });
+    }
+  }
   const compName = `▶ ${scene.film.name}`;
   const compId = sid("scene", project.id, scene.film.name);
   const { pack, dir: packDir } = loadPack(project, scene, problems);
@@ -461,13 +509,55 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     const until = m.until != null ? timeOf(m.until, shots, duration) : null;
     if (from == null) problems.push({ path: `${p}.from`, message: `unknown time/shot "${m.from}"` });
     if (m.until != null && until == null) problems.push({ path: `${p}.until`, message: `unknown time/shot "${m.until}"` });
+    // Drop / bar alignment: place the track so its analyzed drop (or a given bar) starts exactly on a time key.
+    let layerIn = from ?? 0;
+    let startOffset = m.start ?? 0;
+    if (m.drop || m.align) {
+      const abs = [packDir && join(packDir, m.file), resolve(project.folder, m.file)].find((x) => x && existsSync(x)) as string | undefined;
+      let a: MusicAnalysis | null = null;
+      if (abs) {
+        try {
+          const cache = `${abs}.music.json`;
+          const cached = existsSync(cache) && statSync(cache).mtimeMs >= statSync(abs).mtimeMs ? (JSON.parse(readFileSync(cache, "utf8")) as MusicAnalysis) : null;
+          // Tempo hint: scene > pack entry for this file > file name > detection.
+          const packBpm = Object.values(pack?.sounds ?? {}).flatMap((e) => (typeof e === "string" ? [] : e)).find((e) => e.file === m.file)?.bpm;
+          const hint = m.bpm ?? packBpm;
+          a = cached?.analyzer === ANALYZER_VERSION && (!hint || cached.bpm === hint) ? cached : analyzeMusic(abs, { bpm: hint });
+          if (a !== cached) writeFileSync(cache, JSON.stringify(a, null, 2));
+        } catch (e) {
+          problems.push({ path: `${p}.file`, message: `couldn't analyze: ${(e as Error).message}` });
+        }
+      }
+      const key = m.drop ?? m.align!.at;
+      const target = timeOf(key, shots, duration);
+      if (target == null) problems.push({ path: `${p}.${m.drop ? "drop" : "align"}`, message: `unknown time/shot "${key}"` });
+      else if (a) {
+        const barLen = (60 / a.bpm) * a.beatsPerBar;
+        const bar0 = m.drop ? a.drop?.bar ?? null : m.align!.bar - 1;
+        if (bar0 == null) problems.push({ path: `${p}.drop`, message: "no clear drop found in this track (try align: { bar, at })" });
+        else {
+          const musicTime = a.firstDownbeat + bar0 * barLen;
+          layerIn = target - musicTime;
+          startOffset = 0;
+          if (layerIn < 0) [startOffset, layerIn] = [-layerIn, 0];
+          if (a.bpmSource === "detected") warnings.push({ path: p, message: `tempo of ${m.file} was only DETECTED (${a.bpm} BPM, unreliable): set bpm on the music entry or in the pack` });
+          if (scene.film.bpm && Math.abs(scene.film.bpm - a.bpm) > 0.5) warnings.push({ path: p, message: `track is ${a.bpm} BPM, film grid is ${scene.film.bpm} BPM: cuts on the film grid won't land on the music's beats` });
+          if (scene.film.bpm) {
+            const filmBar = (60 / scene.film.bpm) * 4;
+            const phaseOff = (((target % filmBar) + filmBar) % filmBar);
+            const dev = Math.min(phaseOff, filmBar - phaseOff);
+            if (dev > 0.03) warnings.push({ path: p, message: `the drop lands ${Math.round(dev * 1000)} ms off a bar of the film grid (at ${target.toFixed(3)} s): put the drop shot on a bar line` });
+          }
+        }
+      }
+    }
     const filterId = `filter-${id.slice(0, 6)}`;
     const audioEffects = m.filter ? [{ id: filterId, type: "filter", enabled: true, params: { mode: 0, freq: 18000, q: 0.7 } }] : [];
     const baseVol = typeof m.volume === "number" ? m.volume : -6;
     layers.push({
       id, name: `Music · ${m.name}`, type: "audio", enabled: true, audioEffects,
-      timing: { ...(from ? { in: from } : {}), ...(until != null ? { out: until } : {}) },
-      values: { ...BASE, src: r.src, volume: baseVol, loop: m.loop ?? false, startOffset: m.start ?? 0 },
+      timing: { ...(layerIn ? { in: Math.round(layerIn * 10000) / 10000 } : {}), ...(until != null ? { out: until } : {}) },
+      values: { ...BASE, src: r.src, volume: baseVol, loop: m.loop ?? false, startOffset: Math.round(startOffset * 10000) / 10000 },
     });
     const keyed = (obj: Record<string, number>, param: string) => {
       const keys = Object.entries(obj).map(([k, v]) => {
@@ -505,7 +595,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
       generatedFrom: relative(project.folder, sceneFile),
     },
   };
-  return { comp, compId, compName, file: `comps/scene-${slug(scene.film.name)}.json`, problems, outline };
+  return { comp, compId, compName, file: `comps/scene-${slug(scene.film.name)}.json`, problems, warnings, outline };
 }
 
 /** Text card → a tiny generated component using the project's word reveal (or a built-in one). */

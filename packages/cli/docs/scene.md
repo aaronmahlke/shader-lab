@@ -58,6 +58,22 @@ music:
     filter: { at_start: 650, PR page: 18000 }               # low-pass Hz (the drop = filter opens on a cut)
 ```
 
+## Beat grid (cut on the music)
+
+With `film.bpm`, durations and times can be musical: `dur: 2 bars`, `dur: "1 bar 2 beats"`, `overlap_next: 1 beat`,
+time keys `bar 9` / `bar 9 beat 3`. Bar 1 starts at 0 s. `check` warns when a cut lands off the beat.
+
+Music on the grid:
+```yaml
+music:
+  - { name: Bed, file: music-gloom.wav, bpm: 120, loop: true, drop: PR page }   # the track's drop lands ON this shot's cut
+  - { name: Bed, file: x.wav, align: { bar: 5, at: "bar 9" } }                  # or any bar of the track on any time key
+```
+`build` analyzes the track (`shaderlab music analyze`: tempo, bars, energy, sections, drop; cached as `<file>.music.json`)
+and places it so the drop starts exactly on the cut. Put drop shots on a bar line (warned otherwise).
+Tempo comes from: `bpm` on the entry > the pack entry's `bpm` > the file name (`…_120_…`) > the Splice app's database.
+Blind detection is a last resort and unreliable (warned): always know your tempo.
+
 Shot sound keys: `on_enter`, `before_enter` (ends just before the shot, e.g. a riser), `cue.<name>`, `press`, `release`.
 A sound is a pack **role** (`hit.merged`), `file:<path>`, or `{ role|file, volume, offset, anchor }`.
 

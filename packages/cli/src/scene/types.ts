@@ -57,7 +57,8 @@ export type Cursor = {
 
 export type Shot = {
   name: string;
-  dur: number;
+  /** Seconds, or on the beat grid (film.bpm): "2 bars", "4 beats", "1 bar 2 beats". */
+  dur: number | string;
   /** Component name in the project's components/ folder. */
   ui?: string;
   cursor?: Cursor;
@@ -65,8 +66,8 @@ export type Shot = {
   card?: string;
   /** An existing comp (name or id) nested as this shot. */
   comp?: string;
-  /** Next shot starts this many seconds before this one ends. */
-  overlap_next?: number;
+  /** Next shot starts this many seconds (or "1 beat", "2 beats") before this one ends. */
+  overlap_next?: number | string;
   /**
    * How this shot comes IN from the previous one, over their overlap (previous shot's overlap_next):
    * whip-left / whip-right / whip-up / whip-down: both slide together (motion blur makes it a whip pan).
@@ -87,6 +88,8 @@ export type Shot = {
 export type Music = {
   name: string;
   file: string;
+  /** Known tempo of the file (else: pack entry bpm, file name, or detection). */
+  bpm?: number;
   start?: number;
   loop?: boolean;
   /** dB keyframes keyed by time: number, shot name, "at_start" or "end". */
@@ -95,6 +98,13 @@ export type Music = {
   filter?: Record<string, number>;
   from?: string | number;
   until?: string | number;
+  /**
+   * Put the track's analyzed DROP (biggest energy jump onto a downbeat) exactly on this shot's start (or a time key).
+   * `shaderlab build` analyzes the file (cached as <file>.music.json).
+   */
+  drop?: string;
+  /** Or align any bar of the track (1-based) to a time key: { bar: 5, at: "PR page" }. */
+  align?: { bar: number; at: string | number };
 };
 
 export type Scene = {
@@ -123,5 +133,5 @@ export type Pack = {
   name: string;
   version?: number | string;
   license?: string;
-  sounds?: Record<string, Array<{ file: string; volume?: number; tags?: string[] }> | string>;
+  sounds?: Record<string, Array<{ file: string; volume?: number; bpm?: number; key?: string; tags?: string[] }> | string>;
 };
