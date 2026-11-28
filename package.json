@@ -21,7 +21,8 @@
     "desktop": "bun run --cwd apps/desktop start",
     "desktop:dev": "bun run --cwd apps/desktop dev",
     "dev:local": "bun run --cwd apps/web dev:local",
-    "shaderlab": "bun tools/shaderlab.ts"
+    "shaderlab": "bun packages/cli/src/index.ts",
+    "shaderlab:legacy": "bun tools/shaderlab.ts"
   },
   "devDependencies": {
     "puppeteer-core": "^25.19.0",

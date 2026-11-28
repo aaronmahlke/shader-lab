@@ -1,0 +1,21 @@
+{
+  "name": "@shader-lab/cli",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Shader Lab for agents: build scenes, render (parallel, GPU or software), QA, docs. Everything except the editor UI.",
+  "bin": {
+    "shaderlab": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "bun src/index.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "citty": "^0.1.6",
+    "puppeteer-core": "^25.19.0",
+    "yaml": "^2.8.0"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5"
+  }
+}

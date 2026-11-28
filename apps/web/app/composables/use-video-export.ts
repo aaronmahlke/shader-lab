@@ -30,6 +30,13 @@ type ExportOptions = {
    * settings): its video packets are copied as is, only the audio is new.
    */
   reuseVideo?: { url: string } | null;
+  /**
+   * Render only frames [start, end) of the comp (parallel CLI workers). The
+   * segment's own timestamps start at 0; comp time stays absolute.
+   */
+  frameRange?: [number, number];
+  /** Leave the audio out (workers; the CLI renders the sound once and muxes it). */
+  noAudio?: boolean;
 };
 
 export type ExportResult = {
@@ -135,7 +142,11 @@ export function useVideoExport() {
 
   async function exportVideo(shader: ShaderControls, options: ExportOptions): Promise<ExportResult | null> {
     const { width, height, fps, duration, experimentId, format = "auto", deliver = "download" } = options;
-    const totalFrames = Math.ceil(fps * duration);
+    const compFrames = Math.ceil(fps * duration);
+    const [rangeStart, rangeEnd] = options.frameRange
+      ? [Math.max(0, Math.floor(options.frameRange[0])), Math.min(compFrames, Math.ceil(options.frameRange[1]))]
+      : [0, compFrames];
+    const totalFrames = Math.max(0, rangeEnd - rangeStart);
     const frameDuration = 1 / fps;
     const meta: Record<string, unknown> = {
       ...options.meta,
@@ -145,6 +156,7 @@ export function useVideoExport() {
       fps,
       duration,
       frames: totalFrames,
+      ...(options.frameRange ? { frameRange: [rangeStart, rangeEnd] } : {}),
       renderedAt: new Date().toISOString(),
     };
 
@@ -169,7 +181,7 @@ export function useVideoExport() {
       // --- Video: copy the stored render's packets, or render frames ---
       const frozen: [number, number][] = [];
       let copyPackets: (() => Promise<void>) | null = null;
-      if (options.reuseVideo) {
+      if (options.reuseVideo && !options.frameRange) {
         try {
           const blob = await (await fetch(options.reuseVideo.url)).blob();
           const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
@@ -211,7 +223,7 @@ export function useVideoExport() {
       }
 
       // --- Audio: layers mixed offline, AAC (MP4) / Opus (WebM) ---
-      const mix = shader.renderAudio ? await shader.renderAudio(duration) : null;
+      const mix = !options.noAudio && shader.renderAudio ? await shader.renderAudio(duration) : null;
       let audioSource: AudioBufferSource | null = null;
       if (mix) {
         const preferred = outputFormat.getSupportedAudioCodecs().filter((c) => c === "aac" || c === "opus");
@@ -243,13 +255,13 @@ export function useVideoExport() {
         let last = -1;
         for (let i = 0; i < totalFrames; i++) {
           if (aborted) break;
-          const time = i * frameDuration;
+          const time = (rangeStart + i) * frameDuration;
           await Promise.resolve(shader.renderFrame(time));
-          await videoSource.add(time, frameDuration);
+          await videoSource.add(i * frameDuration, frameDuration);
           // Frozen-frame watch: identical thumbnails for ≥ 1 s get reported.
           const h = hash(canvas);
           if (h !== last) {
-            if ((i - runStart) / fps >= 1) frozen.push([runStart / fps, i / fps]);
+            if ((i - runStart) / fps >= 1) frozen.push([(rangeStart + runStart) / fps, (rangeStart + i) / fps]);
             runStart = i;
             last = h;
           }
@@ -258,7 +270,7 @@ export function useVideoExport() {
           // Yield to UI every few frames so progress updates render
           if (i % 4 === 0) await new Promise((r) => setTimeout(r, 0));
         }
-        if ((totalFrames - runStart) / fps >= 1) frozen.push([runStart / fps, totalFrames / fps]);
+        if ((totalFrames - runStart) / fps >= 1) frozen.push([(rangeStart + runStart) / fps, rangeEnd / fps]);
         videoSource.close();
       }
       await output.finalize();

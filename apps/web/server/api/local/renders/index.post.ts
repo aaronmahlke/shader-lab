@@ -11,13 +11,17 @@ import { pipeline } from "node:stream/promises";
  *
  * Raw body = the file, streamed straight to disk (4K60 renders are hundreds
  * of MB; multipart parsing buffered all of it and failed). Query: projectId,
- * compId; header x-render-meta: the meta JSON (URI-encoded).
+ * compId, optional part (parallel CLI workers: `<compId>.part-<part>.<ext>`,
+ * so concurrent segments never overwrite each other or the full render);
+ * header x-render-meta: the meta JSON (URI-encoded).
  */
 export default defineEventHandler(async (event) => {
   if (!isLocalMode()) throw createError({ statusCode: 404 });
   const q = getQuery(event);
   const projectId = String(q.projectId ?? "");
   const compId = String(q.compId ?? "");
+  const part = q.part == null ? "" : String(q.part);
+  if (part && !/^[\w-]+$/.test(part)) throw createError({ statusCode: 400, statusMessage: "Bad part" });
   if (!/^[\w-]+$/.test(projectId) || !/^[\w-]+$/.test(compId)) {
     throw createError({ statusCode: 400, statusMessage: "Missing projectId or compId" });
   }
@@ -30,7 +34,7 @@ export default defineEventHandler(async (event) => {
   const ext = (meta.kind === "audio" ? "wav" : String(meta.container ?? "mp4")).replace(/[^a-z0-9]/gi, "");
   const dir = join(folder, ".shaderlab", "renders");
   await mkdir(dir, { recursive: true });
-  const name = `${compId}.${ext}`;
+  const name = part ? `${compId}.part-${part}.${ext}` : `${compId}.${ext}`;
   const tmp = join(dir, `.${name}.part`);
   await pipeline(event.node.req, createWriteStream(tmp));
   const bytes = (await stat(tmp)).size;

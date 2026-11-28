@@ -936,10 +936,10 @@ async function prepareVideoExport(s: { width: number; height: number; fps: numbe
 }
 
 /** Keep the finished render in the project (`.shaderlab/renders/`, local mode). */
-async function storeRender(result: { blob: Blob; meta: Record<string, unknown> }) {
+async function storeRender(result: { blob: Blob; meta: Record<string, unknown> }, part?: string) {
   if (!projectId.value || !shaderId.value) return null;
   // Raw body, streamed to disk server-side (renders can be hundreds of MB).
-  const qs = new URLSearchParams({ projectId: projectId.value, compId: shaderId.value });
+  const qs = new URLSearchParams({ projectId: projectId.value, compId: shaderId.value, ...(part ? { part } : {}) });
   return await $fetch<Record<string, unknown>>(`/api/local/renders?${qs}`, {
     method: "POST",
     body: result.blob,
@@ -955,7 +955,7 @@ async function storeRender(result: { blob: Blob; meta: Record<string, unknown> }
  * (`shaderlab render`) calls `window.__shaderlab.render(...)` in a hidden
  * browser and gets back where the file was stored + what it is.
  */
-async function renderComp(opts: { scale?: number; fps?: number; format?: "auto" | "mp4" | "webm"; audioOnly?: boolean; fresh?: boolean } = {}) {
+async function renderComp(opts: { scale?: number; fps?: number; format?: "auto" | "mp4" | "webm"; audioOnly?: boolean; fresh?: boolean; frameRange?: [number, number]; noAudio?: boolean; part?: string } = {}) {
   const scale = opts.scale ?? 1;
   const width = Math.round(settings.value.width * scale);
   const height = Math.round(settings.value.height * scale);
@@ -968,7 +968,7 @@ async function renderComp(opts: { scale?: number; fps?: number; format?: "auto" 
       app: "shader-lab", kind: "audio", projectId: projectId.value, compId: shaderId.value, compName: shaderName.value,
       duration, sampleRate: mix.sampleRate, channels: mix.numberOfChannels, renderedAt: new Date().toISOString(),
     };
-    const stored = await storeRender({ blob: audioBufferToWav(mix), meta });
+    const stored = await storeRender({ blob: audioBufferToWav(mix), meta }, opts.part);
     return { ok: !!stored, meta, stored };
   }
   await componentCapture.captureAll();
@@ -980,19 +980,22 @@ async function renderComp(opts: { scale?: number; fps?: number; format?: "auto" 
   try {
     result = await exporter.exportVideo(shaderExport, {
       width, height, fps, duration, experimentId: shaderId.value ?? "shader", format: opts.format ?? "auto",
-      meta, reuseVideo: opts.fresh ? null : reuseVideo, deliver: "return",
+      meta, reuseVideo: opts.fresh || opts.frameRange ? null : reuseVideo, deliver: "return",
+      frameRange: opts.frameRange, noAudio: opts.noAudio,
     });
   } finally {
     frameCache.suspend(false);
   }
   if (!result) return { ok: false, error: exporter.state.error ?? "Render failed" };
-  const stored = await storeRender(result);
+  const stored = await storeRender(result, opts.part);
   return { ok: !!stored, meta: result.meta, stored, frozen: result.frozen, reusedVideo: result.reusedVideo };
 }
 
 if (import.meta.client) {
   (window as unknown as { __shaderlab?: unknown }).__shaderlab = {
     render: renderComp,
+    /** Comp basics for the CLI (frame ranges for parallel workers). */
+    info: () => ({ duration: settings.value.duration, fps: settings.value.fps, width: settings.value.width, height: settings.value.height }),
     /** One frame at `time` (s) and `scale` × comp size, as a PNG data URL (export path: capture + render). */
     still: async (time: number, scale = 1) => {
       const width = Math.round(settings.value.width * scale);
