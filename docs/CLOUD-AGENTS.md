@@ -256,3 +256,7 @@ Agent also can't hear audio (only numbers).
 - Built: time-stretch to film.bpm (bars snapped), `pitch` on music/kits/sounds, `check` warns about cursor clicks
   off the beat.
 - Pitched sound effects must match the kit's key (the freedom test had a key clash from Workbox's B-minor impact).
+- SFX library: `~/Documents/Shader Lab/library/sfx/launch-kit` (20 Splice one-shots/loops: clicks, blip, glitch,
+  whooshes, reverse impact, riser, impacts, sub, foley typing/page/pen/cards/rip, clock 120 BPM, room tone), pack.yaml
+  with roles + levels + anchor notes, README with stacks per event. Tested with the freedom kit: all hits 0 ms off.
+  Splice spend this session ≈ 46 of the approved 50.

@@ -56,4 +56,6 @@ Read from the team's Ableton projects (Quiver, Atlasflow launch, a quick Atlasfl
   out (reverb up, volume down over ~1.5 s).
 - **Tempo/key are tools, not limits:** loops from 108–150 BPM get warped to 120; samples get transposed (±1–5
   semitones) to fit the key. Scenes do both: music `bpm`/`stretch`, `pitch` on music, kits and sounds.
+- **Library:** music kits in `~/Documents/Shader Lab/library/music/<kit>` (arrange them), stackable effects in
+  `~/Documents/Shader Lab/library/sfx/launch-kit` (`use: { sounds: … }`; its README lists suggested stacks per event).
 - **Levels:** music beds -6 to -8 dB, drums -4 to -8, textures/glitches -15 to -25, clicks at 0 (they're short).
