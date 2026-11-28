@@ -79,6 +79,14 @@ or `[from, to]` swept across the section. `gain`: dB or `[from, to]`. `vacuum`: 
 `riser`: a pack role whose end lands on the section start. `hit`: pack roles on the section start. Levels per stem
 default to a balanced mix (`levels: { drums: -8 }` to override). Sections should start on bar lines (2 s at 120 BPM).
 
+## Tempo and key (warp + transpose)
+
+Music in another tempo is **time-stretched to film.bpm** (pitch kept) when its tempo is known: `bpm:` on the entry,
+the pack entry's `bpm`, or a number in the file name ("_112_"). Stretched loops are snapped to whole bars so repeats
+don't drift. `stretch: false` keeps the original. `pitch: -2` transposes (semitones, length kept) on a music entry, a
+whole kit (`kit: … pitch: 1`) or a single sound (`{ role: hit.drop, pitch: 3 }`): tune pitched impacts/subs to the
+music's key. Stretches beyond ~15 % get a warning (they start to sound processed).
+
 ## Beat grid (cut on the music)
 
 With `film.bpm`, durations and times can be musical: `dur: 2 bars`, `dur: "1 bar 2 beats"`, `overlap_next: 1 beat`,

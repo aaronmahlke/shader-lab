@@ -13,7 +13,7 @@ export type MeshPoint = { x: number; y: number; color: string; radius?: number; 
 
 export type SoundRef =
   | string // role ("hit.merged") or "file:<path>"
-  | { role?: string; file?: string; volume?: number; offset?: number; anchor?: "onset" | "peak" | "end" };
+  | { role?: string; file?: string; volume?: number; offset?: number; anchor?: "onset" | "peak" | "end"; /** Transpose in semitones (length kept), e.g. tune an impact to the music's key. */ pitch?: number };
 
 export type ShotCamera = {
   /** [from, to] or just a target (continues from the previous shot's end). */
@@ -90,6 +90,10 @@ export type Music = {
   file: string;
   /** Known tempo of the file (else: pack entry bpm, file name, or detection). */
   bpm?: number;
+  /** Time-stretch to film.bpm when the file's tempo is known and differs (default true), like warping in a DAW. */
+  stretch?: boolean;
+  /** Transpose in semitones (length kept), to fit another track's key. */
+  pitch?: number;
   start?: number;
   loop?: boolean;
   /** dB keyframes keyed by time: number, shot name, "at_start" or "end". */
@@ -132,6 +136,8 @@ export type MusicArrangement = {
   sections: MusicSection[];
   /** Stem levels in dB (override the defaults: pad -10, melody -12, bass -10, drums -9…). */
   levels?: Record<string, number>;
+  /** Transpose the whole kit in semitones (length kept). Stems in another tempo are stretched to film.bpm. */
+  pitch?: number;
   name?: string;
 };
 
@@ -161,5 +167,5 @@ export type Pack = {
   name: string;
   version?: number | string;
   license?: string;
-  sounds?: Record<string, Array<{ file: string; volume?: number; bpm?: number; key?: string; tags?: string[] }> | string>;
+  sounds?: Record<string, Array<{ file: string; volume?: number; bpm?: number; key?: string; pitch?: number; tags?: string[] }> | string>;
 };

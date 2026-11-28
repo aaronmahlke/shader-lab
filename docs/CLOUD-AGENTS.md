@@ -245,3 +245,14 @@ Agent also can't hear audio (only numbers).
 - Render service + job API (progress, storage, auto QA)
 - Agent interface (MCP): comp read/write, component compile checks, stills, renders, QA
 - Review loop: share link + timeline comments → agent
+
+## 17. Scoring rules from real scores (2026-11-28)
+
+- Analyzed Aaron's Ableton projects: `score_me.als` (quick Atlasflow test), `atlasflow_launch_track_3.als`,
+  `quiver-launch-track.als` (most polished). Rules went into `packages/cli/docs/sound.md` ("How a human scores it").
+- Key findings: picture on the grid first (off-grid cuts made scoring hard), 3–5 layer stacks per event, unique
+  sweeteners, reverse sounds ending on the beat, energy through layers in/out + 1–2 s breaks, no impact needed on
+  the drop, foley follows action, warp loops to 120 and transpose to the key.
+- Built: time-stretch to film.bpm (bars snapped), `pitch` on music/kits/sounds, `check` warns about cursor clicks
+  off the beat.
+- Pitched sound effects must match the kit's key (the freedom test had a key clash from Workbox's B-minor impact).

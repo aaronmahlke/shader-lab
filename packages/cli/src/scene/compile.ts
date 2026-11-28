@@ -4,6 +4,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse } from "yaml";
 import type { CameraKey, MeshPoint, Music, MusicArrangement, MusicSection, Pack, Scene, Shot, ShotCamera, SoundRef } from "./types";
 import { execFileSync } from "node:child_process";
+import { bpmFromName, conformAudio } from "./conform";
 import { ANALYZER_VERSION, analyzeMusic, type MusicAnalysis } from "../music/analyze";
 
 // ---------------------------------------------------------------- project
@@ -122,11 +123,21 @@ function loadPack(project: Project, scene: Scene, problems: Problem[]): { pack: 
   return { pack: parse(readFileSync(f, "utf8")) as Pack, dir };
 }
 
-function soundFile(project: Project, packDir: string | null, file: string, problems: Problem[], path: string): string | null {
-  const abs = packDir && existsSync(join(packDir, file)) ? join(packDir, file) : resolve(project.folder, file);
+type Conform = { fromBpm?: number; toBpm?: number; semitones?: number };
+
+function soundFile(project: Project, packDir: string | null, file: string, problems: Problem[], path: string, conform?: Conform): string | null {
+  let abs = packDir && existsSync(join(packDir, file)) ? join(packDir, file) : resolve(project.folder, file);
   if (!existsSync(abs)) {
     problems.push({ path, message: `sound file not found: ${file}` });
     return null;
+  }
+  if (conform) {
+    try {
+      abs = conformAudio(abs, join(project.folder, ".cache", "conformed"), conform);
+    } catch (e) {
+      problems.push({ path, message: `couldn't stretch/transpose ${file}: ${(e as Error).message.split("\n")[0]}` });
+      return null;
+    }
   }
   // Media must sit flat in assets/: copy pack files in under a prefixed name (once).
   const assets = join(project.folder, "assets");
@@ -152,7 +163,7 @@ function resolveSound(ref: SoundRef, ctx: { project: Project; pack: Pack | null;
       ctx.problems.push({ path: ctx.path, message: `sound file not found: ${r.file} (looked in the project and next to the pack)` });
       return null;
     }
-    const src = ctx.dry ? `file:${r.file}` : soundFile(ctx.project, ctx.packDir, r.file, ctx.problems, ctx.path);
+    const src = ctx.dry ? `file:${r.file}` : soundFile(ctx.project, ctx.packDir, r.file, ctx.problems, ctx.path, r.pitch ? { semitones: r.pitch } : undefined);
     return src ? { src, alternates: [], label: basename(r.file), ...extra } : null;
   }
   if (!r.role) {
@@ -166,7 +177,10 @@ function resolveSound(ref: SoundRef, ctx: { project: Project; pack: Pack | null;
   }
   const variants = typeof entry === "string" ? [{ file: entry }] : entry;
   for (const v of variants) if (ctx.dry && !exists(v.file)) ctx.problems.push({ path: ctx.path, message: `pack file for "${r.role}" not found: ${v.file}` });
-  const srcs = variants.map((v, i) => (ctx.dry ? `role:${r.role}#${i}` : soundFile(ctx.project, ctx.packDir, v.file, ctx.problems, ctx.path))).filter(Boolean) as string[];
+  const srcs = variants.map((v, i) => {
+    const st = r.pitch ?? (v as { pitch?: number }).pitch;
+    return ctx.dry ? `role:${r.role}#${i}` : soundFile(ctx.project, ctx.packDir, v.file, ctx.problems, ctx.path, st ? { semitones: st } : undefined);
+  }).filter(Boolean) as string[];
   if (!srcs.length) return null;
   const vol = r.volume ?? (variants[0] as { volume?: number }).volume ?? -18;
   return { src: srcs[0]!, alternates: srcs.slice(1), label: r.role, ...extra, volume: vol };
@@ -264,6 +278,14 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
       const off = ((s.start % beat) + beat) % beat;
       const dev = Math.min(off, beat - off);
       if (dev > 0.03) warnings.push({ path: `shots[${s.index}] (${s.name})`, message: `cut at ${s.start.toFixed(3)} s is ${Math.round(dev * 1000)} ms off the beat (nearest beat ${(Math.round(s.start / beat) * beat).toFixed(3)} s); use durations in beats/bars` });
+    }
+    // Key moments belong on the grid too (cut the picture to the music): a click is a sound hit.
+    for (const s of shots) {
+      if (s.cursor?.click == null) continue;
+      const t = s.start + s.cursor.click;
+      const off = ((t % beat) + beat) % beat;
+      const dev = Math.min(off, beat - off);
+      if (dev > 0.04) warnings.push({ path: `shots[${s.index}] (${s.name}).cursor.click`, message: `click at ${t.toFixed(3)} s is ${Math.round(dev * 1000)} ms off the beat: move it to ${(Math.round(t / beat) * beat - s.start).toFixed(2)} (shot time) so its sound lands on the music` });
     }
   }
   const compName = `▶ ${scene.film.name}`;
@@ -520,7 +542,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     const kitDir = resolve(project.folder, m.kit);
     if (!existsSync(join(kitDir, "pack.yaml"))) return void problems.push({ path: `${p}.kit`, message: `no pack.yaml in ${m.kit}` });
     const kit = parse(readFileSync(join(kitDir, "pack.yaml"), "utf8")) as Pack & { kit?: { bpm?: number; key?: string } };
-    if (kit.kit?.bpm && scene.film.bpm && Math.abs(kit.kit.bpm - scene.film.bpm) > 0.5) warnings.push({ path: p, message: `kit is ${kit.kit.bpm} BPM, film grid ${scene.film.bpm} BPM` });
+    if (kit.kit?.bpm && scene.film.bpm && Math.abs(kit.kit.bpm - scene.film.bpm) > 8) warnings.push({ path: p, message: `kit is ${kit.kit.bpm} BPM, stretched to ${scene.film.bpm} (${Math.round((scene.film.bpm / kit.kit.bpm - 1) * 100)}%): big stretches sound processed` });
     if (!m.sections?.length) return void problems.push({ path: `${p}.sections`, message: "at least one section" });
     const secs = m.sections.map((sec: MusicSection, i: number) => {
       const t = sec.at === "start" ? 0 : timeOf(sec.at, shots, duration);
@@ -541,11 +563,12 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     for (const stem of used) {
       const entry = kit.sounds?.[`music.${stem}`];
       const file = typeof entry === "string" ? entry : entry?.[0]?.file;
+      const stemBpm = (typeof entry === "string" ? undefined : entry?.[0]?.bpm) ?? kit.kit?.bpm ?? (file ? bpmFromName(file) : undefined);
       if (!file) {
         problems.push({ path: `${p}.sections`, message: `kit has no stem "${stem}" (has: ${Object.keys(kit.sounds ?? {}).filter((k) => k.startsWith("music.")).map((k) => k.slice(6)).join(", ")})` });
         continue;
       }
-      const src = dry ? `file:${file}` : soundFile(project, kitDir, file, problems, `${p}.${stem}`);
+      const src = dry ? `file:${file}` : soundFile(project, kitDir, file, problems, `${p}.${stem}`, { fromBpm: stemBpm, toBpm: scene.film.bpm, semitones: m.pitch });
       if (!src) continue;
       const id = sid(compId, "kit", m.kit, stem);
       const level = m.levels?.[stem] ?? STEM_LEVELS[stem] ?? -12;
@@ -607,7 +630,15 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     }
     const m = entry as Music;
     const p = `music[${mi}] (${m.name})`;
-    const r = resolveSound({ file: m.file }, sctx(`${p}.file`));
+    const packBpmOf = Object.values(pack?.sounds ?? {}).flatMap((e) => (typeof e === "string" ? [] : e)).find((e) => e.file === m.file)?.bpm;
+    const knownBpm = m.bpm ?? packBpmOf ?? bpmFromName(m.file);
+    const stretchTo = m.stretch !== false && knownBpm && scene.film.bpm && Math.abs(knownBpm - scene.film.bpm) > 0.01 ? scene.film.bpm : undefined;
+    if (stretchTo && Math.abs(stretchTo / knownBpm! - 1) > 0.15) warnings.push({ path: p, message: `${m.file} is ${knownBpm} BPM, stretched to ${stretchTo} (${Math.round((stretchTo / knownBpm! - 1) * 100)}%): big stretches sound processed; pick a closer tempo or stretch: false` });
+    const conform: Conform | undefined = stretchTo || m.pitch ? { fromBpm: stretchTo ? knownBpm : undefined, toBpm: stretchTo, semitones: m.pitch } : undefined;
+    const r = dry ? resolveSound({ file: m.file }, sctx(`${p}.file`)) : (() => {
+      const src = soundFile(project, packDir, m.file, problems, `${p}.file`, conform);
+      return src ? { src } : null;
+    })();
     if (!r) continue;
     const id = sid(compId, "music", m.name);
     const from = m.from != null ? timeOf(m.from, shots, duration) : 0;
@@ -618,15 +649,15 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     let layerIn = from ?? 0;
     let startOffset = m.start ?? 0;
     if (m.drop || m.align) {
-      const abs = [packDir && join(packDir, m.file), resolve(project.folder, m.file)].find((x) => x && existsSync(x)) as string | undefined;
+      let abs = [packDir && join(packDir, m.file), resolve(project.folder, m.file)].find((x) => x && existsSync(x)) as string | undefined;
+      if (abs && conform) abs = conformAudio(abs, join(project.folder, ".cache", "conformed"), conform);
       let a: MusicAnalysis | null = null;
       if (abs) {
         try {
           const cache = `${abs}.music.json`;
           const cached = existsSync(cache) && statSync(cache).mtimeMs >= statSync(abs).mtimeMs ? (JSON.parse(readFileSync(cache, "utf8")) as MusicAnalysis) : null;
           // Tempo hint: scene > pack entry for this file > file name > detection.
-          const packBpm = Object.values(pack?.sounds ?? {}).flatMap((e) => (typeof e === "string" ? [] : e)).find((e) => e.file === m.file)?.bpm;
-          const hint = m.bpm ?? packBpm;
+          const hint = stretchTo ?? m.bpm ?? packBpmOf;
           a = cached?.analyzer === ANALYZER_VERSION && (!hint || cached.bpm === hint) ? cached : analyzeMusic(abs, { bpm: hint });
           if (a !== cached) writeFileSync(cache, JSON.stringify(a, null, 2));
         } catch (e) {

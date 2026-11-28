@@ -31,3 +31,29 @@ Scenes default to `film.bpm: 120`. Prefer 120 BPM tracks/kits from the library.
 - Listen: `shaderlab clip … --audio-only`, then `shaderlab listen <wav>` (a model describes arrangement, build/drop,
   clashes, mix). Its timing and some claims are unreliable (it once missed sound effects that were there): check facts
   with `music analyze` / `meter`, and always let a human listen before shipping.
+
+## How a human scores it (learned from three real launch scores)
+
+Read from the team's Ableton projects (Quiver, Atlasflow launch, a quick Atlasflow test). Patterns that repeat:
+
+- **Picture on the grid first.** Cuts, clicks and success moments sit on beats (0.5 s); sections switch on whole
+  seconds. When a moment is off the grid the scorer has to compromise. `check` warns about cuts and cursor clicks off
+  the beat: fix the picture, not the sound.
+- **Stack sounds on important events (3–5 layers):** a click = mouse click (press + release) + a UI blip + a soft
+  digital "connection" tone + a glitch texture. A cut = whoosh + page/paper foley + a texture. Scene sounds accept a list.
+- **Every sweetener unique.** Don't repeat the same transition sound for different moments; vary per event.
+- **Reverse sounds end ON the beat:** reverse impacts, reverse risers and swells start ~0.5–2 s before and end exactly
+  on the cut (`anchor: end`). A forward whoosh starts ~0.5 s before a cut and carries over it.
+- **Energy = layers in and out, on whole seconds:** shaker → + foley loop → + drums → + arp (with a volume ramp in).
+  For tension pull drums out (or everything for 1–2 s, a "break"), then slam back in on the next key moment.
+- **The drop doesn't need an impact.** Impacts + sub drops go on story beats: the start, the hero/success moment, a new
+  section. A bass one-shot (slide) on a section start adds weight.
+- **Foley follows the action:** keyboard typing under typing, pen writing under signing, card shuffle on cards
+  appearing, paper rip on a reveal, a ticking clock under the pain/problem part. Text cards: a texture that follows
+  the words appearing.
+- **Fills before transitions:** chop the drum loop into 1/8 slices for the beat before a cut (stutter).
+- **Open and close:** start with a short stack (click + whoosh + atmosphere/room tone), end with the melody washing
+  out (reverb up, volume down over ~1.5 s).
+- **Tempo/key are tools, not limits:** loops from 108–150 BPM get warped to 120; samples get transposed (±1–5
+  semitones) to fit the key. Scenes do both: music `bpm`/`stretch`, `pitch` on music, kits and sounds.
+- **Levels:** music beds -6 to -8 dB, drums -4 to -8, textures/glitches -15 to -25, clicks at 0 (they're short).
