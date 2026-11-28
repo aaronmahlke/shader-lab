@@ -491,11 +491,11 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
 /** Text card → a tiny generated component using the project's word reveal (or a built-in one). */
 function cardComponent(project: Project, text: string, scene: Scene, dry: boolean, problems: Problem[], path: string): string {
   const name = `SceneCard${createHash("sha1").update(text).digest("hex").slice(0, 8)}`;
-  if (dry) return name;
   const dir = join(project.folder, "components");
   const helper = existsSync(join(dir, "helpers", "TextReveal.vue"));
+  if (dry && helper) return name;
   if (!helper) {
-    problems.push({ path: `${path}.card`, message: "cards need components/helpers/TextReveal.vue (word reveal) for now" });
+    problems.push({ path: `${path}.card`, message: "cards need components/helpers/TextReveal.vue (word reveal): projects made with `shaderlab init` have it" });
     return name;
   }
   const file = join(dir, `${name}.vue`);

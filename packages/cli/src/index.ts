@@ -10,6 +10,7 @@ import { qaCommand } from "./commands/qa";
 import { docsCommand } from "./commands/docs";
 import { parityCommand } from "./commands/parity";
 import { compareCommand } from "./commands/compare";
+import { initCommand } from "./commands/init";
 import { buildCommand, checkCommand, outlineCommand } from "./commands/scene";
 
 const main = defineCommand({
@@ -19,6 +20,7 @@ const main = defineCommand({
     description: "Shader Lab for agents: render (parallel, GPU or software), stills, clips with sound, events, loudness. Start with `shaderlab docs`.",
   },
   subCommands: {
+    init: initCommand,
     render: renderCommand,
     still: stillCommand,
     clip: clipCommand,
