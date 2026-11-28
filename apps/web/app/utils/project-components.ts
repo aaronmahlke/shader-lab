@@ -45,8 +45,11 @@ export async function loadProjectComponents(projectId: string | null): Promise<v
   currentProject = projectId;
   if (!projectId) {
     projectComponents.value = [];
+    projectTheme = null;
+    projectThemeActive.value = false;
     return;
   }
+  await loadProjectTheme(projectId);
   try {
     const list = await $fetch<ProjectComponentInfo[]>(`/api/projects/${projectId}/components`);
     if (currentProject !== projectId) return;
@@ -106,7 +109,7 @@ async function evaluate(compiled: Compiled, loaded: Map<string, { default: Compo
     }
   }
 
-  injectStyle(name, compiled.css + "\n" + (await utilitiesFor(compiled.candidates)));
+  injectStyle(name, compiled.css + "\n" + (projectTheme ? await projectUtilitiesFor(compiled.candidates) : await utilitiesFor(compiled.candidates)));
 
   const exports: { default?: Component } = {};
   const names = Object.keys(AUTO_IMPORTS);
@@ -190,4 +193,104 @@ function topLevelBlocks(css: string): string[] {
     }
   }
   return out;
+}
+
+// --- Project theme: Tailwind over the PROJECT's own theme (e.g. a product's main.css), scoped ---------------
+
+/** Class on the stage wrapper of project components when the project has its own theme. */
+export const PROJECT_THEME_CLASS = "sl-project-theme";
+/** True when the open project has `styles/tailwind.css` (its components use that theme, scoped to them). */
+export const projectThemeActive = shallowRef(false);
+
+type ProjectThemeSources = { entry: string | null; version: string; files: Record<string, string>; links: Record<string, string> };
+let projectTheme: { projectId: string; version: string; sources: ProjectThemeSources; compiler: Promise<TwCompiler> | null } | null = null;
+
+async function loadProjectTheme(projectId: string) {
+  try {
+    const sources = await $fetch<ProjectThemeSources>(`/api/projects/${projectId}/theme`);
+    if (!sources.entry) {
+      projectTheme = null;
+      projectThemeActive.value = false;
+      return;
+    }
+    if (projectTheme?.projectId === projectId && projectTheme.version === sources.version) return;
+    projectTheme = { projectId, version: sources.version, sources, compiler: null };
+    projectThemeActive.value = true;
+  } catch {
+    projectTheme = null;
+    projectThemeActive.value = false;
+  }
+}
+
+function projectCompiler(): Promise<TwCompiler> {
+  const theme = projectTheme!;
+  theme.compiler ??= (async () => {
+    const [{ compile }, app] = await Promise.all([
+      import("tailwindcss"),
+      import("virtual:shaderlab-tw-sources").then((m) => m.default as TwSources),
+    ]);
+    const dir = (p: string) => p.slice(0, p.lastIndexOf("/"));
+    // Package stylesheets ("tailwindcss", "tailwindcss/theme.css"…) come from the app's bundled sources.
+    const pkg = (id: string) => {
+      const tail = id === "tailwindcss" ? "/tailwindcss/index.css" : `/${id.endsWith(".css") ? id : `${id}.css`}`;
+      return Object.keys(app.files).find((p) => p.endsWith(tail)) ?? null;
+    };
+    const entry = theme.sources.entry!;
+    return compile(theme.sources.files[entry] ?? "", {
+      base: dir(entry),
+      loadStylesheet: async (id: string, base: string) => {
+        const local = theme.sources.links[`${base}\n${id}`];
+        if (local && theme.sources.files[local] !== undefined) return { path: local, base: dir(local), content: theme.sources.files[local]! };
+        const linked = app.links[`${base}\n${id}`] ?? pkg(id);
+        if (linked && app.files[linked] !== undefined) return { path: linked, base: dir(linked), content: app.files[linked]! };
+        return { path: id, base, content: "" };
+      },
+    }) as Promise<TwCompiler>;
+  })();
+  return theme.compiler;
+}
+
+/** Split a selector list on top-level commas (not inside :is()/:where()/attribute brackets). */
+function splitSelectors(list: string): string[] {
+  const out: string[] = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < list.length; i++) {
+    const ch = list[i];
+    if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth--;
+    else if (ch === "," && depth === 0) {
+      out.push(list.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  out.push(list.slice(start).trim());
+  return out.filter(Boolean);
+}
+
+/** Prefix every rule under `scope` (theme vars move from :root to the scope itself). */
+function scopeRules(css: string, scope: string): string {
+  return topLevelBlocks(css)
+    .map((block) => {
+      const open = block.indexOf("{");
+      if (open < 0) return block;
+      const head = block.slice(0, open).trim();
+      const body = block.slice(open + 1, block.lastIndexOf("}"));
+      if (head.startsWith("@property") || head.startsWith("@keyframes") || head.startsWith("@font-face")) return block;
+      if (head.startsWith("@")) return `${head} {\n${scopeRules(body, scope)}\n}`;
+      const sels = splitSelectors(head).map((sel) => (/^(:root|:host|html|body)\b/.test(sel) ? scope : `${scope} ${sel}`));
+      return `${[...new Set(sels)].join(", ")} {${body}}`;
+    })
+    .join("\n");
+}
+
+/** Utility CSS for the candidates from the project's theme, scoped to project components. */
+async function projectUtilitiesFor(candidates: string[]): Promise<string> {
+  try {
+    const css = (await projectCompiler()).build(candidates);
+    const blocks = topLevelBlocks(css.replace(/\/\*[\s\S]*?\*\//g, "")).filter((b) => /^@layer (theme|utilities|properties)\s*\{|^@property\b|^@font-face\b/.test(b));
+    return scopeRules(blocks.join("\n"), `.${PROJECT_THEME_CLASS}`);
+  } catch (err) {
+    console.warn("[project components] project theme Tailwind failed", err);
+    return utilitiesFor(candidates);
+  }
 }

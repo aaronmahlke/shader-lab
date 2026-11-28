@@ -3,6 +3,7 @@ import type { ComponentPublicInstance } from "vue";
 import type { LayerInstance } from "@shader-lab/core";
 import { componentNameFromValues, componentStageWidthFromValues } from "@shader-lab/core";
 import { resolveStageComponent } from "~/utils/stage-components";
+import { PROJECT_THEME_CLASS, projectComponentInfo, projectThemeActive } from "~/utils/project-components";
 
 /**
  * Off-screen stage for component layers.
@@ -61,6 +62,7 @@ defineExpose({
       :key="layer.id"
       :ref="(el) => setElement(layer.id, el)"
       :style="{ width: `${componentStageWidthFromValues(layer.values)}px` }"
+      :class="{ [PROJECT_THEME_CLASS]: projectThemeActive && !!projectComponentInfo(componentNameFromValues(layer.values) ?? '') }"
     >
       <EditorStageSequenceScope :layer-id="layer.id">
         <component :is="stagedComponent(layer)" v-if="stagedComponent(layer)" />

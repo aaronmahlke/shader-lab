@@ -206,6 +206,9 @@ function rewriteModule(code: string, imports: Set<string>): string {
 /** Everything that could be a class name (Tailwind ignores what isn't one). */
 function classCandidates(source: string): string[] {
   const set = new Set<string>();
+  // Arbitrary values may contain quotes (font-['Geist_Mono'], content-['→'], bg-[url('x.png')]): keep them whole,
+  // the generic split below tears them apart at the quotes.
+  for (const m of source.matchAll(/[\w@:/.!-]*\[[^\]\s"`<>{}]+\][\w/.%!-]*/g)) if (m[0].length < 160) set.add(m[0]);
   for (const token of source.split(/[\s'"`<>{}]+/)) {
     const t = token.replace(/^[,;:(]+|[,;)]+$/g, "");
     if (t && t.length < 120) set.add(t);

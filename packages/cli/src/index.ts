@@ -11,6 +11,7 @@ import { docsCommand } from "./commands/docs";
 import { parityCommand } from "./commands/parity";
 import { compareCommand } from "./commands/compare";
 import { initCommand } from "./commands/init";
+import { fontCommand } from "./commands/font";
 import { buildCommand, checkCommand, outlineCommand } from "./commands/scene";
 
 const main = defineCommand({
@@ -21,6 +22,7 @@ const main = defineCommand({
   },
   subCommands: {
     init: initCommand,
+    font: fontCommand,
     render: renderCommand,
     still: stillCommand,
     clip: clipCommand,
