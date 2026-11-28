@@ -12,6 +12,7 @@ import { parityCommand } from "./commands/parity";
 import { compareCommand } from "./commands/compare";
 import { initCommand } from "./commands/init";
 import { fontCommand } from "./commands/font";
+import { musicCommand } from "./commands/music";
 import { buildCommand, checkCommand, outlineCommand } from "./commands/scene";
 
 const main = defineCommand({
@@ -23,6 +24,7 @@ const main = defineCommand({
   subCommands: {
     init: initCommand,
     font: fontCommand,
+    music: musicCommand,
     render: renderCommand,
     still: stillCommand,
     clip: clipCommand,
