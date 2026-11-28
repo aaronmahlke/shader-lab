@@ -260,3 +260,13 @@ Agent also can't hear audio (only numbers).
   whooshes, reverse impact, riser, impacts, sub, foley typing/page/pen/cards/rip, clock 120 BPM, room tone), pack.yaml
   with roles + levels + anchor notes, README with stacks per event. Tested with the freedom kit: all hits 0 ms off.
   Splice spend this session ≈ 46 of the approved 50.
+
+## 18. Review of agent test #3 (2026-11-28)
+
+- Aaron: music much better (started strong, build-up and transitions great). Fixed after review: no silence before
+  the drop (vacuum felt like a glitch), riser straight into the drop + peak-anchored whoosh/impact, heavy impacts only
+  under the full groove, the drop must bring a musical stem in (prayer kit got its bass; `check` warns).
+- GitHub screens were hand-built (wrong timeline line, invented bot avatar): the vendor kit (`~/git/dokedu/vendor-ui`)
+  was never mentioned. Now `shaderlab vendor list/build` + docs/skill rule.
+- All agents converged on the docs example background (one blue blob): docs now say design from the brand.
+- Splice spend: ≈ 47 of 50.

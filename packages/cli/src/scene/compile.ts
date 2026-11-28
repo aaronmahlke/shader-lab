@@ -617,6 +617,17 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
         if (Math.min(off, bar - off) > 0.03) warnings.push({ path: `${p}.sections[${sec.i}]`, message: `section starts at ${sec.start.toFixed(3)} s, ${Math.round(Math.min(off, bar - off) * 1000)} ms off a bar line` });
       }
     }
+    // A drop must bring something MUSICAL in (bass, melody, chords), not just drums: hold one back for it.
+    const RHYTHM = new Set(["drums", "kick", "hats", "perc", "fx"]);
+    secs.forEach((sec, k) => {
+      if (k === 0 || !(sec.riser || sec.hit)) return;
+      const before = new Set(secs[k - 1]!.stems ?? []);
+      const added = (sec.stems ?? []).filter((x) => !before.has(x));
+      if (added.length && added.every((x) => RHYTHM.has(x))) {
+        const musical = Object.keys(kit.sounds ?? {}).map((r) => r.replace(/^music\./, "")).filter((r) => !RHYTHM.has(r) && r !== "full" && !(sec.stems ?? []).includes(r));
+        warnings.push({ path: `${p}.sections[${sec.i}]`, message: `the drop only adds drums (${added.join(", ")}): it will feel underwhelming. Hold a musical stem back for it${musical.length ? ` (unused here: ${musical.join(", ")})` : " (e.g. bring melody in only on the drop)"}` });
+      }
+    });
     const used = [...new Set(secs.flatMap((sec) => sec.stems ?? []))];
     const anyFilter = secs.some((sec) => sec.filter != null);
     const hz = (v: number | "open" | undefined, fallback: number) => (v === "open" ? OPEN : typeof v === "number" ? v : fallback);
