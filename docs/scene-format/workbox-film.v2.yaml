@@ -1,0 +1,121 @@
+# Workbox mobile-login launch film, scene format draft v2.
+# Rules: every time is relative to its shot (or the film for film-wide things); shots chain in order;
+# references are by name; values are plain YAML (no mini-syntax). Validated by a JSON schema (`shaderlab check`).
+
+film:
+  name: Mobile login • Film v2
+  size: 4k
+  fps: 60
+  motion_blur: true
+  bpm: 120
+  loudness: -14
+
+use:
+  sounds: workbox/launch-sounds@1     # sound library; `sound:` roles resolve here
+  brand: workbox/brand@1              # tokens: bg, accent, ink, font, mascot
+  fonts: [google:Inter]
+
+background:
+  - grain: { intensity: 0.014, size: 1, on_top: true }
+  - mesh:
+      softness: 2.4
+      points:
+        - { x: 0.08, y: 0.92, color: "#f3f3f5", radius: 1.6 }
+        - { x: 0.90, y: 0.90, color: "#e9e9ee", radius: 1.36 }
+        - { x: 0.45, y: 0.55, color: "#ececef", radius: 1.6, drift: { x: 0.12, y: -0.14, hz: 0.07 } }
+        - { x: 0.95, y: 0.05, color: brand.accent, radius: 0.96, drift: { x: -0.25, y: 0.15, hz: 0.07 } }
+        - { x: 0.60, y: 0.00, color: "#ffadde", radius: 0.88, drift: { x: 0.22, hz: 0.045 } }
+        - { x: 0.05, y: 0.05, color: "#d9dcf0", radius: 1.28, drift: { y: 0.2, hz: 0.045 } }
+
+camera:
+  whoosh: auto                        # whoosh engine fits a whoosh to every real move
+
+shots:
+  - name: Slack wide
+    dur: 1
+    ui: DraftEmpty
+    camera: { zoom: [1, 1.12], ease: in-out }
+    sound: { room_tone: { volume: -24 } }
+
+  - name: Card bugs
+    dur: 2
+    card: Bugs show up in Slack.
+
+  - name: Slack send
+    dur: 4.13
+    scene: slack-ask.yaml             # nested scene; typing sounds come from its keystroke cues
+    camera: { zoom: [2.3, 2.47], ease: out }
+
+  - name: Sent
+    dur: 0.45
+    ui: RoomSent
+    camera: { zoom: [2.47, 2.05] }
+
+  - name: One reply
+    dur: 1.52
+    ui: RoomOne
+    cursor: { click: Open the one reply, at: 0.12 }   # press + release sounds automatic
+    sound: { on_enter: { role: pop.reply, volume: -27 } }
+
+  - name: Thread
+    dur: 1.67
+    ui: RoomThread
+    camera: { zoom: [2.05, 2.1], ease: [0.35, 0, 0.25, 1] }
+
+  - name: Eyes
+    dur: 1.12
+    ui: RoomEyes
+    sound: { on_enter: { role: pop.reaction, volume: -25 } }
+
+  - name: Bot reply lands
+    dur: 0.55
+    ui: RoomFix
+    sound: { on_enter: { role: notif.bot, volume: -20 } }
+
+  - name: Iso bot reply
+    dur: 3.4
+    scene: iso-bot-reply.yaml         # hero beat 1
+    overlap_next: 0.9                 # next shot starts 0.9 s before this one ends (slide-out)
+
+  - name: Push in GitHub
+    dur: 0.9
+    scene: github-push.yaml
+
+  - name: PR page
+    dur: 2.85
+    ui: PROpen
+    music: drop                       # drop lands on this cut
+    sound:
+      on_enter: [{ role: hit.drop }, { role: sub, volume: -21 }]
+      before_enter: { role: riser, offset: -0.2 }
+
+  - name: Iso merge
+    dur: 2.7
+    scene: iso-merge.yaml             # hero beat 2: the morph
+    sound: { cue.merged: { role: hit.merged } }   # no chime
+
+  - name: Card ships
+    dur: 2.3
+    card: Workbox ships the fix.
+    scale: [1, 1.02]
+
+  - name: Logo
+    dur: 3.3
+    ui: LogoCubeEnd
+    hold: intentional
+    sound:
+      cue.mark: { role: logo.mark }
+      cue.lockup: { role: logo.lockup }
+      cue.wordmark: { role: logo.word }
+
+music:
+  - name: Gloom bed
+    file: sounds/music-gloom.wav       # pinned file, not a role
+    start: 0.55
+    loop: true
+    volume: { at_start: -6, Card ships: -13, Logo: -40, end: -60 }   # keys can be shot names
+    filter: { PR page: 18000, Card ships: 1200, Logo: 400 }
+  - name: Drums
+    file: sounds/drums-afro-120.wav
+    from: PR page
+    until: Iso merge.cue.merged

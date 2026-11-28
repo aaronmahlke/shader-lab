@@ -1,0 +1,128 @@
+# Workbox mobile-login launch film, draft of the agent-first scene format (Godot .tscn-inspired).
+# Times are seconds. Shots chain: a shot starts where the previous one ends unless it says `at`.
+
+[film]
+name = "Mobile login • Film v2"
+size = 4k            # 3840×2160
+fps = 60
+motion_blur = true
+bpm = 120
+beat_offset = 1.45
+loudness = -14       # master target, LUFS
+
+[use]
+sounds = "pack:workbox/launch-sounds@1"     # library, like a Figma library (roles below resolve here)
+brand  = "pack:workbox/brand@1"             # tokens: bg, accent, ink, font, mascot
+font   = "google:Inter"
+
+# ---------------------------------------------------------------- background, whole film
+
+[layer "Grain"]
+kind = grain
+on_top = true
+intensity = 0.014
+size = 1
+
+[layer "Cube glow"]
+kind = mesh
+softness = 2.4
+points = [
+  { at: [0.08, 0.92], color: "#f3f3f5", radius: 1.6 },
+  { at: [0.90, 0.90], color: "#e9e9ee", radius: 1.36 },
+  { at: [0.45, 0.55], color: "#ececef", radius: 1.6, drift: { x: "+0.12 @ 0.07Hz", y: "-0.14 @ 0.1Hz" } },
+  { at: [0.95, 0.05], color: brand.accent, radius: 0.96, drift: { x: "-0.25 @ 0.07Hz", y: "+0.15 @ 0.07Hz" } },
+  { at: [0.60, 0.00], color: "#ffadde", radius: 0.88, drift: { x: "+0.22 @ 0.045Hz" } },
+  { at: [0.05, 0.05], color: "#d9dcf0", radius: 1.28, drift: { y: "+0.2 @ 0.045Hz", x: "-0.18 @ 0.1Hz" } },
+]
+
+# ---------------------------------------------------------------- camera (films everything below)
+
+[camera "Main"]
+zoom = { 0: 1, 0.98: 1.12 ease(.3,.1,.8,.9), cut 1: 1, cut 3: 2.3, 6.75: 2.47 ease(.2,.6,.35,1), 7.5: 2.05, 8.72: 2.1 ease(.35,0,.25,1), cut 18.3: 1 }
+pan  = { cut 18.3: [0, 0] }
+whoosh = auto          # whoosh engine: every real move gets a fitted whoosh from sounds.whoosh
+
+# ---------------------------------------------------------------- shots
+
+[shot "Slack wide"]
+dur = 1
+ui = "DraftEmpty"
+sound = { room_tone: -24 }
+
+[shot "Card: bugs"]
+dur = 2
+card = "Bugs show up in Slack."      # word reveal, brand accent → ink
+sound = { word: sounds.tick.soft }
+
+[shot "Slack send"]
+dur = 4.13
+scene = "slack-ask.scene"            # nested scene (instanced), typing in context
+hidden_until = "Card: bugs".end      # card is transparent, so don't show this underneath
+sound = { keystroke: sounds.key, space: sounds.key.space, enter: [sounds.key.enter, sounds.thud -20] }
+
+[shot "Sent"]
+dur = 0.45
+ui = "RoomSent"
+
+[shot "One reply"]
+dur = 1.52
+ui = "RoomOne"
+cursor = { click: "Open the one reply" at 7.32 }   # clicks get press + release sounds automatically
+sound = { in: sounds.pop.reply -27 }
+
+[shot "Thread"]
+dur = 1.67
+ui = "RoomThread"
+
+[shot "Eyes"]
+dur = 1.12
+ui = "RoomEyes"
+sound = { in: sounds.pop.reaction -25 }
+
+[shot "Bot reply lands"]
+dur = 0.55
+ui = "RoomFix"
+sound = { in: sounds.notif.bot -20 }
+
+[shot "Iso: bot reply"]
+dur = 3.4
+scene = "iso-bot-reply.scene"        # hero beat 1: just the component, big
+sound = { in: sounds.whoosh.into -40ms }
+
+[shot "Push in: GitHub"]
+at = 14.55                           # overlaps the iso shot's slide-out
+dur = 0.9
+scene = "github-push.scene"
+
+[shot "PR page"]
+at = 15.45
+dur = 2.85
+ui = "PROpen"
+music = drop                         # the drop lands on this cut (downbeat)
+sound = { in: [sounds.hit.drop, sounds.sub -21], before_in: sounds.riser -200ms }
+
+[shot "Iso: merge"]
+dur = 2.7
+scene = "iso-merge.scene"            # hero beat 2: the morph (MergeMoment)
+sound = { merged: sounds.hit.merged }   # no chime
+
+[shot "Card: ships"]
+dur = 2.3
+card = "Workbox ships the fix."
+scale = { 0: 1, end: 1.02 }
+
+[shot "Logo"]
+dur = 3.3
+ui = "LogoCubeEnd"
+hold = intentional                   # the final logo hold is on purpose, QA never flags it
+sound = { mark: sounds.logo.mark, lockup: sounds.logo.lockup, wordmark: sounds.logo.word }
+
+# ---------------------------------------------------------------- music
+
+[music "Gloom bed"]
+file = "sounds/music-gloom.wav"      # pinned (detached): this exact file, not a pack role
+start = 0.55
+loop = true
+volume = { 0: -6, 19.95: -6.5, 20.1: -9, "Card: ships": -13, 23.1: -40, end: -60 }
+filter = { 19.95: 18000, "Card: ships": 1200, "Logo": 400 }
+drums = { file: "sounds/drums-afro-120.wav", from: "PR page", until: 20.03 }
