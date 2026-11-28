@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse } from "yaml";
-import type { MeshPoint, Music, Pack, Scene, Shot, ShotCamera, SoundRef } from "./types";
+import type { CameraKey, MeshPoint, Music, Pack, Scene, Shot, ShotCamera, SoundRef } from "./types";
 
 // ---------------------------------------------------------------- project
 
@@ -44,6 +44,7 @@ const EASES: Record<string, [number, number, number, number]> = {
   "in-out": [0.65, 0, 0.35, 1],
   smooth: [0.3, 0.1, 0.8, 0.9],
 };
+const ARROW = "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyNDAiIGhlaWdodD0iMzAwIiB2aWV3Qm94PSIwIDAgMjAgMjUiPjxkZWZzPjxmaWx0ZXIgaWQ9InNoYWRvdyI+PGZlRHJvcFNoYWRvdyBkeD0iMCIgZHk9IjEiIHN0ZERldmlhdGlvbj0iMSIgZmxvb2Qtb3BhY2l0eT0iLjMzIi8+PC9maWx0ZXI+PC9kZWZzPjxnIGZpbHRlcj0idXJsKCNzaGFkb3cpIj48cGF0aCBkPSJNMiAxLjV2MThsNC44LTQuNiAzLjUgOCAzLjUtMS42LTMuNS03LjYgNi42LS4yWiIgZmlsbD0iIzE2MTYxNiIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIxLjQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz48L2c+PC9zdmc+";
 const curve = (e: ShotCamera["ease"]) => (Array.isArray(e) ? e : EASES[e ?? "smooth"] ?? EASES.smooth!);
 
 export type Problem = { path: string; message: string };
@@ -66,6 +67,11 @@ export function place(scene: Scene): { shots: Placed[]; duration: number } {
 /** Time keys: number (s), shot name (its start), "<shot>.end", "at_start", "end". */
 function timeOf(key: string | number, shots: Placed[], duration: number): number | null {
   if (typeof key === "number") return key;
+  const off = /^(.*?)([+-][\d.]+)$/.exec(key);
+  if (off && off[1] && !/^-?[\d.]+$/.test(key)) {
+    const base = timeOf(off[1].trim(), shots, duration);
+    return base == null ? null : base + Number(off[2]);
+  }
   if (/^-?[\d.]+$/.test(key)) return Number(key);
   if (key === "at_start" || key === "start") return 0;
   if (key === "end") return duration;
@@ -216,7 +222,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
   const bottom: Record<string, unknown>[] = [];
   (scene.background ?? []).forEach((b, i) => {
     if (b.grain) {
-      const l = { id: sid(compId, "grain"), name: "Grain", type: "grain", enabled: true, values: { ...BASE, grainIntensity: b.grain.intensity ?? 0.014, ditherScale: b.grain.size ?? 1, speed: 50 } };
+      const l = { id: sid(compId, "grain"), name: "Grain", type: "grain", enabled: true, values: { ...BASE, grainIntensity: b.grain.intensity ?? 0.014, ditherScale: b.grain.size ?? 1, speed: b.grain.speed ?? 50 } };
       if (b.grain.on_top !== false) layers.push(l);
       else bottom.unshift(l);
     }
@@ -226,11 +232,16 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
       bottom.push({ id, name: "Background mesh", type: "mesh", enabled: true, values: { ...BASE, u_meshPoints: points, softness: b.mesh.softness ?? 2.4, gain: b.mesh.gain ?? 1 } });
       b.mesh.points.forEach((p, pi) => {
         if (!p.drift) return;
-        const hz = p.drift.hz ?? 0.07;
-        const lfoId = `drift-${String(hz).replace(".", "_")}`;
-        if (!lfos.some((l) => l.id === lfoId)) lfos.push({ id: lfoId, label: `Drift ${hz} Hz`, color: "#4b5ee0", points: [], waveShape: "sine", rate: hz, phase: (lfos.length * 120) % 360, mode: "loop" });
         for (const axis of ["x", "y"] as const) {
-          if (p.drift[axis]) assignments.push({ id: sid(compId, "drift", String(i), String(pi), axis), sourceId: lfoId, layerId: id, paramName: `mesh.${pi}.${axis}`, depth: p.drift[axis], enabled: true, timeBase: "comp" });
+          const a = p.drift[axis];
+          if (a == null) continue;
+          const amount = typeof a === "number" ? a : a.amount;
+          const hz = (typeof a === "object" ? a.hz : undefined) ?? p.drift.hz ?? 0.07;
+          const phase = (typeof a === "object" ? a.phase : undefined) ?? p.drift.phase ?? 0;
+          if (!amount) continue;
+          const lfoId = `drift-${String(hz).replace(".", "_")}-${phase}`;
+          if (!lfos.some((l) => l.id === lfoId)) lfos.push({ id: lfoId, label: `Drift ${hz} Hz`, color: "#4b5ee0", points: [], waveShape: "sine", rate: hz, phase, mode: "loop" });
+          assignments.push({ id: sid(compId, "drift", String(i), String(pi), axis), sourceId: lfoId, layerId: id, paramName: `mesh.${pi}.${axis}`, depth: amount, enabled: true, timeBase: "comp" });
         }
       });
     }
@@ -275,6 +286,40 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     pan = p1;
     camDesc.set(s.name, c.frame ? `${c.size ?? "close"} on ${c.frame}${framed ? ` (zoom ${z1.toFixed(2)})` : " (run build)"}` : Math.abs(z1 - z0) > 0.005 ? `zoom ${z0.toFixed(2)}→${z1.toFixed(2)}` : s.hold === "intentional" ? "hold" : drift ? "drift" : "static");
   }
+  if (scene.camera?.keys?.length) {
+    // The scene's own camera track replaces per-shot cameras.
+    zoomKeys.length = panX.length = panY.length = 0;
+    let prev: { zoom: number; pan: [number, number] } = { zoom: 1, pan: [0, 0] };
+    const keys = scene.camera.keys.map((k: CameraKey, i: number) => {
+      const t = timeOf(k.at, shots, duration);
+      if (t == null) problems.push({ path: `camera.keys[${i}].at`, message: `unknown time/shot "${k.at}"` });
+      return { ...k, t: t ?? 0 };
+    }).sort((a, b) => a.t - b.t);
+    for (const k of keys) {
+      const zoomV = k.zoom ?? prev.zoom;
+      const panV = k.pan ?? prev.pan;
+      const cv = curve(k.ease ?? "linear");
+      if (k.cut && zoomKeys.length) {
+        zoomKeys.push({ time: k.t - 1 / fps, value: prev.zoom, curve: EASES.linear! });
+        panX.push({ time: k.t - 1 / fps, value: prev.pan[0], curve: EASES.linear! });
+        panY.push({ time: k.t - 1 / fps, value: prev.pan[1], curve: EASES.linear! });
+      }
+      // A key's curve shapes the segment that STARTS at it; "ease into this key" → set it on the previous key.
+      const lastZ = zoomKeys.at(-1), lastX = panX.at(-1), lastY = panY.at(-1);
+      if (!k.cut && lastZ && lastX && lastY) lastZ.curve = lastX.curve = lastY.curve = cv;
+      zoomKeys.push({ time: k.t, value: zoomV, curve: EASES.linear! });
+      panX.push({ time: k.t, value: panV[0], curve: EASES.linear! });
+      panY.push({ time: k.t, value: panV[1], curve: EASES.linear! });
+      prev = { zoom: zoomV, pan: panV };
+    }
+    for (const s of shots) {
+      const at = (t: number) => {
+        const k = zoomKeys.filter((z) => z.time <= t + 1e-6).at(-1);
+        return k?.value ?? 1;
+      };
+      camDesc.set(s.name, `zoom ${at(s.start).toFixed(2)}→${at(s.end - 1 / fps).toFixed(2)}`);
+    }
+  }
   const dedupe = <T extends { time: number }>(k: T[]): T[] => k.filter((x, i) => i === 0 || Math.abs(x.time - k[i - 1]!.time) > 1e-6);
   tracks.push({ layerId: camId, paramName: "zoom", enabled: true, keys: dedupe(zoomKeys) });
   // Pan: an invisible rig every shot is parented to; it moves opposite to where the camera looks.
@@ -305,6 +350,36 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
       const ref = project.comps.find((c) => c.id === s.comp || c.name === s.comp);
       layers.push({ id: s.layerId, name: s.name, type: "composition", enabled: true, timing, parent: rigId, values: { compRefId: ref?.id ?? s.comp, ...BASE } });
       what = `comp ${ref?.name ?? s.comp}`;
+    }
+    if (s.cursor) {
+      // Pointer (press drives click sounds) + arrow image, riding on the pan rig like the UI.
+      const pid = sid(compId, "pointer", s.name), iid = sid(compId, "cursor", s.name);
+      const pts = [...s.cursor.path].sort((a, b) => a[0] - b[0]);
+      const t0 = s.start + (pts[0]?.[0] ?? 0);
+      const ctiming = { in: Math.round(t0 * 1000) / 1000, out: timing.out };
+      // Above the camera (layers are top-first): the cursor is drawn in screen space like a real one
+      // (not zoomed with the UI) and hovers what's under it. Matches the hand-built film.
+      const at = layers.findIndex((l) => l.id === camId);
+      layers.splice(at < 0 ? 0 : at, 0,
+        { id: iid, name: `Cursor · ${s.name}`, type: "image", enabled: true, timing: ctiming, parent: pid, values: { ...BASE, src: ARROW, layerAnchorX: 0.475, layerAnchorY: 0.5611, layerScale: 25 } },
+        { id: pid, name: `Pointer · ${s.name}`, type: "pointer", enabled: true, timing: ctiming, parent: rigId, values: { ...BASE, press: 0, pressScale: 85 } });
+      // Link the UI layer to its pointer: the component gets hover/press from the cursor (hover states, toolbars).
+      const ui = layers.find((l) => l.id === s.layerId);
+      if (ui && ui.type === "component") (ui.values as Record<string, unknown>).pointer = pid;
+      tracks.push({ layerId: iid, paramName: "layerPositionX", enabled: true, keys: pts.map(([t, x]) => ({ time: s.start + t, value: x, curve: EASES.smooth })) });
+      tracks.push({ layerId: iid, paramName: "layerPositionY", enabled: true, keys: pts.map(([t, , y]) => ({ time: s.start + t, value: -y, curve: EASES.smooth })) });
+      tracks.push({ layerId: iid, paramName: "layerOpacity", enabled: true, keys: [{ time: t0, value: 0, curve: EASES.linear }, { time: t0 + (s.cursor.fade ?? 0.17), value: 100, curve: EASES.linear }] });
+      if (s.cursor.click != null) {
+        const c = s.start + s.cursor.click;
+        tracks.push({ layerId: pid, paramName: "press", enabled: true, keys: [{ time: t0, value: 0, curve: EASES.linear }, { time: c, value: 1, curve: EASES.linear }, { time: c + 0.117, value: 0, curve: EASES.linear }] });
+        tracks.push({ layerId: iid, paramName: "layerScale", enabled: true, keys: [{ time: c - 0.07, value: 25, curve: EASES.linear }, { time: c + 0.03, value: 22, curve: EASES.linear }, { time: c + 0.187, value: 25, curve: EASES.linear }] });
+        for (const [on, role] of [["press", "click.press"], ["release", "click.release"]] as const) {
+          if (pack?.sounds?.[role]) {
+            const r = resolveSound(role, sctx(`shots[${s.index}].cursor`));
+            if (r) rules.push({ id: sid(compId, "rule", s.name, `cursor-${on}`), label: `${s.name} · cursor ${on}`, on, target: pid, src: r.src, alternates: r.alternates, volume: r.volume });
+          }
+        }
+      }
     }
     if (s.scale) tracks.push({ layerId: s.layerId, paramName: "layerScale", enabled: true, keys: [{ time: s.start, value: s.scale[0] * 100, curve: EASES.linear }, { time: s.end, value: s.scale[1] * 100, curve: EASES.linear }] });
     const sounds: string[] = [];

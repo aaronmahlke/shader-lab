@@ -3,7 +3,12 @@
  * references are by name. Compiled to a regular comp the editor opens (`shaderlab build`).
  */
 
-export type Drift = { x?: number; y?: number; hz?: number };
+/**
+ * Slow sine drift of a mesh point. x/y: an offset (stage fractions) using the shared hz/phase,
+ * or per axis { amount, hz, phase } (phase in degrees).
+ */
+export type AxisDrift = number | { amount: number; hz?: number; phase?: number };
+export type Drift = { x?: AxisDrift; y?: AxisDrift; hz?: number; phase?: number };
 export type MeshPoint = { x: number; y: number; color: string; radius?: number; drift?: Drift };
 
 export type SoundRef =
@@ -27,11 +32,35 @@ export type ShotCamera = {
   size?: "wide" | "medium" | "close" | "detail";
 };
 
+/** A camera key on the scene's own camera track (independent of shots). */
+export type CameraKey = {
+  /** Seconds, "<shot>", "<shot>.end", "<shot>+0.3", "<shot>.end-0.2". */
+  at: string | number;
+  zoom?: number;
+  /** Where the camera looks, screen fractions from the center (x right, y down). */
+  pan?: [number, number];
+  /** Ease of the move INTO this key. */
+  ease?: string | [number, number, number, number];
+  /** Jump to this key (hold the previous value until one frame before). */
+  cut?: boolean;
+};
+
+/** A cursor in a shot: appears, moves through points, clicks. Times are shot-relative. */
+export type Cursor = {
+  /** [t, x, y]: x/y in stage fractions from the center (x right, y down). */
+  path: [number, number, number][];
+  /** Shot-relative time of the click (press; release follows). */
+  click?: number;
+  /** Fade-in duration at the first point. Default 0.17. */
+  fade?: number;
+};
+
 export type Shot = {
   name: string;
   dur: number;
   /** Component name in the project's components/ folder. */
   ui?: string;
+  cursor?: Cursor;
   /** Text card: words reveal one by one. */
   card?: string;
   /** An existing comp (name or id) nested as this shot. */
@@ -72,8 +101,13 @@ export type Scene = {
     loudness?: number;
   };
   use?: { sounds?: string; brand?: string; fonts?: string[] };
-  background?: Array<{ grain?: { intensity?: number; size?: number; on_top?: boolean }; mesh?: { softness?: number; gain?: number; points: MeshPoint[] }; solid?: string }>;
-  camera?: { whoosh?: "auto" | "off" | SoundRef; drift?: boolean };
+  background?: Array<{ grain?: { intensity?: number; size?: number; speed?: number; on_top?: boolean }; mesh?: { softness?: number; gain?: number; points: MeshPoint[] }; solid?: string }>;
+  camera?: {
+    whoosh?: "auto" | "off" | SoundRef;
+    drift?: boolean;
+    /** The camera track. When set, it drives the camera; per-shot `camera` is ignored. */
+    keys?: CameraKey[];
+  };
   shots: Shot[];
   music?: Music[];
 };
