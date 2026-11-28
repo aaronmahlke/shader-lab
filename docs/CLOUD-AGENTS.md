@@ -224,6 +224,16 @@ Captured in skills, made easier by the editor/CLI:
 3. **Taste references**: a few great films with notes on why they work, in the skill.
 4. **Proof**: give a fresh agent a brief, watch the result, fix docs/tools where it misses. Repeat.
 
+## 15. Fresh-agent test #1 (Atlasflow lifecycle, 2026-11-28): feedback
+
+Result: a solid but unconvincing draft (`~/Documents/Shader Lab/atlasflow-lifecycle`, FRICTION.md there). Aaron's notes:
+1. **Copy is meaningless** ("Another password. Another code."). Needs copy rules + good/bad examples + a self-check ("would a stranger get it without the film?").
+2. **Transitions flicker**: wildly different frames at every cut. Root cause: scene compiler put the cut key on the same time as the previous shot's end key, so the first frame of each shot had the old framing. **Fixed** (a700eba); QA now flags "double-cut".
+3. **UI not faithful**: hand-redrawn simplified widgets. Rule: never redraw; use the real component (app or marketing site, e.g. the deployments list on atlasflow.com). Needs real import with the product's tokens/UI kit.
+4. **Music has no structure**: agent knows nothing about beats, bars, build-ups, tension/release; stems (drums vs ambient bed) don't belong together. Needs a beat/bar grid, tracks with known sections, shots snapped to bars.
+5. **No variety**: same samples as the Workbox film. Needs a bigger library and picking per film.
+Agent also can't hear audio (only numbers).
+
 ## Later topics (not discussed yet)
 
 - UI kits (vendor-ui) and fonts in the cloud
