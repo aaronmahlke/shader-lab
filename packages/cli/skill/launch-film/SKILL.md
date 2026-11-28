@@ -23,7 +23,20 @@ Then ask at most these, in one message, as a numbered list:
 4. **Proof:** a real artifact (a PR, a message, a number).
 5. **Where it runs:** X/LinkedIn (16:9 or 1:1, sound off first), site hero (loop), or keynote.
 
-### 2. Shape the story (fixed beats, ~25–30 s)
+### 2. Shape the story (~20–30 s)
+
+The **arc** is fixed (pain → the product works → payoff → sign-off). The **shots, order, camera and look are not**:
+the table below is one proven example, not a template. Design each film fresh from its own story.
+
+**Fresh every time:**
+- Don't open other films or projects (in `~/Documents/Shader Lab` or elsewhere) for ideas or components. Build from
+  the product's own code, site and brand. Reference films teach craft (timing, sound, polish), not shots to copy.
+- Pick your own devices for this story: e.g. a split screen before/after, one continuous camera move through the UI,
+  a counter/timer racing, a list filling up, a zoom out from one detail to the whole product. Not always
+  card → UI → iso → card → logo.
+- Vary the music kit, the drop moment and the sound stacks from the last film.
+
+Example (Workbox film):
 
 | Beat | Time | What we see | Rule |
 |---|---|---|---|
@@ -60,7 +73,7 @@ One-line story: <who> <pain> → <product does X> → <payoff>.
 | S2 | 1.0–3.0 | Card | card | — | "Bugs show up in Slack." | word ticks |
 …
 ## Look
-Background, accent colors, type, mascot, references.
+Background, accent colors, type, mascot. What makes this film look different from the last one.
 ## Music
 BPM, mood, where the drop lands (on a cut, on the downbeat).
 ## Open questions
@@ -105,6 +118,6 @@ Sound (details: `docs sound`, "How a human scores it"):
 - Key moments on the beat (`check` warns), no impact needed on the drop, tune pitched effects to the kit's key (`pitch`).
 - Don't reuse the Workbox film's pack (`packs/workbox-launch`): it's that film's sound.
 
-Reference film (hand-built, then ported to a scene): `~/Documents/Shader Lab/mobile-login-uhd-project/scenes/workbox-film.yaml`.
+Scene syntax examples are in `docs scene`; don't copy shots from earlier films.
 
 This skill lives in the Shader Lab repo (`packages/cli/skill/launch-film`); `shaderlab docs skill` prints it.
