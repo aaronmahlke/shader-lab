@@ -14,5 +14,7 @@
 7. **Render drafts** at half res (`--scale 0.5 --fps 30`), run `qa`, LOOK at the contact sheet and hint frames,
    `clip` anything you're unsure about and listen. Then show the user: short shot list with timestamps.
 8. **Final**: `--scale 1 --fps 60`, `qa` again.
+9. When rebuilding or porting an existing film, `shaderlab compare` the new render against the old one, every frame,
+   before showing it. A visual spot check of a few frames is not enough.
 
 After the payoff, never go back to an earlier screen. Go to the claim and the logo.
