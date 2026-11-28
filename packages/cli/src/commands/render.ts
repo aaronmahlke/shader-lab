@@ -135,7 +135,7 @@ export async function renderWithSession(session: Session, job: RenderJob): Promi
       log(`loudness: mix ${measured} LUFS → target ${target} LUFS (${gain >= 0 ? "+" : ""}${gain} dB)`);
     }
   }
-  const audioFilter = gain ? ["-af", `volume=${gain}dB,alimiter=limit=0.89:level=false`] : [];
+  const audioFilter = gain ? ["-af", `volume=${gain}dB,alimiter=limit=0.85:level=false`] : [];
   const audioArgs = audio
     ? ["-ss", String(f0 / fps), "-t", String(total / fps), "-i", audio.path, "-map", "0:v", "-map", "1:a", ...audioFilter, "-c:a", outExt === "webm" ? "libopus" : "aac", "-b:a", "192k", "-shortest"]
     : ["-map", "0:v"];
