@@ -4,12 +4,15 @@ UI in a film is a Vue component rendered as real HTML and captured each frame (z
 
 ## Real UI, never redrawn
 
-The film must show the product **as it really looks**. Never draw a simplified version of a screen or widget.
-1. **Look for showcase-ready versions first: the product's marketing website.** Websites often already have the app
-   rebuilt for display (e.g. Atlasflow: `website/app/components/home/AppWindow.vue`, `.../features/Deploys.vue`).
-2. Then the app itself (pages + its UI kit).
-3. Copy the component, keep its classes and markup **verbatim**, replace only data and the animation driver (below).
-4. Compare: screenshot the real thing (site or app) and a `still` of yours side by side. They should match.
+The film must show the product **as it really looks**: only screens and components that exist in the product.
+1. **Never invent a widget** the product doesn't have (a made-up status card, a simplified panel). Every shot, also an
+   isolated hero beat, is a real screen or a real component cut out of one.
+2. Find the screen in the app (e.g. Atlasflow: the deployments list is the environment page,
+   `apps/web/app/pages/[workspace]/[project]/[environment]/index.vue`).
+3. Copy its markup and classes **verbatim**; replace only data and the animation driver (below). If the product's
+   marketing website shows the same screen, that copy is often easier to lift (plain Tailwind, demo data) and is
+   a good reference for how the team presents it.
+4. Compare: screenshot the real screen and a `still` of yours side by side. They should match.
 
 ## The product's own styles: project theme
 
