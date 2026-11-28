@@ -1,7 +1,22 @@
-import { resolve } from "node:path";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { defineCommand } from "citty";
-import { compileScene, loadProject, writeCompiled, type Compiled } from "../scene/compile";
+import { parse } from "yaml";
+import { compileScene, frameRect, framingRequests, loadProject, writeCompiled, type Compiled, type Framing } from "../scene/compile";
+import type { Scene } from "../scene/types";
+import { withLock } from "../lib/lock";
+import { defaultRenderer, openSession } from "../lib/session";
 import { log } from "../lib/util";
+
+/** Measured framings are cached next to the scene, so check/outline work offline. */
+const cacheFile = (scene: string) => join(dirname(scene), `.${basename(scene)}.frames.json`);
+function readCache(scene: string): Map<string, Framing> {
+  try {
+    return new Map(Object.entries(JSON.parse(readFileSync(cacheFile(scene), "utf8")) as Record<string, Framing>));
+  } catch {
+    return new Map();
+  }
+}
 
 const sceneArgs = {
   project: { type: "positional", description: "Project folder (contains shaderlab.json)", required: true },
@@ -12,7 +27,7 @@ function compile(args: { project: string; scene: string }, dry: boolean): { c: C
   const folder = resolve(String(args.project));
   const project = loadProject(folder);
   const file = resolve(folder, String(args.scene));
-  return { c: compileScene(file, project, { dry }), project };
+  return { c: compileScene(file, project, { dry, framings: readCache(file) }), project };
 }
 
 function report(c: Compiled): boolean {
@@ -35,8 +50,40 @@ export const checkCommand = defineCommand({
 export const buildCommand = defineCommand({
   meta: { name: "build", description: "Compile a scene file into a comp the editor opens (and `render` renders). Rebuilds keep layer ids stable." },
   args: sceneArgs,
-  run({ args }) {
-    const { c, project } = compile(args as never, false);
+  async run({ args }) {
+    const folder = resolve(String(args.project));
+    const project = loadProject(folder);
+    const file = resolve(folder, String(args.scene));
+    const scene = parse(readFileSync(file, "utf8")) as Scene;
+    const requests = framingRequests(scene, project);
+    let framings = readCache(file);
+    if (requests.length) {
+      // Write the comp once (unframed), open it, measure each target at its shot's mid time.
+      const first = compileScene(file, project, { framings: new Map() });
+      if (first.problems.some((p) => !p.path.endsWith("camera.frame"))) return void (report(first), (process.exitCode = 1));
+      writeCompiled(project, first);
+      framings = new Map();
+      await withLock(`build ${args.scene}`, async () => {
+        const session = await openSession({ project: folder, comp: first.compId, renderer: defaultRenderer() });
+        try {
+          const { page } = await session.openPage();
+          for (const r of requests) {
+            const layers = (await page.evaluate((t, sel) => (window as any).__shaderlab.inspect(t, sel), r.time, [r.selector])) as {
+              layerId: string; matches: Record<string, number[] | null>;
+            }[];
+            const hit = layers.find((l) => r.layerIds.some((id) => l.layerId === id || l.layerId.endsWith(id)) && l.matches[r.selector]);
+            if (hit) {
+              framings.set(r.shot, frameRect(hit.matches[r.selector]!, r.size));
+              log(`frame "${r.shot}": ${r.selector} at [${hit.matches[r.selector]!.join(", ")}] → zoom ${framings.get(r.shot)!.zoom}, pan ${framings.get(r.shot)!.pan.join(", ")}`);
+            }
+          }
+        } finally {
+          await session.close();
+        }
+      });
+      writeFileSync(cacheFile(file), JSON.stringify(Object.fromEntries(framings), null, 2));
+    }
+    const c = compileScene(file, project, { framings });
     if (!report(c)) return void (process.exitCode = 1);
     writeCompiled(project, c);
     log(`✓ ${c.compName} → ${c.file} (${c.outline.length} shots, ${(c.comp.settings as { duration: number }).duration.toFixed(2)} s)`);

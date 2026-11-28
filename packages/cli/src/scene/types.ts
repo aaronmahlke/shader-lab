@@ -18,6 +18,13 @@ export type ShotCamera = {
   ease?: string | [number, number, number, number];
   /** Jump at the start of this shot instead of carrying the move through. */
   cut?: boolean;
+  /**
+   * Frame a target instead of numbers: a name marked in the component (`data-frame="composer"`)
+   * or a CSS selector (".s-composer"). `build` measures where it is and computes zoom + pan.
+   */
+  frame?: string;
+  /** How tight: wide (whole stage) | medium | close | detail. Default close. */
+  size?: "wide" | "medium" | "close" | "detail";
 };
 
 export type Shot = {

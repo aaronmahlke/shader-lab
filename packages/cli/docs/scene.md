@@ -61,6 +61,18 @@ music:
 Shot sound keys: `on_enter`, `before_enter` (ends just before the shot, e.g. a riser), `cue.<name>`, `press`, `release`.
 A sound is a pack **role** (`hit.merged`), `file:<path>`, or `{ role|file, volume, offset, anchor }`.
 
+Camera **framings** (preferred over numbers):
+
+```yaml
+camera: { frame: composer, size: close }        # a name marked in the component: data-frame="composer"
+camera: { frame: ".s-composer", size: medium }  # or any CSS selector
+camera: { frame: composer, size: close, cut: true }   # start on the framing (+ a slight push) instead of moving there
+```
+Sizes: `wide` (whole stage), `medium` (target ≈ 60% of the frame), `close` (≈ 80%), `detail` (≈ 92%).
+`build` opens the comp, measures where the target is at the shot's mid time and computes zoom + pan (cached next to
+the scene as `.<file>.frames.json`, so `check`/`outline` work offline). Find targets with `shaderlab inspect`.
+Pan by hand: `pan: [x, y]`, where the camera looks in screen fractions from the center (x right, y down).
+
 Camera: shots without `camera` get a subtle idle drift (never frozen). Moves carry through shot changes unless the
 shot reframes (`zoom: [a, b]`) or says `cut: true`.
 
@@ -74,4 +86,4 @@ sounds:
 Standard roles: `click.press`, `click.release`, `key.stroke`, `key.enter`, `whoosh.soft`, `whoosh.core`, `hit.drop`,
 `hit.merged`, `sub`, `riser`, `tick`, `pop.reply`, `room.tone`, `logo.mark`, `logo.word`. Custom roles are fine.
 
-Not yet: camera framings by target ("close on the composer"), cursor clicks, component props. Use comps/components for those.
+Not yet: cursor clicks, component props. Use comps/components for those.

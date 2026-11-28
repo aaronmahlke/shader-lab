@@ -143,7 +143,39 @@ export type Compiled = {
   outline: { name: string; start: number; end: number; kind: string; what: string; camera: string; sounds: string[] }[];
 };
 
-export function compileScene(sceneFile: string, project: Project, opts: { dry?: boolean } = {}): Compiled {
+export type Framing = { zoom: number; pan: [number, number] };
+
+/** Zoom + pan that frame a target rect [x, y, w, h] (stage fractions). Zoom is around the frame center. */
+export function frameRect(rect: number[], size: ShotCamera["size"] = "close"): Framing {
+  if (size === "wide") return { zoom: 1, pan: [0, 0] };
+  const fill = { medium: 0.6, close: 0.8, detail: 0.92 }[size] ?? 0.8;
+  const [x, y, w, h] = rect as [number, number, number, number];
+  const zoom = Math.max(1, Math.min(8, Math.min(fill / Math.max(w, 1e-3), fill / Math.max(h, 1e-3))));
+  return { zoom: Math.round(zoom * 1000) / 1000, pan: [Math.round((x + w / 2 - 0.5) * 10000) / 10000, Math.round((y + h / 2 - 0.5) * 10000) / 10000] };
+}
+
+/** What `build` needs to measure: per framed shot, the selector, the comp time and which layers can hold it. */
+export function framingRequests(scene: Scene, project: Project): { shot: string; selector: string; size: ShotCamera["size"]; time: number; layerIds: string[] }[] {
+  const { shots } = place(scene);
+  return shots.filter((s) => s.camera?.frame).map((s) => {
+    const sel = s.camera!.frame!;
+    const selector = /^[.#\[]/.test(sel) ? sel : `[data-frame="${sel}"]`;
+    const time = s.start + s.dur * 0.5;
+    let layerIds = [s.layerId];
+    if (s.comp) {
+      // Nested comp: the component layer active at the shot's local mid time.
+      const ref = project.comps.find((c) => c.id === s.comp || c.name === s.comp);
+      try {
+        const nested = JSON.parse(readFileSync(join(project.folder, ref!.file), "utf8")) as { layers: { id: string; type: string; timing?: { in?: number; out?: number } }[] };
+        const local = s.dur * 0.5;
+        layerIds = nested.layers.filter((l) => l.type === "component" && (l.timing?.in ?? 0) <= local && local < (l.timing?.out ?? Infinity)).map((l) => l.id);
+      } catch {}
+    }
+    return { shot: s.name, selector, size: s.camera!.size, time, layerIds };
+  });
+}
+
+export function compileScene(sceneFile: string, project: Project, opts: { dry?: boolean; framings?: Map<string, Framing> } = {}): Compiled {
   const problems: Problem[] = [];
   const scene = parse(readFileSync(sceneFile, "utf8")) as Scene;
   const dry = !!opts.dry;
@@ -218,10 +250,17 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     const c = s.camera ?? {};
     const cv = curve(c.ease);
     const drift = !s.camera && s.hold !== "intentional" && scene.camera?.drift !== false;
-    const z0 = Array.isArray(c.zoom) ? c.zoom[0] : zoom;
-    const z1 = Array.isArray(c.zoom) ? c.zoom[1] : typeof c.zoom === "number" ? c.zoom : drift ? zoom * 1.015 : zoom;
-    const p0: [number, number] = Array.isArray(c.pan?.[0]) ? (c.pan![0] as [number, number]) : pan;
-    const p1: [number, number] = Array.isArray(c.pan?.[0]) ? (c.pan![1] as [number, number]) : (c.pan as [number, number] | undefined) ?? pan;
+    const framed = c.frame ? opts.framings?.get(s.name) : undefined;
+    if (c.frame && !framed && !dry) problems.push({ path: `shots[${s.index}] (${s.name}).camera.frame`, message: `couldn't find "${c.frame}" on screen in this shot` });
+    let z0 = Array.isArray(c.zoom) ? c.zoom[0] : zoom;
+    let z1 = Array.isArray(c.zoom) ? c.zoom[1] : typeof c.zoom === "number" ? c.zoom : drift ? zoom * 1.015 : zoom;
+    let p0: [number, number] = Array.isArray(c.pan?.[0]) ? (c.pan![0] as [number, number]) : pan;
+    let p1: [number, number] = Array.isArray(c.pan?.[0]) ? (c.pan![1] as [number, number]) : (c.pan as [number, number] | undefined) ?? pan;
+    if (framed) {
+      // Cut: start on the framing and push in a touch. Carry: move from wherever the camera is to the framing.
+      if (c.cut) [z0, p0] = [framed.zoom, framed.pan];
+      [z1, p1] = [c.cut ? framed.zoom * 1.03 : framed.zoom, framed.pan];
+    }
     const jump = c.cut || Array.isArray(c.zoom) || Array.isArray(c.pan?.[0]);
     if (jump && zoomKeys.length) {
       // Hard reframe: hold the old value until one frame before, then jump.
@@ -234,14 +273,16 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     panY.push({ time: s.start, value: p0[1], curve: cv }, { time: s.end, value: p1[1], curve: cv });
     zoom = z1;
     pan = p1;
-    camDesc.set(s.name, Math.abs(z1 - z0) > 0.005 ? `zoom ${z0.toFixed(2)}→${z1.toFixed(2)}` : s.hold === "intentional" ? "hold" : drift ? "drift" : "static");
+    camDesc.set(s.name, c.frame ? `${c.size ?? "close"} on ${c.frame}${framed ? ` (zoom ${z1.toFixed(2)})` : " (run build)"}` : Math.abs(z1 - z0) > 0.005 ? `zoom ${z0.toFixed(2)}→${z1.toFixed(2)}` : s.hold === "intentional" ? "hold" : drift ? "drift" : "static");
   }
   const dedupe = <T extends { time: number }>(k: T[]): T[] => k.filter((x, i) => i === 0 || Math.abs(x.time - k[i - 1]!.time) > 1e-6);
   tracks.push({ layerId: camId, paramName: "zoom", enabled: true, keys: dedupe(zoomKeys) });
   // Pan: an invisible rig every shot is parented to; it moves opposite to where the camera looks.
+  // Measured: rig X +0.1 moves content right by 10% of the width; rig Y +0.1 moves it UP by 10% of the height.
+  // Pan is where the camera looks, in screen fractions (x right, y down) → rig = (-pan.x, +pan.y).
   const neg = (k: { time: number; value: number; curve: number[] }[]) => dedupe(k).map((x) => ({ ...x, value: -x.value }));
   tracks.push({ layerId: rigId, paramName: "layerPositionX", enabled: true, keys: neg(panX) });
-  tracks.push({ layerId: rigId, paramName: "layerPositionY", enabled: true, keys: neg(panY) });
+  tracks.push({ layerId: rigId, paramName: "layerPositionY", enabled: true, keys: dedupe(panY) });
   if (scene.camera?.whoosh && scene.camera.whoosh !== "off") {
     const ref = scene.camera.whoosh === "auto" ? "whoosh.soft" : scene.camera.whoosh;
     const r = resolveSound(ref, sctx("camera.whoosh"));

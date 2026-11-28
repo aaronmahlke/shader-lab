@@ -1003,7 +1003,7 @@ if (import.meta.client) {
      * What's inside the comp at `time` (CLI `inspect`): each component layer with its named targets
      * (`data-frame` / `data-cursor`, rect in stage fractions) and the cues it emits.
      */
-    inspect: async (time = 0) => {
+    inspect: async (time = 0, selectors: string[] = []) => {
       seekStageToCompTime(time);
       await nextTick();
       await new Promise((r) => requestAnimationFrame(() => r(null)));
@@ -1025,6 +1025,24 @@ if (import.meta.client) {
               };
             })
           : [];
+        const rectOf = (el: Element) => {
+          const r = el.getBoundingClientRect();
+          return [(r.left - box!.left) / box!.width, (r.top - box!.top) / box!.height, r.width / box!.width, r.height / box!.height].map((v) => Math.round(v * 10000) / 10000);
+        };
+        // Selector matches (camera framings): first VISIBLE match per selector, rect in stage fractions.
+        const matches = Object.fromEntries(
+          selectors.map((sel) => {
+            if (!root || !box || box.width <= 0) return [sel, null];
+            let found: number[] | null = null;
+            try {
+              for (const el of root.querySelectorAll(sel)) {
+                const r = el.getBoundingClientRect();
+                if (r.width > 0 && r.height > 0) { found = rectOf(el); break; }
+              }
+            } catch { /* bad selector */ }
+            return [sel, found];
+          }),
+        );
         const mine = cues.filter((c) => c.layerId === l.id);
         return {
           layer: l.name ?? l.id,
@@ -1033,6 +1051,8 @@ if (import.meta.client) {
           timing: l.timing ?? null,
           cues: [...new Set(mine.map((c) => c.name))].map((name) => ({ name, times: mine.filter((c) => c.name === name).map((c) => Math.round(c.time * 1000) / 1000) })),
           targets,
+          visible: !!root && !!box && box.width > 0 && getComputedStyle(host!).visibility !== "hidden" && getComputedStyle(host!).display !== "none",
+          matches,
         };
       });
     },
