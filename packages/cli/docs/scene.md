@@ -71,7 +71,12 @@ camera: { frame: composer, size: close, cut: true }   # start on the framing (+ 
 Sizes: `wide` (whole stage), `medium` (target ≈ 60% of the frame), `close` (≈ 80%), `detail` (≈ 92%).
 `build` opens the comp, measures where the target is at the shot's mid time and computes zoom + pan (cached next to
 the scene as `.<file>.frames.json`, so `check`/`outline` work offline). Find targets with `shaderlab inspect`.
-Pan by hand: `pan: [x, y]`, where the camera looks in screen fractions from the center (x right, y down).
+Pan by hand: where the camera looks, screen fractions from the center (x right, y down):
+`pan: [x, y]` = target (on a reframe/cut: jump straight there), `pan: [[x0, y0], [x1, y1]]` = explicit move.
+A reframe (`zoom: [a, b]` or `cut: true`) without `pan` starts centered; other shots keep the current pan.
+
+**Ease at cuts:** a move that starts on a cut with `ease: out` starts at full speed and reads as a jump/flicker.
+Use `smooth` or `in-out` for moves that begin on a cut. `qa` flags "double-cut" when the picture jumps again right after a cut.
 
 Camera: shots without `camera` get a subtle idle drift (never frozen). Moves carry through shot changes unless the
 shot reframes (`zoom: [a, b]`) or says `cut: true`.
@@ -86,4 +91,10 @@ sounds:
 Standard roles: `click.press`, `click.release`, `key.stroke`, `key.enter`, `whoosh.soft`, `whoosh.core`, `hit.drop`,
 `hit.merged`, `sub`, `riser`, `tick`, `pop.reply`, `room.tone`, `logo.mark`, `logo.word`. Custom roles are fine.
 
-Not yet: cursor clicks, component props. Use comps/components for those.
+Cursor in a shot (screen space, drawn above the camera like a real cursor; the shot's UI gets hover/press):
+```yaml
+cursor: { path: [[0.1, 0.04, 0.19], [1.0, -0.04, 0.18]], click: 1.25 }   # [t, x, y]: shot time, screen fractions from center
+```
+Click sounds come from pack roles `click.press` / `click.release` automatically. Aiming at an element (`to: <target>`) is not there yet.
+
+Not yet: component props (bake timing into the component or a small wrapper), cursor targeting by element.

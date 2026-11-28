@@ -63,13 +63,24 @@ export async function runQa(file: string, opts: { intentional?: [number, number]
   // --- cut glitches: a frame that differs from BOTH neighbours (A→B→A blip), unlike a normal cut (A→B)
   const sc = ffmpegAnalyze(["-i", video, "-vf", "scale=160:-1,select='gte(scene,0)',metadata=print", "-an", "-f", "null", "-"]);
   const scores = [...sc.matchAll(/pts_time:([\d.]+)[\s\S]*?lavfi\.scene_score=([\d.]+)/g)].map((m) => ({ t: Number(m[1]), s: Number(m[2]) }));
+  // Thresholds relative to THIS film: light UI on light backgrounds scores low (cuts ≈ 0.1), dark/busy films high.
+  const sorted = scores.map((x) => x.s).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] ?? 0;
+  const cutAt = Math.max(0.06, median * 12);
   const cuts: number[] = [];
   for (let i = 1; i < scores.length; i++) {
-    const cur = scores[i]!, next = scores[i + 1];
-    if (cur.s > 0.3 && next && next.s > 0.3) {
-      hints.push({ kind: "blip", at: cur.t + offset, why: `frame differs strongly from both neighbours (scene ${cur.s.toFixed(2)} then ${next.s.toFixed(2)}): possible one-frame glitch at a cut` });
-      i++;
-    } else if (cur.s > 0.3) cuts.push(Math.round((cur.t + offset) * 1000) / 1000);
+    const cur = scores[i]!, next = scores[i + 1], next2 = scores[i + 2];
+    if (cur.s < cutAt) continue;
+    cuts.push(Math.round((cur.t + offset) * 1000) / 1000);
+    // A clean cut changes the picture ONCE. A second jump right after it (framing/zoom/layer arriving a frame
+    // late) reads as a flicker at the transition.
+    const after = Math.max(next?.s ?? 0, next2?.s ?? 0);
+    if (after > Math.max(0.03, median * 6) && after < cur.s * 1.5) {
+      hints.push({ kind: "double-cut", at: cur.t + offset, why: `the picture jumps again ${next && next.s >= (next2?.s ?? 0) ? "1 frame" : "2 frames"} after the cut (scene ${cur.s.toFixed(3)} then ${after.toFixed(3)}): something arrives a frame late (camera, layer, capture)` });
+    }
+    if (next && next.s >= cutAt && next.s > cur.s * 0.5 && next2 && next2.s < cutAt) {
+      hints.push({ kind: "blip", at: cur.t + offset, why: `one frame differs strongly from both neighbours: possible one-frame glitch` });
+    }
   }
   // --- sound
   let loudness: { integratedLufs: number | null; truePeakDb: number | null } = { integratedLufs: null, truePeakDb: null };

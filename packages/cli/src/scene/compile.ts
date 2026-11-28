@@ -271,8 +271,13 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     if (c.frame && !framed && !dry) problems.push({ path: `shots[${s.index}] (${s.name}).camera.frame`, message: `couldn't find "${c.frame}" on screen in this shot` });
     let z0 = Array.isArray(c.zoom) ? c.zoom[0] : zoom;
     let z1 = Array.isArray(c.zoom) ? c.zoom[1] : typeof c.zoom === "number" ? c.zoom : drift ? zoom * 1.015 : zoom;
-    let p0: [number, number] = Array.isArray(c.pan?.[0]) ? (c.pan![0] as [number, number]) : pan;
-    let p1: [number, number] = Array.isArray(c.pan?.[0]) ? (c.pan![1] as [number, number]) : (c.pan as [number, number] | undefined) ?? pan;
+    // Pan: [[from], [to]] = explicit move; [x, y] = target (on a cut: jump straight there).
+    // A reframe/cut without any pan starts CENTERED (it doesn't inherit the previous shot's pan).
+    const reframe = !!c.cut || Array.isArray(c.zoom);
+    const panPair = Array.isArray(c.pan?.[0]);
+    const panTarget = !panPair && c.pan ? (c.pan as [number, number]) : null;
+    let p0: [number, number] = panPair ? (c.pan![0] as [number, number]) : reframe ? panTarget ?? [0, 0] : pan;
+    let p1: [number, number] = panPair ? (c.pan![1] as [number, number]) : panTarget ?? (reframe ? [0, 0] : pan);
     if (framed) {
       // Cut: start on the framing and push in a touch. Carry: move from wherever the camera is to the framing.
       if (c.cut) [z0, p0] = [framed.zoom, framed.pan];
@@ -280,10 +285,14 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     }
     const jump = c.cut || Array.isArray(c.zoom) || Array.isArray(c.pan?.[0]);
     if (jump && zoomKeys.length) {
-      // Hard reframe: hold the old value until one frame before, then jump.
-      zoomKeys.push({ time: s.start - 1 / fps, value: zoom, curve: EASES.linear! });
-      panX.push({ time: s.start - 1 / fps, value: pan[0], curve: EASES.linear! });
-      panY.push({ time: s.start - 1 / fps, value: pan[1], curve: EASES.linear! });
+      // Hard reframe: the old move ends ONE FRAME before the cut, then the new framing starts exactly on it.
+      // (The previous shot's end key sat ON the cut time with the old value, so the first frame of every
+      // shot showed the previous framing: a one-frame flash at each transition.)
+      const hold = s.start - 1 / fps;
+      for (const k of [zoomKeys, panX, panY]) while (k.length && k.at(-1)!.time > hold - 1e-6) k.pop();
+      zoomKeys.push({ time: hold, value: zoom, curve: EASES.linear! });
+      panX.push({ time: hold, value: pan[0], curve: EASES.linear! });
+      panY.push({ time: hold, value: pan[1], curve: EASES.linear! });
     }
     zoomKeys.push({ time: s.start, value: z0, curve: cv }, { time: s.end, value: z1, curve: cv });
     panX.push({ time: s.start, value: p0[0], curve: cv }, { time: s.end, value: p1[0], curve: cv });
@@ -326,7 +335,12 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
       camDesc.set(s.name, `zoom ${at(s.start).toFixed(2)}→${at(s.end - 1 / fps).toFixed(2)}`);
     }
   }
-  const dedupe = <T extends { time: number }>(k: T[]): T[] => k.filter((x, i) => i === 0 || Math.abs(x.time - k[i - 1]!.time) > 1e-6);
+  // Sorted, one key per time (the last one written wins): two keys on one time made the engine pick the old value.
+  const dedupe = <T extends { time: number }>(k: T[]): T[] => {
+    const byTime = new Map<number, T>();
+    for (const x of k) byTime.set(Math.round(x.time * 1e6) / 1e6, x);
+    return [...byTime.values()].sort((a, b) => a.time - b.time);
+  };
   tracks.push({ layerId: camId, paramName: "zoom", enabled: true, keys: dedupe(zoomKeys) });
   // Pan: an invisible rig every shot is parented to; it moves opposite to where the camera looks.
   // Measured: rig X +0.1 moves content right by 10% of the width; rig Y +0.1 moves it UP by 10% of the height.

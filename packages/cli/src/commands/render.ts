@@ -179,7 +179,7 @@ export const renderCommand = defineCommand({
     fps: { type: "string", description: "Frame rate (default: comp fps)" },
     range: { type: "string", description: "Only this time range in seconds, e.g. 15-21" },
     workers: { type: "string", alias: "w", description: "Parallel browsers (default 1: on one machine they compete for GPU/CPU)" },
-    "no-audio": { type: "boolean", description: "Picture only" },
+    audio: { type: "boolean", default: true, description: "Mix the sound in (--no-audio: picture only)" },
     loudness: { type: "string", description: "Integrated loudness target in LUFS, e.g. -14 (default: the comp's target)" },
     force: { type: "boolean", description: "Allow overwriting --out" },
   },
@@ -204,7 +204,7 @@ export const renderCommand = defineCommand({
           fps: args.fps ? Number(args.fps) : undefined,
           range: args.range ? parseRange(String(args.range)) : undefined,
           workers: args.workers ? Number(args.workers) : undefined,
-          audio: !args["no-audio"],
+          audio: args.audio !== false,
           loudness: args.loudness != null ? Number(args.loudness) : undefined,
         });
       } finally {
