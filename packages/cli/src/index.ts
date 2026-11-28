@@ -14,6 +14,7 @@ import { initCommand } from "./commands/init";
 import { fontCommand } from "./commands/font";
 import { musicCommand } from "./commands/music";
 import { listenCommand } from "./commands/listen";
+import { vendorCommand } from "./commands/vendor";
 import { buildCommand, checkCommand, outlineCommand } from "./commands/scene";
 
 const main = defineCommand({
@@ -27,6 +28,7 @@ const main = defineCommand({
     font: fontCommand,
     music: musicCommand,
     listen: listenCommand,
+    vendor: vendorCommand,
     render: renderCommand,
     still: stillCommand,
     clip: clipCommand,

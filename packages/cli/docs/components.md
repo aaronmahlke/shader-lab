@@ -50,5 +50,24 @@ Never draw an avatar, logo or icon from memory (a guessed SVG looks wrong instan
   github-actions = `in/15368`). Slack/Linear etc.: the real workspace/app icon.
 - GitHub icons: the `@primer/octicons` package (exact SVG paths), not recalled paths.
 - Product logos: from the product's repo/site assets.
-Third-party screens (GitHub, Slack) have no source to copy: rebuild them from a real screenshot, compare a `still`
-side by side, and use real assets for every image in them.
+## Third-party screens (GitHub, Slack): the vendor kit, never hand-built
+
+GitHub's PR page and Slack exist as faithful Vue copies in **vendor-ui** (`~/git/dokedu/vendor-ui`, or
+`SHADERLAB_VENDOR_UI`). Never rebuild them by hand (hand-built GitHub had a wrong timeline line and a made-up avatar).
+
+    shaderlab vendor list                      # components per vendor (@vendor/github, @vendor/slack)
+    shaderlab vendor build <project>           # bundles every vendor-src/<Name>.vue into components/<Name>.vue
+
+Write the screen in `vendor-src/<Name>.vue` and import the real parts; data follows the kit's types
+(`packages/<vendor>/src/types.ts`, sample data in `demo.ts`):
+
+```vue
+<script setup lang="ts">
+import { GhPrPage, githubDemo } from "@vendor/github"
+const pr = { ...githubDemo.pullRequest, title: "Add search to the orders page", number: 42 }
+</script>
+<template><div style="width: 1920px; height: 1080px; background: white"><GhPrPage :pr="pr" /></div></template>
+```
+Then use it like any component (`ui: <Name>`). Parts: GhMergeBox, GhTimeline, GhCommentForm, GhPrFiles, GhAvatar,
+SlackChannel, SlackMessage, SlackComposer… (README in vendor-ui). Missing a part? Add it to vendor-ui (from the real
+app's computed styles), not to the film.

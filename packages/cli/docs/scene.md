@@ -82,7 +82,7 @@ music:
       - { at: start,   stems: [pad],                              filter: 600 }            # intro: thin, filtered
       - { at: Build,   stems: [pad, chords],                      filter: [700, 2500] }    # sweep = build
       - { at: Tension, stems: [pad, chords, melody],              filter: [2500, 9000], gain: [0, 2] }
-      - { at: Drop,    stems: [pad, chords, melody, bass, drums], filter: open, vacuum: 0.25, riser: riser, hit: [hit.drop, sub] }
+      - { at: Drop,    stems: [pad, chords, melody, bass, drums], filter: open, riser: riser, hit: [{ role: whoosh.zip, anchor: peak }, { role: hit.drop, anchor: peak }] }
       - { at: Settle,  stems: [pad, melody],                      filter: 3000 }
       - { at: End,     stems: [pad],                              gain: [0, -30] }         # fade out
 ```
@@ -90,7 +90,7 @@ Stems loop in sync on the grid (bar 1 = 0 s) and switch at section starts (30 ms
 or `[from, to]` swept across the section. `gain`: dB or `[from, to]`. `vacuum`: silence right before the section.
 `riser`: a pack role whose end lands where the `vacuum` starts (or on the section start), with a short fade.
 `hit`: sounds on the section start; `{ role: hit.drop, anchor: peak }` puts an impact's/whoosh's loudest moment
-exactly on it. `vacuum` silences the kit's stems only (separate music entries keep playing). Stems are leveled from
+exactly on it. `vacuum` (silence before a section) exists but felt like a glitch in review: don't use it for drops. Stems are leveled from
 their measured loudness (`levels: { hats: 3 }` = 3 dB louder than balanced). Levels per stem
 default to a balanced mix (`levels: { drums: -8 }` to override). Sections should start on bar lines (2 s at 120 BPM).
 
