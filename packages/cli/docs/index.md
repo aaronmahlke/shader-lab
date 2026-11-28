@@ -25,3 +25,5 @@ Commands (`shaderlab <command> --help` for flags):
 - `docs [topic]`: this
 
 Never overwrite a render: every render gets a new file name.
+
+Making a whole launch film from a brief? Start with `shaderlab docs skill` (story → shot list → build → sound).

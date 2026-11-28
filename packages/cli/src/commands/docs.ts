@@ -10,6 +10,8 @@ export const docsCommand = defineCommand({
   args: { topic: { type: "positional", description: "Topic, e.g. workflow, render, qa, components, sound, gotchas", required: false } },
   run({ args }) {
     const topic = String(args.topic ?? "index").replace(/[^\w-]/g, "");
+    // The launch-film skill ships with the CLI (cloud agents without local skills read it here).
+    if (topic === "skill") return void process.stdout.write(readFileSync(resolve(DOCS, "../skill/launch-film/SKILL.md"), "utf8"));
     const file = join(DOCS, `${topic}.md`);
     if (!existsSync(file)) {
       const topics = readdirSync(DOCS).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3));
