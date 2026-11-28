@@ -118,7 +118,12 @@ function resolveSound(ref: SoundRef, ctx: { project: Project; pack: Pack | null;
   const r = typeof ref === "string" ? (ref.startsWith("file:") ? { file: ref.slice(5) } : { role: ref }) : ref;
   const volume = r.volume ?? -18;
   const extra = { volume, anchor: r.anchor, offsetMs: r.offset != null ? Math.round(r.offset * 1000) : undefined };
+  const exists = (file: string) => (ctx.packDir && existsSync(join(ctx.packDir, file))) || existsSync(resolve(ctx.project.folder, file));
   if (r.file) {
+    if (ctx.dry && !exists(r.file)) {
+      ctx.problems.push({ path: ctx.path, message: `sound file not found: ${r.file} (looked in the project and next to the pack)` });
+      return null;
+    }
     const src = ctx.dry ? `file:${r.file}` : soundFile(ctx.project, ctx.packDir, r.file, ctx.problems, ctx.path);
     return src ? { src, alternates: [], label: basename(r.file), ...extra } : null;
   }
@@ -132,6 +137,7 @@ function resolveSound(ref: SoundRef, ctx: { project: Project; pack: Pack | null;
     return null;
   }
   const variants = typeof entry === "string" ? [{ file: entry }] : entry;
+  for (const v of variants) if (ctx.dry && !exists(v.file)) ctx.problems.push({ path: ctx.path, message: `pack file for "${r.role}" not found: ${v.file}` });
   const srcs = variants.map((v, i) => (ctx.dry ? `role:${r.role}#${i}` : soundFile(ctx.project, ctx.packDir, v.file, ctx.problems, ctx.path))).filter(Boolean) as string[];
   if (!srcs.length) return null;
   const vol = r.volume ?? (variants[0] as { volume?: number }).volume ?? -18;
