@@ -98,6 +98,7 @@ The loop:
    (also isolated hero beats) is an actual screen or a component cut out of one. Find it in the app; the marketing
    website often has the same screen ready to lift. Copy classes verbatim; put the product's Tailwind entry in
    `styles/tailwind.css` and its fonts via `shaderlab font`. Compare a `still` against a screenshot of the real thing.
+   **Avatars, logos and icons are real downloaded files, never drawn from memory** (`docs components`).
 3. Write `scenes/film.yaml` (see `docs scene`): shots, camera track/framings, transitions, cursor, sounds (pack roles), music.
 4. `shaderlab check` → `shaderlab outline` (show the shot list to the user) → `shaderlab build`.
 5. `shaderlab render <project> "▶ <film>" -o draft-v1.mp4 --scale 0.5 --fps 30` (new name every time), then `shaderlab qa`.

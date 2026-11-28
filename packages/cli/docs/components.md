@@ -41,3 +41,14 @@ Images (avatars, logos): copy into `assets/`, reference as `/api/media/local/<pr
 
 Morphs: render one element whose height/border/colors/content interpolate on a progress value (`k` 0→1),
 driven from stage time. Measure both layouts once (`offsetHeight` on mount) and interpolate between them.
+
+## Avatars, logos, icons: real files, never drawn
+
+Never draw an avatar, logo or icon from memory (a guessed SVG looks wrong instantly). Download the real one into
+`assets/`:
+- GitHub users/bots: `https://github.com/<login>.png` (bots: `https://avatars.githubusercontent.com/in/<app id>`,
+  github-actions = `in/15368`). Slack/Linear etc.: the real workspace/app icon.
+- GitHub icons: the `@primer/octicons` package (exact SVG paths), not recalled paths.
+- Product logos: from the product's repo/site assets.
+Third-party screens (GitHub, Slack) have no source to copy: rebuild them from a real screenshot, compare a `still`
+side by side, and use real assets for every image in them.
