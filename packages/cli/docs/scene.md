@@ -1,0 +1,77 @@
+# Scene files
+
+A scene file (YAML) is the film: shots in order, camera, sound, music, background. You edit it; the CLI checks and
+compiles it into a regular comp the editor opens.
+
+    shaderlab check   <project> scenes/film.yaml     # validate, nothing written
+    shaderlab outline <project> scenes/film.yaml     # the shot list with times (show this to the user)
+    shaderlab build   <project> scenes/film.yaml     # write the comp "▶ <film.name>", then `render` it
+
+Rules: **every time is relative to its shot**, shots **chain** in order, everything is referenced **by name**.
+Change one shot's `dur` and everything after it moves, camera and music included. Rebuilds keep layer ids stable.
+
+```yaml
+film: { name: My film, size: 4k, fps: 60, bpm: 120 }        # size: 4k | 1080p | [w, h]
+use:  { sounds: packs/my-sounds }                           # folder with pack.yaml (roles → files)
+
+background:
+  - grain: { intensity: 0.014, size: 1 }                    # on top of the whole film
+  - mesh:                                                   # bottom; big soft blobs that drift
+      softness: 2.4
+      points:
+        - { x: 0.95, y: 0.05, color: "#4b5ee0", radius: 0.96, drift: { x: -0.25, y: 0.15, hz: 0.07 } }
+
+camera: { whoosh: whoosh.soft }                             # a fitted whoosh on every camera move
+
+shots:
+  - name: Slack wide
+    dur: 1
+    ui: DraftEmptyUHD                                       # a component in components/
+    camera: { zoom: [1, 1.12] }                             # [from, to] = reframe; a number = continue to
+    sound: { on_enter: room.tone }
+
+  - name: Card bugs
+    dur: 2
+    card: Bugs show up in Slack.                            # word-by-word reveal; layers under it stay hidden
+
+  - name: Slack send
+    dur: 4.13
+    comp: "01 • Slack / ask"                                # nest an existing comp
+    camera: { zoom: [2.3, 2.47], ease: out }                # ease: linear | in | out | in-out | smooth | [x1,y1,x2,y2]
+    sound: { cue.keystroke: key.stroke }                    # on a component's cue
+
+  - name: Iso bot reply
+    dur: 3.4
+    comp: "Iso • Bot reply"
+    overlap_next: 0.9                                       # next shot starts 0.9 s before this ends
+
+  - name: Logo
+    dur: 3.3
+    ui: LogoCubeEndUHD
+    hold: intentional                                       # deliberate still: no idle drift, QA won't flag
+
+music:
+  - name: Bed
+    file: assets/music.wav
+    loop: true
+    volume: { at_start: -6, Logo: -40, end: -60 }           # keys: seconds, shot name, "<shot>.end", at_start, end
+    filter: { at_start: 650, PR page: 18000 }               # low-pass Hz (the drop = filter opens on a cut)
+```
+
+Shot sound keys: `on_enter`, `before_enter` (ends just before the shot, e.g. a riser), `cue.<name>`, `press`, `release`.
+A sound is a pack **role** (`hit.merged`), `file:<path>`, or `{ role|file, volume, offset, anchor }`.
+
+Camera: shots without `camera` get a subtle idle drift (never frozen). Moves carry through shot changes unless the
+shot reframes (`zoom: [a, b]`) or says `cut: true`.
+
+Pack (`pack.yaml`):
+```yaml
+name: team/sounds
+license: private
+sounds:
+  click.press: [{ file: click-1.wav, volume: -16 }, { file: click-2.wav }]   # several files = variation
+```
+Standard roles: `click.press`, `click.release`, `key.stroke`, `key.enter`, `whoosh.soft`, `whoosh.core`, `hit.drop`,
+`hit.merged`, `sub`, `riser`, `tick`, `pop.reply`, `room.tone`, `logo.mark`, `logo.word`. Custom roles are fine.
+
+Not yet: camera framings by target ("close on the composer"), cursor clicks, component props. Use comps/components for those.

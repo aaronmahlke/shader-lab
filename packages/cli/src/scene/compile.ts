@@ -1,0 +1,379 @@
+import { createHash } from "node:crypto";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { parse } from "yaml";
+import type { MeshPoint, Music, Pack, Scene, Shot, ShotCamera, SoundRef } from "./types";
+
+// ---------------------------------------------------------------- project
+
+export type Project = {
+  folder: string;
+  id: string;
+  name: string;
+  comps: { id: string; name: string; file: string }[];
+  components: Set<string>;
+};
+
+export function loadProject(folder: string): Project {
+  const f = join(folder, "shaderlab.json");
+  if (!existsSync(f)) throw new Error(`${folder} is not a Shader Lab project (no shaderlab.json)`);
+  const p = JSON.parse(readFileSync(f, "utf8")) as { id: string; name: string; compositions: { id: string; name: string; file: string }[] };
+  const components = new Set<string>();
+  const dir = join(folder, "components");
+  if (existsSync(dir)) for (const e of readdirSync(dir)) if (e.endsWith(".vue")) components.add(e.slice(0, -4));
+  return { folder, id: p.id, name: p.name, comps: p.compositions, components };
+}
+
+// ---------------------------------------------------------------- helpers
+
+/** Stable ids from names: rebuilding a scene keeps layer ids (clean diffs, editor selection survives). */
+const sid = (...parts: string[]) => {
+  const h = createHash("sha1").update(parts.join("\u0000")).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+const BASE = {
+  layerPositionX: 0, layerPositionY: 0, layerScale: 100, layerRotation: 0, layerAnchorX: 0.5, layerAnchorY: 0.5,
+  layerPositionZ: 0, layerRotationX: 0, layerRotationY: 0, layerOpacity: 100, layerBlur: 0, layerBlendMode: 0,
+  layerAcceptsLight: 0, layerFaces: 0,
+};
+const EASES: Record<string, [number, number, number, number]> = {
+  linear: [0.33, 0.33, 0.67, 0.67],
+  in: [0.4, 0, 1, 1],
+  out: [0, 0, 0.2, 1],
+  "in-out": [0.65, 0, 0.35, 1],
+  smooth: [0.3, 0.1, 0.8, 0.9],
+};
+const curve = (e: ShotCamera["ease"]) => (Array.isArray(e) ? e : EASES[e ?? "smooth"] ?? EASES.smooth!);
+
+export type Problem = { path: string; message: string };
+
+// ---------------------------------------------------------------- timeline
+
+export type Placed = Shot & { start: number; end: number; index: number; layerId: string };
+
+export function place(scene: Scene): { shots: Placed[]; duration: number } {
+  let t = 0;
+  const shots = scene.shots.map((s, index) => {
+    const start = t;
+    const end = start + s.dur;
+    t = end - (s.overlap_next ?? 0);
+    return { ...s, start, end, index, layerId: sid(scene.film.name, "shot", s.name) };
+  });
+  return { shots, duration: Math.max(...shots.map((s) => s.end)) };
+}
+
+/** Time keys: number (s), shot name (its start), "<shot>.end", "at_start", "end". */
+function timeOf(key: string | number, shots: Placed[], duration: number): number | null {
+  if (typeof key === "number") return key;
+  if (/^-?[\d.]+$/.test(key)) return Number(key);
+  if (key === "at_start" || key === "start") return 0;
+  if (key === "end") return duration;
+  const [name, edge] = key.endsWith(".end") ? [key.slice(0, -4), "end"] : [key, "start"];
+  const s = shots.find((x) => x.name === name);
+  return s ? (edge === "end" ? s.end : s.start) : null;
+}
+
+// ---------------------------------------------------------------- sounds
+
+type Resolved = { src: string; alternates: string[]; volume: number; anchor?: string; offsetMs?: number; label: string };
+
+function loadPack(project: Project, scene: Scene, problems: Problem[]): { pack: Pack | null; dir: string | null } {
+  const ref = scene.use?.sounds;
+  if (!ref) return { pack: null, dir: null };
+  const dir = resolve(project.folder, ref);
+  const f = existsSync(join(dir, "pack.yaml")) ? join(dir, "pack.yaml") : null;
+  if (!f) {
+    problems.push({ path: "use.sounds", message: `no pack.yaml in ${relative(project.folder, dir) || dir}` });
+    return { pack: null, dir: null };
+  }
+  return { pack: parse(readFileSync(f, "utf8")) as Pack, dir };
+}
+
+function soundFile(project: Project, packDir: string | null, file: string, problems: Problem[], path: string): string | null {
+  const abs = packDir && existsSync(join(packDir, file)) ? join(packDir, file) : resolve(project.folder, file);
+  if (!existsSync(abs)) {
+    problems.push({ path, message: `sound file not found: ${file}` });
+    return null;
+  }
+  // Media must sit flat in assets/: copy pack files in under a prefixed name (once).
+  const assets = join(project.folder, "assets");
+  const inAssets = dirname(abs) === assets;
+  const name = inAssets ? basename(abs) : `pack-${slug(basename(dirname(abs)))}-${basename(abs)}`;
+  if (!inAssets) {
+    mkdirSync(assets, { recursive: true });
+    const dest = join(assets, name);
+    if (!existsSync(dest) || statSync(dest).size !== statSync(abs).size) copyFileSync(abs, dest);
+  }
+  return `/api/media/local/${project.id}/${name}`;
+}
+
+function resolveSound(ref: SoundRef, ctx: { project: Project; pack: Pack | null; packDir: string | null; problems: Problem[]; path: string; dry: boolean }): Resolved | null {
+  const r = typeof ref === "string" ? (ref.startsWith("file:") ? { file: ref.slice(5) } : { role: ref }) : ref;
+  const volume = r.volume ?? -18;
+  const extra = { volume, anchor: r.anchor, offsetMs: r.offset != null ? Math.round(r.offset * 1000) : undefined };
+  if (r.file) {
+    const src = ctx.dry ? `file:${r.file}` : soundFile(ctx.project, ctx.packDir, r.file, ctx.problems, ctx.path);
+    return src ? { src, alternates: [], label: basename(r.file), ...extra } : null;
+  }
+  if (!r.role) {
+    ctx.problems.push({ path: ctx.path, message: "sound needs a role or a file" });
+    return null;
+  }
+  const entry = ctx.pack?.sounds?.[r.role];
+  if (!entry) {
+    ctx.problems.push({ path: ctx.path, message: ctx.pack ? `role "${r.role}" is not in pack ${ctx.pack.name}` : `role "${r.role}" needs a sound pack (use.sounds)` });
+    return null;
+  }
+  const variants = typeof entry === "string" ? [{ file: entry }] : entry;
+  const srcs = variants.map((v, i) => (ctx.dry ? `role:${r.role}#${i}` : soundFile(ctx.project, ctx.packDir, v.file, ctx.problems, ctx.path))).filter(Boolean) as string[];
+  if (!srcs.length) return null;
+  const vol = r.volume ?? (variants[0] as { volume?: number }).volume ?? -18;
+  return { src: srcs[0]!, alternates: srcs.slice(1), label: r.role, ...extra, volume: vol };
+}
+
+// ---------------------------------------------------------------- compile
+
+export type Compiled = {
+  comp: Record<string, unknown>;
+  compId: string;
+  compName: string;
+  file: string;
+  problems: Problem[];
+  outline: { name: string; start: number; end: number; kind: string; what: string; camera: string; sounds: string[] }[];
+};
+
+export function compileScene(sceneFile: string, project: Project, opts: { dry?: boolean } = {}): Compiled {
+  const problems: Problem[] = [];
+  const scene = parse(readFileSync(sceneFile, "utf8")) as Scene;
+  const dry = !!opts.dry;
+  if (!scene?.film?.name) problems.push({ path: "film.name", message: "required" });
+  if (!Array.isArray(scene?.shots) || !scene.shots.length) {
+    problems.push({ path: "shots", message: "at least one shot is required" });
+    return { comp: {}, compId: "", compName: "", file: "", problems, outline: [] };
+  }
+  const names = new Set<string>();
+  scene.shots.forEach((s, i) => {
+    const p = `shots[${i}]${s?.name ? ` (${s.name})` : ""}`;
+    if (!s?.name) problems.push({ path: p, message: "name is required" });
+    else if (names.has(s.name)) problems.push({ path: p, message: `duplicate shot name "${s.name}"` });
+    names.add(s.name);
+    if (!(s.dur > 0)) problems.push({ path: p, message: "dur must be > 0 (seconds)" });
+    const kinds = [s.ui, s.card, s.comp].filter((x) => x != null).length;
+    if (kinds !== 1) problems.push({ path: p, message: "exactly one of ui / card / comp" });
+    if (s.ui && !project.components.has(s.ui)) problems.push({ path: `${p}.ui`, message: `no component "${s.ui}" in components/ (have: ${[...project.components].slice(0, 12).join(", ")}…)` });
+    if (s.comp && !project.comps.some((c) => c.id === s.comp || c.name === s.comp)) problems.push({ path: `${p}.comp`, message: `no comp "${s.comp}" in this project` });
+    if (s.props) problems.push({ path: `${p}.props`, message: "component props aren't supported yet: bake timing into the component (or a small wrapper component)" });
+  });
+
+  const fps = scene.film.fps ?? 60;
+  const [width, height] = Array.isArray(scene.film.size) ? scene.film.size : scene.film.size === "1080p" ? [1920, 1080] : [3840, 2160];
+  const { shots, duration } = place(scene);
+  const compName = `▶ ${scene.film.name}`;
+  const compId = sid("scene", project.id, scene.film.name);
+  const { pack, dir: packDir } = loadPack(project, scene, problems);
+  const sctx = (path: string) => ({ project, pack, packDir, problems, path, dry });
+
+  const layers: Record<string, unknown>[] = [];
+  const tracks: Record<string, unknown>[] = [];
+  const lfos: Record<string, unknown>[] = [];
+  const assignments: Record<string, unknown>[] = [];
+  const rules: Record<string, unknown>[] = [];
+
+  // Background: grain (top) / mesh (bottom), mesh points drift with LFOs.
+  const bottom: Record<string, unknown>[] = [];
+  (scene.background ?? []).forEach((b, i) => {
+    if (b.grain) {
+      const l = { id: sid(compId, "grain"), name: "Grain", type: "grain", enabled: true, values: { ...BASE, grainIntensity: b.grain.intensity ?? 0.014, ditherScale: b.grain.size ?? 1, speed: 50 } };
+      if (b.grain.on_top !== false) layers.push(l);
+      else bottom.unshift(l);
+    }
+    if (b.mesh) {
+      const id = sid(compId, "mesh", String(i));
+      const points = b.mesh.points.map((p: MeshPoint) => ({ x: p.x, y: p.y, color: p.color, radius: p.radius ?? 1 }));
+      bottom.push({ id, name: "Background mesh", type: "mesh", enabled: true, values: { ...BASE, u_meshPoints: points, softness: b.mesh.softness ?? 2.4, gain: b.mesh.gain ?? 1 } });
+      b.mesh.points.forEach((p, pi) => {
+        if (!p.drift) return;
+        const hz = p.drift.hz ?? 0.07;
+        const lfoId = `drift-${String(hz).replace(".", "_")}`;
+        if (!lfos.some((l) => l.id === lfoId)) lfos.push({ id: lfoId, label: `Drift ${hz} Hz`, color: "#4b5ee0", points: [], waveShape: "sine", rate: hz, phase: (lfos.length * 120) % 360, mode: "loop" });
+        for (const axis of ["x", "y"] as const) {
+          if (p.drift[axis]) assignments.push({ id: sid(compId, "drift", String(i), String(pi), axis), sourceId: lfoId, layerId: id, paramName: `mesh.${pi}.${axis}`, depth: p.drift[axis], enabled: true, timeBase: "comp" });
+        }
+      });
+    }
+    if (b.solid) bottom.push({ id: sid(compId, "solid", String(i)), name: "Background", type: "solid", enabled: true, values: { ...BASE, u_color: b.solid } });
+  });
+
+  // Camera: films everything below it. Zoom/pan keys per shot, carried through by default.
+  const camId = sid(compId, "camera");
+  const rigId = sid(compId, "pan-rig");
+  layers.push({ id: camId, name: "Camera", type: "camera", enabled: true, values: { ...BASE, zoom: 1, emission: 1, bloomIntensity: 0, aperture: 0, blurRadius: 0, dofSamples: 8, background: "#00000000" } });
+  const zoomKeys: { time: number; value: number; curve: number[] }[] = [];
+  const panX: { time: number; value: number; curve: number[] }[] = [];
+  const panY: { time: number; value: number; curve: number[] }[] = [];
+  let zoom = 1, pan: [number, number] = [0, 0];
+  const camDesc = new Map<string, string>();
+  for (const s of shots) {
+    const c = s.camera ?? {};
+    const cv = curve(c.ease);
+    const drift = !s.camera && s.hold !== "intentional" && scene.camera?.drift !== false;
+    const z0 = Array.isArray(c.zoom) ? c.zoom[0] : zoom;
+    const z1 = Array.isArray(c.zoom) ? c.zoom[1] : typeof c.zoom === "number" ? c.zoom : drift ? zoom * 1.015 : zoom;
+    const p0: [number, number] = Array.isArray(c.pan?.[0]) ? (c.pan![0] as [number, number]) : pan;
+    const p1: [number, number] = Array.isArray(c.pan?.[0]) ? (c.pan![1] as [number, number]) : (c.pan as [number, number] | undefined) ?? pan;
+    const jump = c.cut || Array.isArray(c.zoom) || Array.isArray(c.pan?.[0]);
+    if (jump && zoomKeys.length) {
+      // Hard reframe: hold the old value until one frame before, then jump.
+      zoomKeys.push({ time: s.start - 1 / fps, value: zoom, curve: EASES.linear! });
+      panX.push({ time: s.start - 1 / fps, value: pan[0], curve: EASES.linear! });
+      panY.push({ time: s.start - 1 / fps, value: pan[1], curve: EASES.linear! });
+    }
+    zoomKeys.push({ time: s.start, value: z0, curve: cv }, { time: s.end, value: z1, curve: cv });
+    panX.push({ time: s.start, value: p0[0], curve: cv }, { time: s.end, value: p1[0], curve: cv });
+    panY.push({ time: s.start, value: p0[1], curve: cv }, { time: s.end, value: p1[1], curve: cv });
+    zoom = z1;
+    pan = p1;
+    camDesc.set(s.name, Math.abs(z1 - z0) > 0.005 ? `zoom ${z0.toFixed(2)}→${z1.toFixed(2)}` : s.hold === "intentional" ? "hold" : drift ? "drift" : "static");
+  }
+  const dedupe = <T extends { time: number }>(k: T[]): T[] => k.filter((x, i) => i === 0 || Math.abs(x.time - k[i - 1]!.time) > 1e-6);
+  tracks.push({ layerId: camId, paramName: "zoom", enabled: true, keys: dedupe(zoomKeys) });
+  // Pan: an invisible rig every shot is parented to; it moves opposite to where the camera looks.
+  const neg = (k: { time: number; value: number; curve: number[] }[]) => dedupe(k).map((x) => ({ ...x, value: -x.value }));
+  tracks.push({ layerId: rigId, paramName: "layerPositionX", enabled: true, keys: neg(panX) });
+  tracks.push({ layerId: rigId, paramName: "layerPositionY", enabled: true, keys: neg(panY) });
+  if (scene.camera?.whoosh && scene.camera.whoosh !== "off") {
+    const ref = scene.camera.whoosh === "auto" ? "whoosh.soft" : scene.camera.whoosh;
+    const r = resolveSound(ref, sctx("camera.whoosh"));
+    if (r) rules.push({ id: sid(compId, "rule", "whoosh"), label: `Whoosh · camera (${r.label})`, on: "motionPeak", target: camId, anchor: "peak", fit: true, src: r.src, alternates: r.alternates, volume: r.volume });
+  }
+
+  // Shots.
+  const outline: Compiled["outline"] = [];
+  const cardIds: { start: number; end: number }[] = [];
+  for (const s of shots) {
+    const p = `shots[${s.index}] (${s.name})`;
+    const timing = { in: Math.round(s.start * 1000) / 1000, out: Math.round(s.end * 1000) / 1000 };
+    let what = "";
+    if (s.ui || s.card) {
+      const componentName = s.ui ?? cardComponent(project, s.card!, scene, dry, problems, p);
+      layers.push({ id: s.layerId, name: s.name, type: "component", enabled: true, timing, parent: rigId, values: { componentName, stageWidth: width, captureScale: 2, ...BASE } });
+      what = s.ui ?? `"${s.card}"`;
+      if (s.card) cardIds.push({ start: s.start, end: s.end });
+    } else if (s.comp) {
+      const ref = project.comps.find((c) => c.id === s.comp || c.name === s.comp);
+      layers.push({ id: s.layerId, name: s.name, type: "composition", enabled: true, timing, parent: rigId, values: { compRefId: ref?.id ?? s.comp, ...BASE } });
+      what = `comp ${ref?.name ?? s.comp}`;
+    }
+    if (s.scale) tracks.push({ layerId: s.layerId, paramName: "layerScale", enabled: true, keys: [{ time: s.start, value: s.scale[0] * 100, curve: EASES.linear }, { time: s.end, value: s.scale[1] * 100, curve: EASES.linear }] });
+    const sounds: string[] = [];
+    for (const [key, val] of Object.entries(s.sound ?? {})) {
+      const list = Array.isArray(val) ? val : [val];
+      list.forEach((ref, k) => {
+        const r = resolveSound(ref, sctx(`${p}.sound.${key}`));
+        if (!r) return;
+        const base = { id: sid(compId, "rule", s.name, key, String(k)), label: `${s.name} · ${key} (${r.label})`, src: r.src, alternates: r.alternates, volume: r.volume, ...(r.offsetMs != null ? { offsetMs: r.offsetMs } : {}), ...(r.anchor ? { anchor: r.anchor } : {}) };
+        if (key === "on_enter") rules.push({ ...base, on: "in", target: s.layerId });
+        else if (key === "before_enter") rules.push({ ...base, on: "in", target: s.layerId, anchor: r.anchor ?? "end", offsetMs: r.offsetMs ?? -200 });
+        else if (key.startsWith("cue.")) rules.push({ ...base, on: "cue", name: key.slice(4), target: s.layerId });
+        else if (key === "press" || key === "release") rules.push({ ...base, on: key, target: s.layerId });
+        else problems.push({ path: `${p}.sound.${key}`, message: "use on_enter, before_enter, cue.<name>, press or release" });
+        sounds.push(`${key}: ${r.label}`);
+      });
+    }
+    outline.push({ name: s.name, start: s.start, end: s.end, kind: s.ui ? "ui" : s.card ? "card" : "comp", what, camera: camDesc.get(s.name) ?? "", sounds });
+  }
+  // Transparent cards: layers that start under a card stay hidden until it ends.
+  for (const card of cardIds) {
+    for (const s of shots) {
+      if (s.start > card.start + 1e-6 && s.start < card.end - 1e-6) {
+        tracks.push({ layerId: s.layerId, paramName: "layerOpacity", enabled: true, keys: [{ time: card.end - 1 / fps, value: 0, curve: EASES.linear }, { time: card.end, value: 100, curve: EASES.linear }] });
+      }
+    }
+  }
+  layers.push({ id: rigId, name: "Pan rig", type: "solid", enabled: true, values: { ...BASE, layerOpacity: 0, color: "#000000" } });
+  layers.push(...bottom);
+
+  // Music.
+  for (const [mi, m] of (scene.music ?? []).entries()) {
+    const p = `music[${mi}] (${m.name})`;
+    const r = resolveSound({ file: m.file }, sctx(`${p}.file`));
+    if (!r) continue;
+    const id = sid(compId, "music", m.name);
+    const from = m.from != null ? timeOf(m.from, shots, duration) : 0;
+    const until = m.until != null ? timeOf(m.until, shots, duration) : null;
+    if (from == null) problems.push({ path: `${p}.from`, message: `unknown time/shot "${m.from}"` });
+    if (m.until != null && until == null) problems.push({ path: `${p}.until`, message: `unknown time/shot "${m.until}"` });
+    const filterId = `filter-${id.slice(0, 6)}`;
+    const audioEffects = m.filter ? [{ id: filterId, type: "filter", enabled: true, params: { mode: 0, freq: 18000, q: 0.7 } }] : [];
+    const baseVol = typeof m.volume === "number" ? m.volume : -6;
+    layers.push({
+      id, name: `Music · ${m.name}`, type: "audio", enabled: true, audioEffects,
+      timing: { ...(from ? { in: from } : {}), ...(until != null ? { out: until } : {}) },
+      values: { ...BASE, src: r.src, volume: baseVol, loop: m.loop ?? false, startOffset: m.start ?? 0 },
+    });
+    const keyed = (obj: Record<string, number>, param: string) => {
+      const keys = Object.entries(obj).map(([k, v]) => {
+        const t = timeOf(k, shots, duration);
+        if (t == null) problems.push({ path: `${p}.${param}`, message: `unknown time/shot "${k}"` });
+        return { time: t ?? 0, value: v, curve: EASES.linear };
+      }).sort((a, b) => a.time - b.time);
+      tracks.push({ layerId: id, paramName: param === "filter" ? `fx:${filterId}:freq` : "volume", enabled: true, keys });
+    };
+    if (m.volume && typeof m.volume === "object") keyed(m.volume, "volume");
+    if (m.filter) keyed(m.filter, "filter");
+  }
+
+  const comp = {
+    version: 1,
+    layers,
+    lfos,
+    assignments,
+    tracks,
+    settings: {
+      duration: Math.round(duration * 1000) / 1000,
+      fps,
+      width,
+      height,
+      motionBlur: scene.film.motion_blur ?? true,
+      ...(scene.film.bpm ? { bpm: scene.film.bpm, beatsPerBar: 4 } : {}),
+      masterVolume: 0,
+      masterEffects: [
+        { id: "compressor-scene", type: "compressor", enabled: true, params: { threshold: -16, ratio: 2, attack: 20, release: 200, knee: 6, makeup: 0 } },
+        { id: "limiter-scene", type: "limiter", enabled: true, params: { ceiling: -1, release: 60 } },
+      ],
+      soundRules: rules,
+      intentionalHolds: shots.filter((s) => s.hold === "intentional").map((s) => [s.start, s.end]),
+      generatedFrom: relative(project.folder, sceneFile),
+    },
+  };
+  return { comp, compId, compName, file: `comps/scene-${slug(scene.film.name)}.json`, problems, outline };
+}
+
+/** Text card → a tiny generated component using the project's word reveal (or a built-in one). */
+function cardComponent(project: Project, text: string, scene: Scene, dry: boolean, problems: Problem[], path: string): string {
+  const name = `SceneCard${createHash("sha1").update(text).digest("hex").slice(0, 8)}`;
+  if (dry) return name;
+  const dir = join(project.folder, "components");
+  const helper = existsSync(join(dir, "helpers", "TextReveal.vue"));
+  if (!helper) {
+    problems.push({ path: `${path}.card`, message: "cards need components/helpers/TextReveal.vue (word reveal) for now" });
+    return name;
+  }
+  const file = join(dir, `${name}.vue`);
+  const src = `<script setup>\nimport T from "./helpers/TextReveal.vue"\n</script>\n<template><T text=${JSON.stringify(text)} theme="clear"/></template>\n`;
+  if (!existsSync(file) || readFileSync(file, "utf8") !== src) writeFileSync(file, src);
+  project.components.add(name);
+  return name;
+}
+
+export function writeCompiled(project: Project, c: Compiled) {
+  writeFileSync(join(project.folder, c.file), JSON.stringify(c.comp, null, 2));
+  const f = join(project.folder, "shaderlab.json");
+  const manifest = JSON.parse(readFileSync(f, "utf8")) as { compositions: Record<string, unknown>[] };
+  const now = new Date().toISOString();
+  const existing = manifest.compositions.find((x) => x.id === c.compId);
+  if (existing) Object.assign(existing, { name: c.compName, file: c.file, updatedAt: now });
+  else manifest.compositions.push({ id: c.compId, name: c.compName, file: c.file, sortIndex: manifest.compositions.length, createdAt: now, updatedAt: now });
+  writeFileSync(f, JSON.stringify(manifest, null, 2));
+}

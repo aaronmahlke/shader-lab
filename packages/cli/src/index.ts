@@ -3,11 +3,12 @@
  * shaderlab: Shader Lab for agents (everything except the editor UI).
  * Run `shaderlab docs` to start.
  */
-import { defineCommand, runMain } from "citty";
+import { defineCommand, runCommand, runMain } from "citty";
 import { renderCommand } from "./commands/render";
 import { clipCommand, eventsCommand, meterCommand, stillCommand } from "./commands/inspect-media";
 import { qaCommand } from "./commands/qa";
 import { docsCommand } from "./commands/docs";
+import { buildCommand, checkCommand, outlineCommand } from "./commands/scene";
 
 const main = defineCommand({
   meta: {
@@ -22,9 +23,24 @@ const main = defineCommand({
     events: eventsCommand,
     meter: meterCommand,
     qa: qaCommand,
+    check: checkCommand,
+    build: buildCommand,
+    outline: outlineCommand,
     docs: docsCommand,
   },
 });
 
+// Help/usage via citty; real runs print errors as ONE clean line (no stack traces for agents to wade through).
 // Exit when done: browsers/servers/timers must never keep a finished job alive.
-runMain(main).then(() => process.exit(process.exitCode ?? 0));
+const raw = process.argv.slice(2);
+if (!raw.length || raw.some((a) => a === "--help" || a === "-h" || a === "--version")) {
+  runMain(main).then(() => process.exit(process.exitCode ?? 0));
+} else {
+  runCommand(main, { rawArgs: raw })
+    .then(() => process.exit(process.exitCode ?? 0))
+    .catch((err: unknown) => {
+      console.error(`[shaderlab] error: ${err instanceof Error ? err.message : String(err)}`);
+      if (process.env.SHADERLAB_DEBUG && err instanceof Error) console.error(err.stack);
+      process.exit(1);
+    });
+}

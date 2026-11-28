@@ -5,7 +5,7 @@ import type { Page } from "puppeteer-core";
 import { withLock } from "../lib/lock";
 import { compInfo, defaultRenderer, openSession, type Renderer, type Session } from "../lib/session";
 import { autoWorkers, ffmpeg, log, progressLine } from "../lib/util";
-import { sessionArgs } from "./shared";
+import { sessionArgs, validateArgs } from "./shared";
 
 type Stored = { path: string; container?: string; frozen?: [number, number][] };
 type RenderResult = { ok: boolean; error?: string; meta?: Record<string, unknown>; stored?: Stored; frozen?: [number, number][] };
@@ -158,6 +158,7 @@ export const renderCommand = defineCommand({
     force: { type: "boolean", description: "Allow overwriting --out" },
   },
   async run({ args }) {
+    validateArgs(args);
     const out = resolve(String(args.out));
     if (existsSync(out) && !args.force) throw new Error(`${out} exists. Use a new name (or --force).`);
     const { parseRange } = await import("../lib/util");

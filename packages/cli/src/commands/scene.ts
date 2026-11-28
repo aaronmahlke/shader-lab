@@ -1,0 +1,60 @@
+import { resolve } from "node:path";
+import { defineCommand } from "citty";
+import { compileScene, loadProject, writeCompiled, type Compiled } from "../scene/compile";
+import { log } from "../lib/util";
+
+const sceneArgs = {
+  project: { type: "positional", description: "Project folder (contains shaderlab.json)", required: true },
+  scene: { type: "positional", description: "Scene file (YAML), relative to the project or absolute", required: true },
+} as const;
+
+function compile(args: { project: string; scene: string }, dry: boolean): { c: Compiled; project: ReturnType<typeof loadProject> } {
+  const folder = resolve(String(args.project));
+  const project = loadProject(folder);
+  const file = resolve(folder, String(args.scene));
+  return { c: compileScene(file, project, { dry }), project };
+}
+
+function report(c: Compiled): boolean {
+  if (!c.problems.length) return true;
+  for (const p of c.problems) log(`✗ ${p.path}: ${p.message}`);
+  log(`${c.problems.length} problem${c.problems.length > 1 ? "s" : ""}`);
+  return false;
+}
+
+export const checkCommand = defineCommand({
+  meta: { name: "check", description: "Validate a scene file: shots, names, components, comps, sound roles, time keys. Nothing is written." },
+  args: sceneArgs,
+  run({ args }) {
+    const { c } = compile(args as never, true);
+    if (report(c)) log(`✓ ok: ${c.outline.length} shots, ${(c.comp.settings as { duration: number }).duration.toFixed(2)} s`);
+    else process.exitCode = 1;
+  },
+});
+
+export const buildCommand = defineCommand({
+  meta: { name: "build", description: "Compile a scene file into a comp the editor opens (and `render` renders). Rebuilds keep layer ids stable." },
+  args: sceneArgs,
+  run({ args }) {
+    const { c, project } = compile(args as never, false);
+    if (!report(c)) return void (process.exitCode = 1);
+    writeCompiled(project, c);
+    log(`✓ ${c.compName} → ${c.file} (${c.outline.length} shots, ${(c.comp.settings as { duration: number }).duration.toFixed(2)} s)`);
+    log(`render it: shaderlab render ${args.project} "${c.compName}" -o draft-v1.mp4 --scale 0.5 --fps 30`);
+  },
+});
+
+export const outlineCommand = defineCommand({
+  meta: { name: "outline", description: "The shot list (times, what's on screen, camera, sounds), generated from the scene file. Show this to the user." },
+  args: { ...sceneArgs, json: { type: "boolean", description: "JSON instead of a table" } },
+  run({ args }) {
+    const { c } = compile(args as never, true);
+    if (args.json) return void process.stdout.write(JSON.stringify(c.outline, null, 2) + "\n");
+    const rows = c.outline.map((s, i) => [`S${i + 1}`, `${s.start.toFixed(2)}–${s.end.toFixed(2)}`, s.name, s.kind, s.what, s.camera, s.sounds.join("; ")]);
+    const head = ["#", "time", "shot", "kind", "what", "camera", "sound"];
+    const w = head.map((h, i) => Math.min(42, Math.max(h.length, ...rows.map((r) => r[i]!.length))));
+    const line = (r: string[]) => r.map((x, i) => x.slice(0, w[i]).padEnd(w[i]!)).join("  ");
+    process.stdout.write([line(head), line(w.map((n) => "-".repeat(n))), ...rows.map(line)].join("\n") + "\n");
+    if (c.problems.length) report(c);
+  },
+});

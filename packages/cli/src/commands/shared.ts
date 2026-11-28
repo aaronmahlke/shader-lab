@@ -10,8 +10,19 @@ export const sessionArgs = {
   "no-fold": { type: "boolean", description: "Disable zoom-aware capture (A/B escape hatch)" },
 } as const;
 
+/** Reject bad flag values instead of silently falling back (an agent must learn it typed something wrong). */
+export function validateArgs(args: Record<string, unknown>) {
+  if (args.renderer != null && !["gpu", "software"].includes(String(args.renderer))) throw new Error(`--renderer must be gpu or software (got "${args.renderer}")`);
+  for (const k of ["workers", "scale", "fps", "at"]) {
+    if (args[k] == null) continue;
+    const n = Number(args[k]);
+    if (!Number.isFinite(n) || n <= 0 || (k === "workers" && !Number.isInteger(n))) throw new Error(`--${k} must be a positive ${k === "workers" ? "integer" : "number"} (got "${args[k]}")`);
+  }
+}
+
 /** Lock + session + cleanup around one job. */
 export async function withSession<T>(args: Record<string, unknown>, label: string, fn: (s: Session) => Promise<T>): Promise<T> {
+  validateArgs(args);
   return withLock(`${label} ${args.project} ${args.comp ?? ""}`.trim(), async () => {
     const session = await openSession({
       project: String(args.project),
