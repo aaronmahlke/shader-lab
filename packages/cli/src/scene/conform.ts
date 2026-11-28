@@ -8,11 +8,13 @@ import { basename, extname, join } from "node:path";
  * Writes `<cacheDir>/<name>.<bpm>bpm.<±n>st.wav` once (reused while newer than the source). Returns the source
  * path unchanged when nothing needs doing.
  */
-export function conformAudio(abs: string, cacheDir: string, opts: { fromBpm?: number; toBpm?: number; semitones?: number }): string {
+export function conformAudio(abs: string, cacheDir: string, opts: { fromBpm?: number; toBpm?: number; semitones?: number; dur?: number; fade?: number }): string {
   const tempo = opts.fromBpm && opts.toBpm && Math.abs(opts.fromBpm - opts.toBpm) > 0.01 ? opts.toBpm / opts.fromBpm : 1;
   const st = opts.semitones ?? 0;
-  if (tempo === 1 && !st) return abs;
-  const tag = `${tempo !== 1 ? `${opts.toBpm}bpm` : ""}${st ? `${tempo !== 1 ? "." : ""}${st > 0 ? "+" : ""}${st}st` : ""}`;
+  const dur = opts.dur && opts.dur > 0 ? opts.dur : 0;
+  const fade = dur ? Math.min(opts.fade ?? 0.08, dur) : 0;
+  if (tempo === 1 && !st && !dur) return abs;
+  const tag = [tempo !== 1 ? `${opts.toBpm}bpm` : "", st ? `${st > 0 ? "+" : ""}${st}st` : "", dur ? `${dur}s` : "", dur ? `f${fade}` : ""].filter(Boolean).join(".");
   const out = join(cacheDir, `${basename(abs, extname(abs))}.${tag}.wav`);
   if (existsSync(out) && statSync(out).mtimeMs >= statSync(abs).mtimeMs) return out;
   mkdirSync(cacheDir, { recursive: true });
@@ -33,6 +35,8 @@ export function conformAudio(abs: string, cacheDir: string, opts: { fromBpm?: nu
     const bars = Math.round(len / bar);
     if (bars >= 1 && Math.abs(len - bars * bar) / (bars * bar) < 0.03) chain.push("apad", `atrim=0:${(bars * bar).toFixed(6)}`);
   }
+  // Trim to a length with a fade-out (a bed or foley that must stop with its shot).
+  if (dur) chain.push(`atrim=0:${dur}`, `afade=t=out:st=${Math.max(0, dur - fade)}:d=${fade}`);
   execFileSync("ffmpeg", ["-y", "-v", "error", "-i", abs, "-af", chain.join(","), "-ar", String(sr), "-c:a", "pcm_s24le", out]);
   return out;
 }

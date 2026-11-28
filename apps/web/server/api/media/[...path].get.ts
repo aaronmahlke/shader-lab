@@ -17,6 +17,11 @@ const MIME_BY_EXT: Record<string, string> = {
   wav: "audio/wav",
   m4a: "audio/mp4",
   aac: "audio/aac",
+  // Fonts (shaderlab font, project @font-face).
+  woff2: "font/woff2",
+  woff: "font/woff",
+  ttf: "font/ttf",
+  otf: "font/otf",
   ogg: "audio/ogg",
   flac: "audio/flac",
 };

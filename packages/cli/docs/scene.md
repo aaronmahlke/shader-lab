@@ -12,14 +12,14 @@ Change one shot's `dur` and everything after it moves, camera and music included
 
 ```yaml
 film: { name: My film, size: 4k, fps: 60, bpm: 120 }        # size: 4k | 1080p | [w, h]
-use:  { sounds: packs/my-sounds }                           # folder with pack.yaml (roles → files)
+use:  { sounds: [packs/my-sounds, ../library/sfx/launch-kit] }  # pack folder(s); a role comes from the first pack that has it
 
-background:
+background:                                                 # SYNTAX example only: design your own from the brand
   - grain: { intensity: 0.014, size: 1 }                    # on top of the whole film
   - mesh:                                                   # bottom; big soft blobs that drift
       softness: 2.4
       points:
-        - { x: 0.95, y: 0.05, color: "#4b5ee0", radius: 0.96, drift: { x: -0.25, y: 0.15, hz: 0.07 } }
+        - { x: 0.2, y: 0.8, color: "<brand color>", radius: 1.2, drift: { x: 0.1, y: -0.1, hz: 0.05 } }
 
 camera: { whoosh: whoosh.soft }                             # a fitted whoosh on every camera move
 
@@ -58,6 +58,18 @@ music:
     filter: { at_start: 650, PR page: 18000 }               # low-pass Hz (the drop = filter opens on a cut)
 ```
 
+## Background: from the brand, different every film
+
+The example above shows syntax, not a look. Don't default to "light grey mesh + one blue blob" (every film ended up
+the same). Derive it from the product: its real app background, brand colors, dark/light mode, a photo/texture the
+brand uses. Options: `solid: "#0b0b0c"` (dark, UI glows), a mesh in two brand colors, a strong brand-color field
+behind white UI, a near-white solid with only grain. Write in story.md why this look fits this product.
+
+## Sounds: trim, transpose, several packs
+
+`{ role: foley.typing, dur: 1.6, fade: 0.1 }` stops a sound after 1.6 s with a fade (beds, foley that must end with
+its shot). `pitch: -2` transposes. Typing: put `key.stroke` on a component's keystroke cue (variants rotate).
+
 ## Music kits, arranged (build-up → drop → settle)
 
 A kit is a folder with a `pack.yaml` of `music.*` stems from one song (same tempo/key, whole bars), e.g. the team
@@ -76,7 +88,10 @@ music:
 ```
 Stems loop in sync on the grid (bar 1 = 0 s) and switch at section starts (30 ms crossfades). `filter`: Hz, `open`,
 or `[from, to]` swept across the section. `gain`: dB or `[from, to]`. `vacuum`: silence right before the section.
-`riser`: a pack role whose end lands on the section start. `hit`: pack roles on the section start. Levels per stem
+`riser`: a pack role whose end lands where the `vacuum` starts (or on the section start), with a short fade.
+`hit`: sounds on the section start; `{ role: hit.drop, anchor: peak }` puts an impact's/whoosh's loudest moment
+exactly on it. `vacuum` silences the kit's stems only (separate music entries keep playing). Stems are leveled from
+their measured loudness (`levels: { hats: 3 }` = 3 dB louder than balanced). Levels per stem
 default to a balanced mix (`levels: { drums: -8 }` to override). Sections should start on bar lines (2 s at 120 BPM).
 
 ## Tempo and key (warp + transpose)
@@ -112,6 +127,7 @@ Camera **framings** (preferred over numbers):
 camera: { frame: composer, size: close }        # a name marked in the component: data-frame="composer"
 camera: { frame: ".s-composer", size: medium }  # or any CSS selector
 camera: { frame: composer, size: close, cut: true }   # start on the framing (+ a slight push) instead of moving there
+camera: { frame: "[data-frame=row]", zoom: [1.6, 1.75] }  # wide/short target (a list row): center on it, zoom as given
 ```
 Sizes: `wide` (whole stage), `medium` (target ≈ 60% of the frame), `close` (≈ 80%), `detail` (≈ 92%).
 `build` opens the comp, measures where the target is at the shot's mid time and computes zoom + pan (cached next to
@@ -140,6 +156,6 @@ Cursor in a shot (screen space, drawn above the camera like a real cursor; the s
 ```yaml
 cursor: { path: [[0.1, 0.04, 0.19], [1.0, -0.04, 0.18]], click: 1.25 }   # [t, x, y]: shot time, screen fractions from center
 ```
-Click sounds come from pack roles `click.press` / `click.release` automatically. Aiming at an element (`to: <target>`) is not there yet.
+Click sounds come from pack roles `click.press` / `click.release` automatically (the launch-kit has them). Aiming at an element (`to: <target>`) is not there yet.
 
 Not yet: component props (bake timing into the component or a small wrapper), cursor targeting by element.

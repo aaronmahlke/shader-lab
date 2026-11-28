@@ -13,6 +13,6 @@
 - **Renderer**: `--renderer gpu|software` (default gpu on macOS, software elsewhere; env `SHADERLAB_RENDERER`).
   Software (SwiftShader) is ~2× slower per worker than an Apple GPU, and identical output is a requirement.
 - **Progress**: stderr, one rewriting line: `frame 820/1596  6.1 fps  ~126s left`. Redirect to a log and read its last line.
-- **Server**: uses a running local Shader Lab (`--url`) or starts the built-in one (needs `bun run build` once).
+- **Server**: uses a running local Shader Lab (`--url`, or `SHADERLAB_URL` for every command) or starts the built-in one (needs `bun run build` once).
 - One job per machine at a time (a lock); a second job waits and says for what.
 - Output: the video + `<out>.json` sidecar (frames, fps, size, renderer, workers, frozen runs, render seconds).

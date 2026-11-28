@@ -46,8 +46,10 @@ Read from the team's Ableton projects (Quiver, Atlasflow launch, a quick Atlasfl
   on the cut (`anchor: end`). A forward whoosh starts ~0.5 s before a cut and carries over it.
 - **Energy = layers in and out, on whole seconds:** shaker → + foley loop → + drums → + arp (with a volume ramp in).
   For tension pull drums out (or everything for 1–2 s, a "break"), then slam back in on the next key moment.
-- **The drop doesn't need an impact.** Impacts + sub drops go on story beats: the start, the hero/success moment, a new
-  section. A bass one-shot (slide) on a section start adds weight.
+- **The drop needs a transition** (Aaron's feedback after test #3): a riser into a REAL silence (`vacuum`), then
+  on the drop cut a big whoosh and/or impact with its PEAK on the beat (`hit: [{ role: hit.drop, anchor: peak }]`).
+  A drop where stems just switch on feels like a glitch. Impacts + subs also go on story beats: the start, the hero
+  moment, a new section. A bass one-shot (slide) on a section start adds weight.
 - **Foley follows the action:** keyboard typing under typing, pen writing under signing, card shuffle on cards
   appearing, paper rip on a reveal, a ticking clock under the pain/problem part. Text cards: a texture that follows
   the words appearing.

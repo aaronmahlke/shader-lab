@@ -167,11 +167,28 @@ export async function openSession(o: SessionOptions): Promise<Session> {
         } as any;
         Object.assign(window.WebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
       });
+      // Fail fast on broken components: a 4xx/5xx while loading a component (compile error) or an error that
+      // mentions a component ends the wait immediately with the real message instead of a 180 s timeout.
+      let failComponent: (e: Error) => void = () => {};
+      const componentFailed = new Promise<never>((_, reject) => (failComponent = reject));
+      componentFailed.catch(() => {});
+      page.on("response", async (r) => {
+        if (r.status() < 400 || !/component/i.test(r.url())) return;
+        let body = "";
+        try {
+          body = (await r.text()).replace(/\s+/g, " ").slice(0, 600);
+        } catch {}
+        const msg = `component failed to load (${r.status()}): ${decodeURIComponent(r.url().split("/").pop() ?? r.url())}\n  ${body}`;
+        log(msg);
+        failComponent(new Error(msg));
+      });
       page.on("pageerror", (e) => log("page error:", String(e).slice(0, 300)));
       page.on("console", (m) => {
         const text = m.text();
         if ((m.type() === "error" || m.type() === "warn") && /^\[(component capture|export|render|audio|cues)\]/.test(text)) {
           log(`page ${m.type()}: ${text.slice(0, 300)}`);
+        } else if (m.type() === "error" && /component|SyntaxError|Failed to compile|\.vue/i.test(text)) {
+          log(`page error: ${text.slice(0, 600)}`);
         }
       });
       if (o.noFold) await page.evaluateOnNewDocument(() => ((globalThis as any).__SHADERLAB_NO_VIEW_FOLD = true));
@@ -179,9 +196,9 @@ export async function openSession(o: SessionOptions): Promise<Session> {
       mark("browser up");
       await page.goto(`${url}/shader/${comp.id}?nosave`, { waitUntil: "domcontentloaded", timeout: 180_000 });
       mark("dom loaded");
-      await page.waitForFunction(() => !!(window as any).__shaderlab, { timeout: 180_000, polling: 100 });
+      await Promise.race([page.waitForFunction(() => !!(window as any).__shaderlab, { timeout: 180_000, polling: 100 }), componentFailed]);
       mark("app mounted");
-      await page.waitForFunction(() => (window as any).__shaderlab?.ready?.(), { timeout: 180_000, polling: 250 });
+      await Promise.race([page.waitForFunction(() => (window as any).__shaderlab?.ready?.(), { timeout: 180_000, polling: 250 }), componentFailed]);
       mark("comp ready");
       if (!reportedGpu) {
         reportedGpu = true;

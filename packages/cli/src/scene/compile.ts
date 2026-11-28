@@ -94,6 +94,9 @@ function timeOf(key: string | number, shots: Placed[], duration: number): number
     if (!GRID_BPM) return null;
     return ((Number(bar[1]) - 1) * 4 + (bar[2] ? Number(bar[2]) - 1 : 0)) * (60 / GRID_BPM);
   }
+  // A shot name wins over offset parsing ("Deploy pr-42" is a name, not "Deploy pr" minus 42 s).
+  const exact = shots.find((x) => x.name === key || `${x.name}.end` === key);
+  if (exact) return key === exact.name ? exact.start : exact.end;
   const off = /^(.*?)([+-][\d.]+)$/.exec(key);
   if (off && off[1] && !/^-?[\d.]+$/.test(key)) {
     const base = timeOf(off[1].trim(), shots, duration);
@@ -112,18 +115,31 @@ function timeOf(key: string | number, shots: Placed[], duration: number): number
 type Resolved = { src: string; alternates: string[]; volume: number; anchor?: string; offsetMs?: number; label: string };
 
 function loadPack(project: Project, scene: Scene, problems: Problem[]): { pack: Pack | null; dir: string | null } {
-  const ref = scene.use?.sounds;
-  if (!ref) return { pack: null, dir: null };
-  const dir = resolve(project.folder, ref);
-  const f = existsSync(join(dir, "pack.yaml")) ? join(dir, "pack.yaml") : null;
-  if (!f) {
-    problems.push({ path: "use.sounds", message: `no pack.yaml in ${relative(project.folder, dir) || dir}` });
-    return { pack: null, dir: null };
+  const refs = scene.use?.sounds == null ? [] : Array.isArray(scene.use.sounds) ? scene.use.sounds : [scene.use.sounds];
+  if (!refs.length) return { pack: null, dir: null };
+  const loaded: { pack: Pack; dir: string }[] = [];
+  for (const [i, ref] of refs.entries()) {
+    const dir = resolve(project.folder, ref);
+    const f = existsSync(join(dir, "pack.yaml")) ? join(dir, "pack.yaml") : null;
+    if (!f) {
+      problems.push({ path: refs.length > 1 ? `use.sounds[${i}]` : "use.sounds", message: `no pack.yaml in ${relative(project.folder, dir) || dir}` });
+      continue;
+    }
+    loaded.push({ pack: parse(readFileSync(f, "utf8")) as Pack, dir });
   }
-  return { pack: parse(readFileSync(f, "utf8")) as Pack, dir };
+  if (loaded.length <= 1) return loaded[0] ? { pack: loaded[0].pack, dir: loaded[0].dir } : { pack: null, dir: null };
+  // Several packs: merge roles (first pack wins), files made absolute so they resolve from any pack.
+  const sounds: NonNullable<Pack["sounds"]> = {};
+  for (const { pack, dir } of loaded) {
+    for (const [role, entry] of Object.entries(pack.sounds ?? {})) {
+      if (sounds[role]) continue;
+      sounds[role] = typeof entry === "string" ? join(dir, entry) : entry.map((v) => ({ ...v, file: join(dir, v.file) }));
+    }
+  }
+  return { pack: { name: loaded.map((l) => l.pack.name).join(" + "), sounds }, dir: loaded[0]!.dir };
 }
 
-type Conform = { fromBpm?: number; toBpm?: number; semitones?: number };
+type Conform = { fromBpm?: number; toBpm?: number; semitones?: number; dur?: number; fade?: number };
 
 function soundFile(project: Project, packDir: string | null, file: string, problems: Problem[], path: string, conform?: Conform): string | null {
   let abs = packDir && existsSync(join(packDir, file)) ? join(packDir, file) : resolve(project.folder, file);
@@ -163,7 +179,7 @@ function resolveSound(ref: SoundRef, ctx: { project: Project; pack: Pack | null;
       ctx.problems.push({ path: ctx.path, message: `sound file not found: ${r.file} (looked in the project and next to the pack)` });
       return null;
     }
-    const src = ctx.dry ? `file:${r.file}` : soundFile(ctx.project, ctx.packDir, r.file, ctx.problems, ctx.path, r.pitch ? { semitones: r.pitch } : undefined);
+    const src = ctx.dry ? `file:${r.file}` : soundFile(ctx.project, ctx.packDir, r.file, ctx.problems, ctx.path, r.pitch || r.dur ? { semitones: r.pitch, dur: r.dur, fade: r.fade } : undefined);
     return src ? { src, alternates: [], label: basename(r.file), ...extra } : null;
   }
   if (!r.role) {
@@ -179,7 +195,7 @@ function resolveSound(ref: SoundRef, ctx: { project: Project; pack: Pack | null;
   for (const v of variants) if (ctx.dry && !exists(v.file)) ctx.problems.push({ path: ctx.path, message: `pack file for "${r.role}" not found: ${v.file}` });
   const srcs = variants.map((v, i) => {
     const st = r.pitch ?? (v as { pitch?: number }).pitch;
-    return ctx.dry ? `role:${r.role}#${i}` : soundFile(ctx.project, ctx.packDir, v.file, ctx.problems, ctx.path, st ? { semitones: st } : undefined);
+    return ctx.dry ? `role:${r.role}#${i}` : soundFile(ctx.project, ctx.packDir, v.file, ctx.problems, ctx.path, st || r.dur ? { semitones: st, dur: r.dur, fade: r.fade } : undefined);
   }).filter(Boolean) as string[];
   if (!srcs.length) return null;
   const vol = r.volume ?? (variants[0] as { volume?: number }).volume ?? -18;
@@ -353,7 +369,12 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     const panTarget = !panPair && c.pan ? (c.pan as [number, number]) : null;
     let p0: [number, number] = panPair ? (c.pan![0] as [number, number]) : reframe ? panTarget ?? [0, 0] : pan;
     let p1: [number, number] = panPair ? (c.pan![1] as [number, number]) : panTarget ?? (reframe ? [0, 0] : pan);
-    if (framed) {
+    if (framed && c.zoom != null) {
+      // frame + zoom: center on the target, zoom as given (wide/short targets like a list row can't be "fitted").
+      const [fz0, fz1] = Array.isArray(c.zoom) ? c.zoom : [c.cut ? c.zoom : zoom, c.zoom];
+      if (c.cut || Array.isArray(c.zoom)) [z0, p0] = [fz0, framed.pan];
+      [z1, p1] = [fz1, framed.pan];
+    } else if (framed) {
       // Cut: start on the framing and push in a touch. Carry: move from wherever the camera is to the framing.
       if (c.cut) [z0, p0] = [framed.zoom, framed.pan];
       [z1, p1] = [c.cut ? framed.zoom * 1.03 : framed.zoom, framed.pan];
@@ -528,8 +549,47 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
 
   // Music.
   // Arranged kits: each stem is a synced loop on the grid; sections switch stems, sweep the filter, ride the gain.
-  const STEM_LEVELS: Record<string, number> = { full: -9, pad: -11, chords: -12, melody: -13, keys: -13, bass: -11, drums: -10, kick: -10, hats: -17, perc: -15, fx: -19, rhythm: -11 };
+  // Balanced mix: each stem is leveled from its MEASURED loudness to a role target (LUFS before the master).
+  // Files differ by 10+ dB, so fixed volumes left hats/perc inaudible and melodies too hot.
+  const STEM_TARGET: Record<string, number> = { full: -20, pad: -25, chords: -26, melody: -25, keys: -26, bass: -24, drums: -22, kick: -23, hats: -29, perc: -28, fx: -31, rhythm: -24 };
+  const lufsOf = (abs: string): number | null => {
+    const cache = `${abs}.lufs.json`;
+    try {
+      if (existsSync(cache) && statSync(cache).mtimeMs >= statSync(abs).mtimeMs) return JSON.parse(readFileSync(cache, "utf8")).lufs;
+    } catch {}
+    try {
+      const out = execFileSync("sh", ["-c", `ffmpeg -hide_banner -nostats -i "$0" -af ebur128 -f null - 2>&1`, abs], { encoding: "utf8", maxBuffer: 1 << 26 });
+      const v = Number(/I:\s+(-?[\d.]+) LUFS/.exec(out.slice(out.lastIndexOf("Summary:")))?.[1]);
+      if (!Number.isFinite(v)) return null;
+      try {
+        writeFileSync(cache, JSON.stringify({ lufs: v }));
+      } catch {}
+      return v;
+    } catch {
+      return null;
+    }
+  };
   const OPEN = 18000, MUTE = -70;
+  // Where a sound "hits" (impact transient, whoosh peak).
+  const peakTime = (abs: string) => {
+    try {
+      const raw = execFileSync("ffmpeg", ["-v", "error", "-i", abs, "-ac", "1", "-ar", "8000", "-f", "s16le", "-"], { maxBuffer: 1 << 26 });
+      const a = new Int16Array(raw.buffer, raw.byteOffset, Math.floor(raw.length / 2));
+      // First 10 ms window within 10 dB of the loudest one: an impact's hit (its body can be louder later), a
+      // whoosh's swell. "Loudest window" alone put impacts 200 ms early.
+      const env: number[] = [];
+      for (let i = 0; i + 80 <= a.length; i += 80) {
+        let e = 0;
+        for (let j = i; j < i + 80; j++) e += a[j]! * a[j]!;
+        env.push(e);
+      }
+      const max = Math.max(...env);
+      const k = env.findIndex((e) => e >= max * 0.1);
+      return k < 0 ? 0 : (k * 80) / 8000;
+    } catch {
+      return 0;
+    }
+  };
   const fileDuration = (abs: string) => {
     try {
       return Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", abs], { encoding: "utf8" }).trim()) || 0;
@@ -571,7 +631,11 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
       const src = dry ? `file:${file}` : soundFile(project, kitDir, file, problems, `${p}.${stem}`, { fromBpm: stemBpm, toBpm: scene.film.bpm, semitones: m.pitch });
       if (!src) continue;
       const id = sid(compId, "kit", m.kit, stem);
-      const level = m.levels?.[stem] ?? STEM_LEVELS[stem] ?? -12;
+      const stemAbs = [join(kitDir, file), resolve(project.folder, file)].find((x) => existsSync(x));
+      const measured = stemAbs ? lufsOf(stemAbs) : null;
+      const base = measured != null ? Math.max(-40, Math.min(6, (STEM_TARGET[stem] ?? -25) - measured)) : -12;
+      // levels: dB relative to the balanced mix (+3 = louder, -3 = quieter).
+      const level = Math.round((base + (m.levels?.[stem] ?? 0)) * 10) / 10;
       const filterId = `filter-${id.slice(0, 6)}`;
       layers.push({ id, name: `Music · ${m.name ?? kit.name ?? "kit"} · ${stem}`, type: "audio", enabled: true, audioEffects: anyFilter ? [{ id: filterId, type: "filter", enabled: true, params: { mode: 0, freq: OPEN, q: 0.7 } }] : [], values: { ...BASE, src, volume: 0, loop: true, startOffset: 0 } });
       // Volume: on = level + section gain, off = muted; 30 ms crossfades at section starts; vacuum = silence before a start.
@@ -607,7 +671,19 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     for (const sec of secs) {
       for (const [h, role] of (Array.isArray(sec.hit) ? sec.hit : sec.hit ? [sec.hit] : []).entries()) {
         const r = resolveSound(role, sctx(`${p}.sections[${sec.i}].hit`));
-        if (r) layers.push({ id: sid(compId, "kit-hit", String(sec.i), String(h)), name: `Hit · ${role} @ ${sec.start.toFixed(2)}`, type: "audio", enabled: true, timing: { in: sec.start }, values: { ...BASE, src: r.src, volume: r.volume, loop: false, startOffset: 0 } });
+        if (!r) continue;
+        // anchor: peak puts the sound's loudest moment on the section start (impacts, whooshes); default: onset.
+        const label = typeof role === "string" ? role : role.role ?? role.file ?? "hit";
+        let lead = 0;
+        if (typeof role !== "string" && (role.anchor === "peak" || role.anchor === "end")) {
+          const roleName = role.role;
+          const entry = roleName ? pack?.sounds?.[roleName] : undefined;
+          const file = role.file ?? (typeof entry === "string" ? entry : entry?.[0]?.file);
+          const abs = file ? [packDir && join(packDir, file), resolve(project.folder, file)].find((x) => x && existsSync(x)) : undefined;
+          if (abs) lead = role.anchor === "end" ? fileDuration(abs) : peakTime(abs);
+        }
+        const at = sec.start - lead + (typeof role !== "string" && role.offset ? role.offset : 0);
+        layers.push({ id: sid(compId, "kit-hit", String(sec.i), String(h)), name: `Hit · ${label} @ ${sec.start.toFixed(2)}`, type: "audio", enabled: true, timing: { in: Math.max(0, at) }, values: { ...BASE, src: r.src, volume: r.volume, loop: false, startOffset: Math.max(0, -at) } });
       }
       if (sec.riser) {
         const r = resolveSound(sec.riser, sctx(`${p}.sections[${sec.i}].riser`));
@@ -616,8 +692,12 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
         const abs = file ? [packDir && join(packDir, file), resolve(project.folder, file)].find((x) => x && existsSync(x)) : undefined;
         const len = abs ? fileDuration(abs) : 0;
         if (r && len) {
-          const inAt = sec.start - len;
-          layers.push({ id: sid(compId, "kit-riser", String(sec.i)), name: `Riser · ${sec.riser} → ${sec.start.toFixed(2)}`, type: "audio", enabled: true, timing: { in: Math.max(0, inAt), out: sec.start + 0.05 }, values: { ...BASE, src: r.src, volume: r.volume, loop: false, startOffset: Math.max(0, -inAt) } });
+          // The riser ends where the vacuum (silence) starts, so the silence is real; 25 ms fade, no hard cut.
+          const endAt = sec.start - (sec.vacuum ?? 0);
+          const inAt = endAt - len;
+          const rid = sid(compId, "kit-riser", String(sec.i));
+          layers.push({ id: rid, name: `Riser · ${sec.riser} → ${endAt.toFixed(2)}`, type: "audio", enabled: true, timing: { in: Math.max(0, inAt), out: endAt + 0.005 }, values: { ...BASE, src: r.src, volume: r.volume, loop: false, startOffset: Math.max(0, -inAt) } });
+          tracks.push({ layerId: rid, paramName: "volume", enabled: true, keys: [{ time: endAt - 0.025, value: r.volume, curve: EASES.linear }, { time: endAt, value: -70, curve: EASES.linear }] });
         }
       }
     }

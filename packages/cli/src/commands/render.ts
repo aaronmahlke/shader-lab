@@ -135,11 +135,27 @@ export async function renderWithSession(session: Session, job: RenderJob): Promi
       log(`loudness: mix ${measured} LUFS → target ${target} LUFS (${gain >= 0 ? "+" : ""}${gain} dB)`);
     }
   }
-  const audioFilter = gain ? ["-af", `volume=${gain}dB,alimiter=limit=0.85:level=false`] : [];
-  const audioArgs = audio
-    ? ["-ss", String(f0 / fps), "-t", String(total / fps), "-i", audio.path, "-map", "0:v", "-map", "1:a", ...audioFilter, "-c:a", outExt === "webm" ? "libopus" : "aac", "-b:a", "192k", "-shortest"]
-    : ["-map", "0:v"];
-  ffmpeg(["-f", "concat", "-safe", "0", "-i", list, ...audioArgs, ...(copyVideo ? ["-c:v", "copy"] : ["-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p"]), ...(outExt === "mp4" ? ["-movflags", "+faststart"] : []), out]);
+  // The limiter works on sample peaks; true (inter-sample) peaks after AAC encoding can overshoot by ~0.5–1 dB.
+  // So limit at -2 dBFS, then measure the encoded file's true peak and redo with a lower ceiling if it's still > -1.
+  const mux = (ceilingDb: number) => {
+    const audioFilter = target != null ? ["-af", `volume=${gain}dB,alimiter=limit=${Math.pow(10, ceilingDb / 20).toFixed(4)}:level=false`] : [];
+    const audioArgs = audio
+      ? ["-ss", String(f0 / fps), "-t", String(total / fps), "-i", audio.path, "-map", "0:v", "-map", "1:a", ...audioFilter, "-c:a", outExt === "webm" ? "libopus" : "aac", "-b:a", "192k", "-shortest"]
+      : ["-map", "0:v"];
+    ffmpeg(["-y", "-f", "concat", "-safe", "0", "-i", list, ...audioArgs, ...(copyVideo ? ["-c:v", "copy"] : ["-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p"]), ...(outExt === "mp4" ? ["-movflags", "+faststart"] : []), out]);
+  };
+  let ceiling = -2;
+  mux(ceiling);
+  if (audio && target != null) {
+    for (let i = 0; i < 3; i++) {
+      const eb = ffmpegAnalyze(["-i", out, "-vn", "-af", "ebur128=peak=true", "-f", "null", "-"]);
+      const tp = Number(/Peak:\s+(-?[\d.]+) dBFS/.exec(eb.slice(eb.lastIndexOf("True peak:")))?.[1]);
+      if (!Number.isFinite(tp) || tp <= -1.05) break;
+      ceiling -= tp + 1.2;
+      log(`true peak ${tp} dBFS > -1: re-muxing audio with limiter ceiling ${ceiling.toFixed(1)} dBFS`);
+      mux(ceiling);
+    }
+  }
 
   const frozen = mergeRuns(segments.flatMap((s) => s.frozen ?? []));
   const seconds = Math.round((Date.now() - started) / 100) / 10;

@@ -88,7 +88,8 @@ export const buildCommand = defineCommand({
     if (!report(c)) return void (process.exitCode = 1);
     writeCompiled(project, c);
     log(`✓ ${c.compName} → ${c.file} (${c.outline.length} shots, ${(c.comp.settings as { duration: number }).duration.toFixed(2)} s)`);
-    log(`render it: shaderlab render ${args.project} "${c.compName}" -o draft-v1.mp4 --scale 0.5 --fps 30`);
+    const q = (x: string) => (/[^\w./~-]/.test(x) ? `"${x.replace(/"/g, '\\"')}"` : x);
+    log(`render it: shaderlab render ${q(String(args.project))} ${q(c.compName)} -o draft-v1.mp4 --scale 0.5 --fps 30`);
   },
 });
 

@@ -13,7 +13,7 @@ export type MeshPoint = { x: number; y: number; color: string; radius?: number; 
 
 export type SoundRef =
   | string // role ("hit.merged") or "file:<path>"
-  | { role?: string; file?: string; volume?: number; offset?: number; anchor?: "onset" | "peak" | "end"; /** Transpose in semitones (length kept), e.g. tune an impact to the music's key. */ pitch?: number };
+  | { role?: string; file?: string; volume?: number; offset?: number; anchor?: "onset" | "peak" | "end"; /** Transpose in semitones (length kept), e.g. tune an impact to the music's key. */ pitch?: number; /** Stop after this many seconds (fade-out at the end). */ dur?: number; /** Fade-out length for dur (default 0.08 s). */ fade?: number };
 
 export type ShotCamera = {
   /** [from, to] or just a target (continues from the previous shot's end). */
@@ -28,7 +28,8 @@ export type ShotCamera = {
    * or a CSS selector (".s-composer"). `build` measures where it is and computes zoom + pan.
    */
   frame?: string;
-  /** How tight: wide (whole stage) | medium | close | detail. Default close. */
+  /** How tight: wide (whole stage) | medium | close | detail. Default close. Sizes FIT the whole target; for a wide,
+   * short target (a list row, a composer) give `zoom` instead: the camera centers on the target at that zoom. */
   size?: "wide" | "medium" | "close" | "detail";
 };
 
@@ -123,8 +124,8 @@ export type MusicSection = {
   gain?: number | [number, number];
   /** Silence everything for this many seconds right BEFORE the section starts (tension before a drop). */
   vacuum?: number;
-  /** Sound-pack role(s) hit exactly on the section start (e.g. hit.drop, sub). */
-  hit?: string | string[];
+  /** Sound(s) on the section start: roles or { role, anchor: peak } (an impact's/whoosh's loudest moment on the start). */
+  hit?: SoundRef | SoundRef[];
   /** Sound-pack role whose END lands exactly on the section start (a riser into the drop). */
   riser?: string;
 };
@@ -134,7 +135,7 @@ export type MusicArrangement = {
   /** Folder with the kit's pack.yaml (relative to the project or absolute). */
   kit: string;
   sections: MusicSection[];
-  /** Stem levels in dB (override the defaults: pad -10, melody -12, bass -10, drums -9…). */
+  /** Per-stem trim in dB RELATIVE to the balanced mix (stems are leveled from their measured loudness): { hats: 3, melody: -2 }. */
   levels?: Record<string, number>;
   /** Transpose the whole kit in semitones (length kept). Stems in another tempo are stretched to film.bpm. */
   pitch?: number;
@@ -150,7 +151,8 @@ export type Scene = {
     bpm?: number;
     loudness?: number;
   };
-  use?: { sounds?: string; brand?: string; fonts?: string[] };
+  /** sounds: one pack folder or several (roles are looked up in order; the first pack that has a role wins). */
+  use?: { sounds?: string | string[]; brand?: string; fonts?: string[] };
   background?: Array<{ grain?: { intensity?: number; size?: number; speed?: number; on_top?: boolean }; mesh?: { softness?: number; gain?: number; points: MeshPoint[] }; solid?: string }>;
   camera?: {
     whoosh?: "auto" | "off" | SoundRef;
