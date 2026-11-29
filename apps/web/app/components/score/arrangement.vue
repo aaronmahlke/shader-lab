@@ -150,27 +150,30 @@ function selectOnly(ids: string[]) {
 }
 function onLanePointerDown(e: PointerEvent) {
   if (e.button !== 0) return;
-  const t0 = timeAt(e), r0 = rowAt(e);
+  // The time selection snaps to the grid of the current zoom (⌥ bypasses).
+  const gridSnap = (t: number, ev: { altKey?: boolean }) => (snapOn.value && !ev.altKey ? Math.round(t / gridStep.value) * gridStep.value : t);
+  const t0 = gridSnap(timeAt(e), e), r0 = rowAt(e);
   const x0 = e.clientX, y0 = e.clientY;
   let dragging = false;
   const move = (ev: PointerEvent) => {
     if (!dragging && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
     dragging = true;
-    timeSel.value = { t0: Math.min(t0, timeAt(ev)), t1: Math.max(t0, timeAt(ev)), r0: Math.min(r0, rowAt(ev)), r1: Math.max(r0, rowAt(ev)) };
+    const t1 = gridSnap(timeAt(ev), ev);
+    timeSel.value = { t0: Math.min(t0, t1), t1: Math.max(t0, t1), r0: Math.min(r0, rowAt(ev)), r1: Math.max(r0, rowAt(ev)) };
   };
   const up = (ev: PointerEvent) => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     if (!dragging) {
       // Insert marker (Ableton): playback starts here; the track gets selected.
-      currentTime.value = snapTime(t0, ev);
+      currentTime.value = t0;
       selectedRow.value = rows.value[r0]?.id ?? null;
       if (!ev.shiftKey) selectOnly([]);
       timeSel.value = null;
       return;
     }
     const s = timeSel.value!;
-    currentTime.value = snapTime(s.t0, ev);
+    currentTime.value = s.t0;
     const ids: string[] = [];
     for (let i = s.r0; i <= s.r1; i++) {
       const r = rows.value[i];
@@ -191,6 +194,33 @@ function writeClip(id: string, patch: { timing?: { in: number; out: number }; va
   if (patch.track) l.track = patch.track;
   layers.value = [...layers.value];
 }
+/** Where on the clip the press landed: the title bar moves it, the edges trim, the body is background (Ableton). */
+let dragMode: "move" | "in" | "out" = "move";
+function onClipBodyDown(e: PointerEvent, clip: LayerInstance, row: Row) {
+  const el = e.currentTarget as HTMLElement;
+  const rect = el.getBoundingClientRect();
+  const lx = e.clientX - rect.left;
+  const onBar = e.clientY - rect.top < 14;
+  const edge = lx < 7 ? "left" : rect.width - lx < 7 ? "right" : null;
+  if (onBar) {
+    // Title bar: edges trim (resize), the rest moves.
+    dragMode = editable(clip) && edge ? (edge === "left" ? "in" : "out") : "move";
+    return onClipPointerDown(e, clip, row);
+  }
+  // Body: the edges are the fade controls (drag inward), the rest is background (marker / time selection).
+  if (editable(clip) && edge) {
+    if (!selected.value.has(clip.id)) selectOnly([clip.id]);
+    return onFadeDown(e, clip, edge === "left" ? "fadeIn" : "fadeOut");
+  }
+  onLanePointerDown(e);
+}
+/** Cursor per zone: bar = grab, bar edges = resize, body edges = fade, body = background. */
+function clipCursor(e: PointerEvent, clip: LayerInstance) {
+  const el = e.currentTarget as HTMLElement;
+  const r = el.getBoundingClientRect();
+  const lx = e.clientX - r.left, onBar = e.clientY - r.top < 14, edge = lx < 7 || r.width - lx < 7;
+  el.style.cursor = !editable(clip) ? (onBar ? "pointer" : "text") : onBar ? (edge ? "ew-resize" : "grab") : edge ? "col-resize" : "text";
+}
 function onClipPointerDown(e: PointerEvent, clip: LayerInstance, row: Row) {
   if (e.button !== 0) return;
   e.stopPropagation();
@@ -202,16 +232,13 @@ function onClipPointerDown(e: PointerEvent, clip: LayerInstance, row: Row) {
     selected.value = s;
     return;
   }
-  if (e.shiftKey) selected.value = new Set([...selected.value, clip.id]);
-  else if (!selected.value.has(clip.id)) selectOnly([clip.id]);
+  // The model updates a tick later: work with the selection as it is NOW.
+  const selNow = e.shiftKey ? new Set([...selected.value, clip.id]) : selected.value.has(clip.id) ? new Set(selected.value) : new Set([clip.id]);
+  selected.value = selNow;
   if (!editable(clip)) return;
-  const el = e.currentTarget as HTMLElement;
-  const rect = el.getBoundingClientRect();
-  const lx = e.clientX - rect.left;
-  const edge = 6;
-  const mode: "move" | "in" | "out" = lx < edge ? "in" : rect.width - lx < edge ? "out" : "move";
+  const mode = dragMode;
   const x0 = e.clientX;
-  const moved = mode === "move" ? layers.value.filter((l) => selected.value.has(l.id) && editable(l)) : [clip];
+  const moved = mode === "move" ? layers.value.filter((l) => selNow.has(l.id) && editable(l)) : [clip];
   const start = new Map(moved.map((l) => [l.id, { in: inOf(l), out: outOf(l), skip: num(l, "startOffset"), rate: Math.pow(2, num(l, "pitch") / 12), track: l.track! }]));
   const ignore = new Set(moved.map((l) => l.id));
   const userRows = rows.value.filter((r) => r.kind === "track");
@@ -443,16 +470,19 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart
             @drop.prevent="r.kind === 'track' && onDrop($event, r.id)"
           >
             <div v-for="g in gridLines" :key="`g${g.t}`" class="pointer-events-none absolute inset-y-0 w-px" :class="g.strong ? 'bg-black/45' : 'bg-black/20'" :style="{ left: `${tx(g.t)}px` }" />
-            <!-- clips -->
+            <!-- time selection -->
+            <div v-if="timeSel && ri >= timeSel.r0 && ri <= timeSel.r1" class="pointer-events-none absolute inset-y-0 bg-[#7cc4ff]/30" :style="{ left: `${tx(timeSel.t0)}px`, width: `${tx(timeSel.t1 - timeSel.t0)}px` }" />
+            <!-- clips (opaque, above the selection) -->
             <template v-if="r.kind !== 'scene'">
               <div
                 v-for="c in r.clips"
                 :key="c.id"
-                class="group absolute inset-y-[1px] overflow-hidden rounded-[2px]"
-                :class="[selected.has(c.id) ? 'ring-2 ring-white/90' : 'ring-1 ring-black/50', editable(c) ? 'cursor-grab active:cursor-grabbing' : 'cursor-default']"
+                class="group absolute inset-y-[1px] z-[1] overflow-hidden rounded-[2px]"
+                :class="[selected.has(c.id) ? 'ring-2 ring-white/90' : 'ring-1 ring-black/50']"
                 :style="{ left: `${tx(inOf(c))}px`, width: `${Math.max(3, tx(outOf(c) - inOf(c)))}px`, background: darker(r.color, selected.has(c.id) ? 0.7 : 0.42) }"
                 :title="`${c.name ?? ''}${c.score ? ` · ${c.score.kind} ${Math.round(c.score.offset * 1000)}ms` : ''}`"
-                @pointerdown="onClipPointerDown($event, c, r)"
+                @pointerdown.stop="onClipBodyDown($event, c, r)"
+                @pointermove="clipCursor($event, c)"
               >
                 <div class="flex h-[13px] items-center gap-[4px] overflow-hidden px-[3px] text-[10px] leading-[13px] whitespace-nowrap" :style="{ background: selected.has(c.id) ? '#fff' : r.color, color: '#111' }">
                   <span class="truncate">{{ c.name }}</span>
@@ -469,8 +499,9 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart
                 <template v-if="editable(c)">
                   <div class="absolute top-[13px] z-[2] size-[7px] cursor-ew-resize bg-white opacity-0 group-hover:opacity-100" :style="{ left: `${Math.max(0, tx(num(c, 'fadeIn')) - 3)}px` }" title="Fade in" @pointerdown="onFadeDown($event, c, 'fadeIn')" />
                   <div class="absolute top-[13px] z-[2] size-[7px] cursor-ew-resize bg-white opacity-0 group-hover:opacity-100" :style="{ right: `${Math.max(0, tx(num(c, 'fadeOut')) - 3)}px` }" title="Fade out" @pointerdown="onFadeDown($event, c, 'fadeOut')" />
-                  <div class="absolute inset-y-0 left-0 w-[6px] cursor-ew-resize" />
-                  <div class="absolute inset-y-0 right-0 w-[6px] cursor-ew-resize" />
+                  <!-- resize: the title bar's edges; fade: the body's edges -->
+                  <div class="pointer-events-none absolute top-0 left-0 h-[13px] w-[7px] cursor-ew-resize" />
+                  <div class="pointer-events-none absolute top-0 right-0 h-[13px] w-[7px] cursor-ew-resize" />
                 </template>
               </div>
             </template>
@@ -484,8 +515,6 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart
                 :title="h.name"
               >{{ h.name }}</div>
             </template>
-            <!-- time selection -->
-            <div v-if="timeSel && ri >= timeSel.r0 && ri <= timeSel.r1" class="pointer-events-none absolute inset-y-0 bg-[#7cc4ff]/25" :style="{ left: `${tx(timeSel.t0)}px`, width: `${tx(timeSel.t1 - timeSel.t0)}px` }" />
             <!-- insert marker / playhead -->
             <div class="pointer-events-none absolute inset-y-0 z-[3] w-px" :class="playing ? 'bg-[#f5a623]' : selectedRow === r.id ? 'bg-[#7cc4ff]' : 'bg-white/60'" :style="{ left: `${tx(currentTime)}px` }" />
           </div>
