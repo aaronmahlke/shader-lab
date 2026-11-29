@@ -55,7 +55,9 @@ const picks = ref<Record<string, string>>({});
  * current pack for the moment's role; every moment with that role then plays it. [ / ] switch packs (the whole film
  * changes at once), N makes a new pack.
  */
-type Pack = { id: string; name: string; dir: string; roles: Record<string, string[]> };
+type Pack = { id: string; name: string; dir: string; roles: Record<string, string[]>; stems?: Record<string, string[]> };
+/** Same sample stem as the server's (a pack's copy and the row match by file, not by id). */
+const stemOf = (path: string) => (path.split("/").pop() ?? path).replace(/\.[^.]+$/, "").replace(/#/g, "s").replace(/[^\w.\-]+/g, "_").replace(/^\d+-/, "").replace(/_\d{4}_\d{4}-\d\d-\d\d_\d+_?$/, "").toLowerCase();
 const packs = ref<Pack[]>([]);
 const packId = ref<string | null>(null);
 const pack = computed(() => packs.value.find((p) => p.id === packId.value) ?? null);
@@ -460,9 +462,26 @@ const ROLE_FOR_TYPE: Record<string, string> = { music: "music.bed", drums: "drum
 const NEW_PACK = "__new";
 const typeOptions = TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] ?? t }));
 const packOptions = computed(() => [...packs.value.map((p) => ({ value: p.id, label: p.name })), { value: NEW_PACK, label: "+ New pack…" }]);
-/** Into a pack (or a new one): then choose the role. */
+/** Per row: ✓ on the packs it's in (choosing one of those takes it out again). */
+const packOptionsFor = (it: Item) => {
+  const inside = new Set(packIdsOf(it));
+  return [...packs.value.map((p) => ({ value: p.id, label: `${inside.has(p.id) ? "✓ " : "   "}${p.name}` })), { value: NEW_PACK, label: "+ New pack…" }];
+};
+function packIdsOf(it: Item): string[] {
+  const st = it.path ? stemOf(it.path) : null;
+  return packs.value.filter((p) => Object.values(p.stems ?? {}).some((l) => st && l.includes(st)) || Object.values(p.roles).some((l) => l.includes(it.id))).map((p) => p.id);
+}
+/** Into a pack (or a new one), by its type; choosing a pack it's already in takes it out. */
 async function intoPack(it: Item, pid: string) {
   let id = pid;
+  if (pid !== NEW_PACK && packIdsOf(it).includes(pid)) {
+    const r = await $fetch<{ packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { pack: pid, role: "-", id: it.id, remove: true } }).catch(() => null);
+    if (!r) return say("Couldn't save");
+    packs.value = r.packs;
+    rebuildPicks();
+    void syncSwaps();
+    return say(`${it.name} removed from ${packs.value.find((p) => p.id === pid)?.name ?? pid}`);
+  }
   if (pid === NEW_PACK) {
     const name = window.prompt("New sound pack name:")?.trim();
     if (!name) return;
@@ -482,8 +501,11 @@ async function intoPack(it: Item, pid: string) {
   await nextTick();
   rootRef.value?.focus();
 }
-/** Packs (and roles) a sound is already in: shown on the row. */
-const packsOf = (id: string) => packs.value.flatMap((p) => Object.entries(p.roles).filter(([, ids]) => ids.includes(id)).map(([r]) => `${p.name}·${r}`));
+/** Packs a sound is already in (names), shown on the row's button. */
+const packsOf = (id: string) => {
+  const it = byId.value.get(id);
+  return it ? packIdsOf(it).map((pid) => packs.value.find((p) => p.id === pid)?.name ?? pid) : [];
+};
 /** B: put this sound into any pack (or a new one) under a role, independent of the current moment. */
 function packMenu() {
   const it = current.value;
@@ -718,7 +740,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         >
           <template v-if="it.kind !== 'kit'" #actions>
             <div class="w-[94px] shrink-0"><StudioSelect :model-value="it.category" :options="typeOptions" @update:model-value="(t) => setType(it, String(t))" /></div>
-            <div class="w-[86px] shrink-0" :title="packsOf(it.id).length ? `In: ${packsOf(it.id).join(', ')}` : 'Add to a pack'"><StudioSelect :model-value="undefined" :options="packOptions" :placeholder="packsOf(it.id).length ? `✓ ${packsOf(it.id).length} pack${packsOf(it.id).length > 1 ? 's' : ''}` : '+ pack'" @update:model-value="(p) => intoPack(it, String(p))" /></div>
+            <div class="w-[86px] shrink-0" :title="packsOf(it.id).length ? `In: ${packsOf(it.id).join(', ')}` : 'Add to a pack'"><StudioSelect :model-value="undefined" :options="packOptionsFor(it)" :placeholder="packsOf(it.id).length ? `✓ ${packsOf(it.id).length === 1 ? packsOf(it.id)[0] : `${packsOf(it.id).length} packs`}` : '+ pack'" @update:model-value="(p) => intoPack(it, String(p))" /></div>
           </template>
         </SoundsRow>
       </div>

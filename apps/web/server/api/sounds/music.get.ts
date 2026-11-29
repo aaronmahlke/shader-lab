@@ -1,3 +1,4 @@
+import { join } from "node:path";
 /** Candidates for the film's music: kits (library/music/*) + single loops (music/songstarter/loop sounds). */
 export default defineEventHandler(async (event) => {
   requireSoundsLocal();
@@ -10,7 +11,8 @@ export default defineEventHandler(async (event) => {
   const STEM = /(^|[_\s-])(bass|sub|pad|piano|keys|chords?|melody|topline|lead|arp|pluck|synth_atmos|atmos|strings|guitar|wurli|vox|vocal|drums?|kick|hats?|perc(ussion)?|shaker|rhythm|fx|top|synth|syn\d*|builder)([_\s.-]|$)/i;
   const FULL = /songstarter|full|melodic_stack|mixdown|full_loop/i;
   const loops = (await soundIndex())
-    .filter((i) => i.category === "music" && !i.role && (i.tags.includes("loop") || /loop|songstarter/i.test(i.path)))
+    // Exclude the music KITS' own stems (the kit rows cover them), not beds Aaron put into an sfx pack.
+    .filter((i) => i.category === "music" && !i.path.startsWith(`${join(SOUND_LIBRARY, "music")}/`) && (i.tags.includes("loop") || /loop|songstarter/i.test(i.path) || i.role === "music.bed"))
     .filter((i) => FULL.test(i.name) || !STEM.test(i.name))
     .map((i) => ({ ...i, kind: "loop" }))
     // Closest to 120 BPM first (less stretching), then by name.

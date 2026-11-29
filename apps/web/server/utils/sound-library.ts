@@ -108,6 +108,8 @@ export function guessFamily(file: string): string | null {
 /** "10-ESM_x_0001_2026-07-10_093517_.wav" (bounced in a DAW) → "esm_x": match the same sample in other sources. */
 function sampleStem(file: string): string {
   return basename(file, extname(file))
+    .replace(/#/g, "s")
+    .replace(/[^\w.\-]+/g, "_")
     .replace(/^\d+-/, "")
     .replace(/_\d{4}_\d{4}-\d\d-\d\d_\d+_?$/, "")
     .toLowerCase();
@@ -587,7 +589,9 @@ export function writeMusicPick(session: SoundSession, pick: { kit?: string; item
 
 /** Sound packs Aaron builds: `library/sfx/<id>/pack.yaml` (roles → files, files copied into the folder). */
 export const PACKS_DIR = join(SOUND_LIBRARY, "sfx");
-export type PackInfo = { id: string; name: string; dir: string; roles: Record<string, string[]> };
+/** roles: item ids per role; stems: sample stems per role (match a list row by its file, whichever copy it is). */
+export type PackInfo = { id: string; name: string; dir: string; roles: Record<string, string[]>; stems: Record<string, string[]> };
+export { sampleStem };
 
 function readPack(dir: string): { name?: string; license?: string; sounds?: Record<string, PackEntry[] | string> } {
   try {
@@ -608,11 +612,13 @@ export async function listPacks(): Promise<PackInfo[]> {
       const dir = join(PACKS_DIR, e.name);
       const pack = readPack(dir);
       const roles: Record<string, string[]> = {};
+      const stems: Record<string, string[]> = {};
       for (const [role, entry] of Object.entries(pack.sounds ?? {})) {
         const list = typeof entry === "string" ? [{ file: entry }] : Array.isArray(entry) ? entry : [];
-        roles[role] = list.map((v) => byStem.get(sampleStem(v.file))).filter((x): x is string => !!x);
+        stems[role] = list.map((v) => sampleStem(v.file));
+        roles[role] = stems[role].map((st) => byStem.get(st)).filter((x): x is string => !!x);
       }
-      return { id: e.name, name: pack.name ?? e.name, dir, roles };
+      return { id: e.name, name: pack.name ?? e.name, dir, roles, stems };
     });
 }
 
@@ -624,15 +630,27 @@ export function createPack(name: string): PackInfo {
     mkdirSync(dir, { recursive: true });
     writeFileDirect(join(dir, "pack.yaml"), stringify({ name, version: 1, license: "private", sounds: {} }));
   }
-  return { id, name, dir, roles: {} };
+  return { id, name, dir, roles: {}, stems: {} };
 }
 
 /** Put a sound into a pack for a role (copies the file in; replaces the role's sound), or remove the role (item null). */
-export function assignToPack(packId: string, role: string, item: SoundItem | null, volume?: number, add = false) {
+export function assignToPack(packId: string, role: string, item: SoundItem | null, volume?: number, add = false, remove = false) {
   const dir = join(PACKS_DIR, packId);
   if (!existsSync(join(dir, "pack.yaml"))) throw new Error(`no pack ${packId}`);
   const pack = readPack(dir);
   pack.sounds ??= {};
+  if (remove && item) {
+    // Take this sample out of the pack (every role it's in); the copied file stays (harmless).
+    const st = sampleStem(item.path);
+    for (const [r, entry] of Object.entries(pack.sounds)) {
+      const list = typeof entry === "string" ? [{ file: entry }] : Array.isArray(entry) ? entry : [];
+      const kept = list.filter((v) => sampleStem(v.file) !== st);
+      if (kept.length) pack.sounds[r] = kept;
+      else delete pack.sounds[r];
+    }
+    writeFileDirect(join(dir, "pack.yaml"), stringify(pack));
+    return;
+  }
   if (!item) delete pack.sounds[role];
   else {
     const file = basename(item.path).replace(/#/g, "s").replace(/[^\w.\-]+/g, "_");
