@@ -193,14 +193,14 @@ function selectByTarget(target: string) {
   const i = isMusic ? 0 : slots.value.findIndex((s) => s.target === target);
   if (i >= 0 && i !== slotIndex.value) (quietSelect = true), selectSlot(i);
 }
-defineExpose({ selectByKey, selectByTarget, dropOn, moveSlot });
+defineExpose({ selectByKey, selectByTarget, dropOn, moveSlot, toggleSolo });
 
 // ---------------------------------------------------------------- sound lanes (timeline): slots per moment
 /** Offsets (s) per moment, dragged in the lanes; saved in sound-picks.yaml, applied by build. */
 const offsets = ref<Record<string, number>>({});
 const LANE_ORDER = ["music", "whoosh", "impact", "riser", "sub", "click", "ui", "foley", "texture", "drums", "other"];
 const lanes = computed(() => {
-  const byLane = new Map<string, { key: string; time: number; offset: number; dur: number; label: string; name: string | null; src: string | null; music: boolean; selected: boolean; picked: boolean; target?: string }[]>();
+  const byLane = new Map<string, { key: string; time: number; offset: number; dur: number; label: string; name: string | null; src: string | null; music: boolean; selected: boolean; picked: boolean; target?: string; soloed: boolean }[]>();
   const cur = slot.value;
   for (const s of slots.value) {
     const lane = s.kind === "music" ? "music" : s.category || "other";
@@ -212,7 +212,7 @@ const lanes = computed(() => {
     const list = byLane.get(lane) ?? [];
     // Waveform: the sound being auditioned on the selected moment, else the pick, else the scene's own sound.
     const src = s.kind === "music" ? null : shown && shown.kind !== "kit" ? audioUrl(shown.id) : s.currentUrl;
-    list.push({ key: s.key, time: s.kind === "music" ? 0 : momentOf(s), offset: s.kind === "music" ? 0 : offsets.value[s.key] ?? 0, dur, label: s.label, name, src, music: s.kind === "music", selected: cur?.key === s.key, picked: !!pid, target: s.kind === "layer" ? s.target : undefined });
+    list.push({ key: s.key, time: s.kind === "music" ? 0 : momentOf(s), offset: s.kind === "music" ? 0 : offsets.value[s.key] ?? 0, dur, label: s.label, name, src, music: s.kind === "music", selected: cur?.key === s.key, picked: !!pid, target: s.kind === "layer" ? s.target : undefined, soloed: soloed.value.has(s.key) });
     byLane.set(lane, list);
   }
   // Overlapping slots in one kind go to an extra line ("whoosh 2"), so nothing hides another.
@@ -460,14 +460,22 @@ watch(slotIndex, (i, prev) => {
 });
 watch(dry, () => void syncSwaps().then(() => (dry.value ? editor.stop() : listen(true))));
 /** S: solo the current moment inside the film (loop + picture keep running, only its sound is heard). */
-const solo = ref(false);
-function soloTargets(): string[] | null {
-  const s = slot.value;
-  if (!solo.value || !s) return null;
-  if (s.kind === "music") return musicLayerIds();
-  return [s.target];
+/** Solo like Ableton: any number of tracks (moments, or Music = all stems); S toggles the selected one. */
+const soloed = ref(new Set<string>());
+const solo = computed(() => soloed.value.size > 0);
+function toggleSolo(key?: string) {
+  const k = key ?? slot.value?.key;
+  if (!k) return;
+  const next = new Set(soloed.value);
+  if (next.has(k)) next.delete(k);
+  else next.add(k);
+  soloed.value = next;
 }
-watch([solo, slot], () => editor.solo(soloTargets()));
+function soloTargets(): string[] | null {
+  if (!soloed.value.size) return null;
+  return slots.value.filter((s) => soloed.value.has(s.key)).flatMap((s) => (s.kind === "music" ? musicLayerIds() : [s.target]));
+}
+watch(soloed, () => editor.solo(soloTargets()));
 onBeforeUnmount(() => editor.solo(null));
 
 // ---------------------------------------------------------------- picks + favorites
@@ -694,7 +702,7 @@ function onKey(e: KeyboardEvent): boolean {
   if (l === "g") return (family.value = family.value ? null : current.value?.family ?? null), true;
   if (l === "a") return (allCategories.value = !allCategories.value), true;
   if (l === "d") return (dry.value = !dry.value), true;
-  if (l === "s") return (solo.value = !solo.value), true;
+  if (l === "s") return toggleSolo(), true;
   if (l === "c") return void listen(true), true;
   if (l === "o") {
     const s = slot.value;
@@ -721,6 +729,12 @@ useEditorKeyboard().register({
 });
 // ↑/↓ always browse the sound list in sound mode (also with focus in the timeline: clicking a music stem
 // or a sound row left the arrows moving the timeline's layer selection). Enter/X/F/D/S work from there too.
+useEditorKeyboard().register({
+  id: "sounds-panel:solo",
+  priority: 1001,
+  when: (e) => !menu.value && !focused.value && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "s",
+  handle: () => (toggleSolo(), true),
+});
 useEditorKeyboard().register({
   id: "sounds-panel:list",
   priority: 1001,

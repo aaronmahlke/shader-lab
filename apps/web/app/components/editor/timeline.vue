@@ -173,6 +173,7 @@ type Emits = {
   "select-sound-slot": [key: string];
   "drop-sound": [key: string, soundId: string];
   "move-sound-slot": [key: string, offset: number];
+  "solo-sound-slot": [key: string];
   "toggle-stopwatch": [layerId: string, paramName: string];
   "toggle-keyframe": [layerId: string, paramName: string];
   "duplicate-layer": [id: string];
@@ -222,7 +223,7 @@ const snapping = defineModel<boolean>("snapping", { default: true });
 
 const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [] } = defineProps<{
   /** Sound mode: one lane per kind, a slot per trigger moment (drag sounds in, drag slots for offset). */
-  soundLanes?: { name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; src?: string | null; selected?: boolean; picked?: boolean; music?: boolean; target?: string }[] }[];
+  soundLanes?: { name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; src?: string | null; selected?: boolean; picked?: boolean; music?: boolean; target?: string; soloed?: boolean }[] }[];
   settings: CompositionSettings;
   /** Sound picker: a pin per sound moment along the bottom of the ruler (click selects it). */
   soundPins?: { key: string; time: number; label: string; selected?: boolean; picked?: boolean }[];
@@ -2899,7 +2900,16 @@ function selectAllLayers() {
               @dragleave="slotDropKey === r.key && (slotDropKey = null)"
               @drop.prevent="onSlotDrop($event, r.key)"
             >
-              <span class="w-[60px] shrink-0" />
+              <span class="flex w-[60px] shrink-0 items-center">
+                <!-- Solo like Ableton: any number of tracks. -->
+                <button
+                  type="button"
+                  class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold"
+                  :class="r.soloed ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'"
+                  :title="r.soloed ? 'Unsolo (S)' : 'Solo (S)'"
+                  @click.stop="emit('solo-sound-slot', r.key)"
+                >S</button>
+              </span>
               <span class="flex size-5 shrink-0 items-center justify-center text-[var(--s-dim)]"><StudioIcon name="audio" /></span>
               <span class="min-w-0 flex-1 truncate px-1" :class="r.selected ? 'text-[var(--s-bright)]' : 'text-[var(--s-txt)]'">{{ r.label }}</span>
               <span class="w-28 shrink-0 truncate px-1.5 text-[var(--s-dim)] capitalize">{{ r.kind }}</span>
