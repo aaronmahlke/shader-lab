@@ -119,5 +119,5 @@ export function useSoundPlayer(urlOf: (id: string) => string) {
     void ctx?.close();
   });
 
-  return { play, stop, preload, isPlaying, ready, current, progress, unlock: audio };
+  return { play, stop, preload, load, isPlaying, ready, current, progress, unlock: audio };
 }

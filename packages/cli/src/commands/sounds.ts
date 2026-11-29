@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { defineCommand } from "citty";
@@ -54,6 +54,19 @@ async function server(preferred?: string): Promise<string> {
   throw new Error("Shader Lab didn't start");
 }
 
+function hasRender(folder: string, compId: string): boolean {
+  for (const dir of [folder, join(folder, "renders")]) {
+    if (!existsSync(dir)) continue;
+    for (const f of readdirSync(dir)) {
+      if (!f.endsWith(".mp4.json")) continue;
+      try {
+        if ((JSON.parse(readFileSync(join(dir, f), "utf8")) as { compId?: string }).compId === compId && existsSync(join(dir, f.slice(0, -5)))) return true;
+      } catch {}
+    }
+  }
+  return false;
+}
+
 export const soundsCommand = defineCommand({
   meta: {
     name: "sounds",
@@ -91,8 +104,15 @@ export const soundsCommand = defineCommand({
         id, project: folder, projectId: opened.id, projectName: opened.name, scene,
         compId: built ? c.compId : null, compName: c.compName,
         duration: (c.comp.settings as { duration: number }).duration, slots: c.slots,
+        shots: c.outline.map((o) => ({ name: o.name, start: o.start, end: o.end })),
       }, null, 2));
       log(`${c.slots.length} sound moments in ${scene}`);
+      // The picker's picture is the latest render of the film; none yet: render a draft in the background.
+      if (built && !hasRender(folder, c.compId)) {
+        log("no render of this film yet: rendering a draft for the picker in the background (renders/picker-preview.mp4)");
+        mkdirSync(join(folder, "renders"), { recursive: true });
+        spawn(process.execPath, [join(REPO, "packages/cli/src/index.ts"), "render", folder, c.compName, "-o", join(folder, "renders", "picker-preview.mp4"), "--scale", "0.5", "--fps", "30"], { stdio: "ignore", detached: true }).unref();
+      }
       path = `/sounds?session=${id}`;
     }
     const full = `${url}${path}`;

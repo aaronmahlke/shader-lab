@@ -1174,10 +1174,13 @@ if (import.meta.client) {
 
 // --- Audition (the sound picker embeds this page with ?audition&nosave) ---
 
-const auditionState = reactive({ phase: "idle" as "idle" | "preparing" | "playing", progress: 0, from: 0, to: 0, time: 0 });
+const auditionState = reactive({ phase: "idle" as "idle" | "preparing" | "playing" | "paused", progress: 0, from: 0, to: 0, time: 0, loop: false });
 let auditionToken = 0;
 let auditionRaf: number | null = null;
 let prefetchToken = 0;
+/** Context time where comp time `from` plays (the audio clock drives the picture). */
+let auditionT0 = 0;
+let auditionPausedAt = 0;
 
 function auditionStop() {
   auditionToken++;
@@ -1188,37 +1191,75 @@ function auditionStop() {
   auditionState.phase = "idle";
 }
 
+function auditionRun(token: number) {
+  const ctx = audioContext();
+  const fps = settings.value.fps;
+  const step = () => {
+    if (token !== auditionToken) return;
+    let t = auditionState.from + (ctx.currentTime - auditionT0);
+    if (t >= auditionState.to) {
+      if (!auditionState.loop) return auditionStop();
+      // Loop: back to the start, voices restart there.
+      auditionT0 = ctx.currentTime;
+      audioPlayback.stop();
+      t = auditionState.from;
+    }
+    audioPlayback.tick(t, true);
+    currentTime.value = Math.floor(t * fps + 1e-6) / fps;
+    auditionRaf = requestAnimationFrame(step);
+  };
+  step();
+}
+
 /**
- * Play [from, to] at once, clocked by the audio: sound is continuous and exact, the picture shows cached
- * frames (smooth) or live renders as fast as they come (never waits). `prefetch` caches a range ahead.
+ * Play [from, to] at once (optionally looping), clocked by the audio: sound is continuous and exact, the
+ * picture shows cached frames or live renders as fast as they come (never waits).
  */
-async function auditionPlay(from: number, to: number) {
+async function auditionPlay(from: number, to: number, opts: { loop?: boolean } = {}) {
   auditionStop();
   const token = ++auditionToken;
-  prefetchToken++; // the live picture needs the renderer
+  prefetchToken++;
   const dur = settings.value.duration;
-  const fps = settings.value.fps;
   from = Math.max(0, Math.min(from, dur - 0.05));
   to = Math.max(from + 0.05, Math.min(to, dur));
-  Object.assign(auditionState, { phase: "preparing", progress: 0, from, to });
+  Object.assign(auditionState, { phase: "preparing", progress: 0, from, to, loop: !!opts.loop });
   // Every sound in the range decoded before the clock starts (instant, no restart mid-way).
   await Promise.all([...new Set(audioPlayback.entries.value.filter((e) => e.to > from && e.from < to).map((e) => e.src))].map((s) => decodeAudio(s)));
   await Promise.all(Object.values(auditionSwaps.value).map((s) => decodeAudio(s.src)));
   if (token !== auditionToken) return { ok: false, cancelled: true };
   const ctx = audioContext();
   if (ctx.state === "suspended") await ctx.resume().catch(() => {});
-  const t0 = ctx.currentTime;
+  auditionT0 = ctx.currentTime;
   auditionState.phase = "playing";
   auditionState.progress = 1;
-  const step = () => {
-    if (token !== auditionToken) return;
-    const t = from + (ctx.currentTime - t0);
-    if (t >= to) return auditionStop();
-    audioPlayback.tick(t, true);
-    currentTime.value = Math.floor(t * fps + 1e-6) / fps;
-    auditionRaf = requestAnimationFrame(step);
-  };
-  step();
+  auditionRun(token);
+  return { ok: true };
+}
+
+/** Jump to comp time `t` inside the playing range (voices restart there). */
+function auditionSeek(t: number) {
+  const ctx = audioContext();
+  t = Math.max(auditionState.from, Math.min(t, auditionState.to - 0.01));
+  if (auditionState.phase === "paused") auditionPausedAt = t;
+  else auditionT0 = ctx.currentTime - (t - auditionState.from);
+  audioPlayback.stop();
+  return { ok: true };
+}
+function auditionPause() {
+  if (auditionState.phase !== "playing") return { ok: false };
+  auditionPausedAt = auditionState.from + (audioContext().currentTime - auditionT0);
+  auditionToken++;
+  if (auditionRaf !== null) cancelAnimationFrame(auditionRaf);
+  auditionRaf = null;
+  audioPlayback.stop();
+  auditionState.phase = "paused";
+  return { ok: true };
+}
+function auditionResume() {
+  if (auditionState.phase !== "paused") return { ok: false };
+  auditionT0 = audioContext().currentTime - (auditionPausedAt - auditionState.from);
+  auditionState.phase = "playing";
+  auditionRun(++auditionToken);
   return { ok: true };
 }
 
@@ -1242,6 +1283,9 @@ watch(currentTime, (t) => (auditionState.time = t));
 const auditionApi = {
   play: auditionPlay,
   stop: auditionStop,
+  seek: auditionSeek,
+  pause: auditionPause,
+  resume: auditionResume,
   prefetch: auditionPrefetch,
   /** target: sound rule id or audio layer id. src null = back to the comp's own sound. */
   swap: async (target: string, src: string | null, opts: { timing?: { in?: number; out?: number }; startOffset?: number } = {}) => {
@@ -1254,6 +1298,47 @@ const auditionApi = {
     return { ok: true, swaps: Object.keys(next).length };
   },
   clear: () => ((auditionSwaps.value = {}), { ok: true }),
+  /**
+   * Stems for the sound picker: the film's sound split per moment (one stem per target: rule or audio layer)
+   * plus "rest" (everything else), offline, master effects off (the picker applies its own master), stored
+   * with the server under `<project>/.cache/stems/<hash>/`. Placements: when each moment's sound hits
+   * (anchor time) and at what level, so a candidate can be placed the same way.
+   */
+  stems: async (session: string, hash: string, slots: { target: string; anchor?: "onset" | "peak" | "end" }[]) => {
+    auditionSwaps.value = {};
+    await nextTick();
+    const idOf = (id: string) => (isRuleLayerId(id) ? id.slice(ruleLayerId("").length) : id);
+    const targets = new Set(slots.map((x) => x.target));
+    const all = audioLayers.value;
+    const dur = settings.value.duration;
+    const mix = (ls: LayerInstance[]) => renderAudioMix(ls, tracks.value, dur, resolveComposition, settings.value.masterVolume ?? 0, [], { frame: settings.value, settings: settings.value });
+    const put = (name: string, body: Blob | string) => fetch(`/api/sounds/stems/${session}/${hash}/${name}`, { method: "PUT", body }).then((r) => r.ok);
+    Object.assign(auditionState, { phase: "preparing", progress: 0 });
+    try {
+      const rest = await mix(all.filter((l) => !targets.has(idOf(l.id))));
+      if (rest) await put("rest.wav", audioBufferToWav(rest));
+      const placements: Record<number, { anchor: string; events: { at: number; db: number }[] }> = {};
+      for (const [i, sl] of slots.entries()) {
+        // The moment alone: its sound + every non-audio layer (they make the trigger events).
+        const ls = all.filter((l) => idOf(l.id) === sl.target || (l.type !== "audio" && l.type !== "composition"));
+        const buf = await mix(ls);
+        if (buf) await put(`s${i}.wav`, audioBufferToWav(buf));
+        const anchor = sl.anchor ?? "onset";
+        const events = [];
+        for (const e of audioPlayback.entries.value.filter((x) => idOf(x.layer.id) === sl.target)) {
+          const b = await decodeAudio(e.src);
+          const off = b ? soundAnchors(b)[anchor] / (e.rate || 1) : 0;
+          events.push({ at: Math.round((e.start + off) * 1000) / 1000, db: Number(e.layer.values.volume ?? 0) + (e.gainDb ?? 0) });
+        }
+        placements[i] = { anchor, events };
+        auditionState.progress = (i + 1) / slots.length;
+      }
+      await put("placements.json", JSON.stringify({ duration: dur, master: settings.value.masterVolume ?? 0, placements }));
+      return { ok: true };
+    } finally {
+      auditionState.phase = "idle";
+    }
+  },
   /** Several calls in one message, in order (swaps + play: one round trip). */
   batch: async (calls: [string, unknown[]][]) => {
     const out: unknown[] = [];
@@ -1292,7 +1377,7 @@ if (import.meta.client) {
   // State pushes (progress bar, playhead) + "ready" once the comp has loaded.
   let lastPush = 0;
   watch(
-    () => [auditionState.phase, auditionState.progress, auditionState.time] as const,
+    () => [auditionState.phase, auditionState.progress, auditionState.time, auditionState.from, auditionState.to] as const,
     () => {
       if (window.parent === window) return;
       const now = performance.now();
@@ -1354,7 +1439,7 @@ const frameCache = useFrameCache({
   },
   restoreLive: () => {
     seekStageToCompTime(currentTime.value);
-    setLiveRenderEnabled(true);
+    setLiveRenderEnabled(!auditionMode);
     requestRender();
   },
   playing,
@@ -1367,13 +1452,20 @@ const cachedRanges = computed(() => {
 });
 // Live renders (and live DOM capture) only while the overlay isn't covering the canvas.
 watch(frameCache.showing, (s) => {
-  setLiveRenderEnabled(!s);
-  if (s) componentCapture.pause();
+  setLiveRenderEnabled(!s && !auditionMode);
+  if (s || auditionMode) componentCapture.pause();
   else componentCapture.resume();
 });
 // Embedded in the sound picker: no background caching (full-quality frames are long tasks that would delay
 // play / stop); audition playback renders live, clocked by the audio.
-if (auditionMode && import.meta.client) frameCache.suspend(true);
+if (auditionMode && import.meta.client) {
+  frameCache.suspend(true);
+  // Only the sound is needed here (stems): never draw the stage.
+  onMounted(() => {
+    setLiveRenderEnabled(false);
+    componentCapture.pause();
+  });
+}
 // Draw the playhead's cached frame into the overlay.
 watch(
   () => [currentTime.value, frameCache.version.value, frameCache.showing.value] as const,

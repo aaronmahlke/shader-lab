@@ -217,6 +217,8 @@ export type Slot = {
   approx?: boolean;
   /** Length of the moment when it's long (a riser): audition plays through it. */
   span?: number;
+  /** What part of the sound lands on the moment (onset, peak, end): a candidate is placed the same way. */
+  anchor?: "onset" | "peak" | "end";
   role?: string;
   target: string;
   kind: "rule" | "layer";
@@ -371,7 +373,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     return { file: pk.file, volume: o.volume ?? roleVol, anchor: o.anchor, offset: o.offset, dur: o.dur, fade: o.fade };
   };
   const addSlot = (s: Omit<Slot, "role" | "file" | "picked">, ref: SoundRef) =>
-    slots.push({ ...s, role: roleOf(ref) ?? (typeof ref === "string" ? ref.slice(5) : ref.file), file: fileOf(ref), picked: picks.get(s.key)?.file, pickedSource: picks.get(s.key)?.source });
+    slots.push({ ...s, anchor: s.anchor ?? (typeof ref === "object" ? ref.anchor : undefined), role: roleOf(ref) ?? (typeof ref === "string" ? ref.slice(5) : ref.file), file: fileOf(ref), picked: picks.get(s.key)?.file, pickedSource: picks.get(s.key)?.source });
 
   const layers: Record<string, unknown>[] = [];
   const tracks: Record<string, unknown>[] = [];
@@ -511,7 +513,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
   if (scene.camera?.whoosh && scene.camera.whoosh !== "off") {
     const ref = scene.camera.whoosh === "auto" ? "whoosh.soft" : scene.camera.whoosh;
     const r = resolveSound(withPick("camera.whoosh", ref), sctx("camera.whoosh"));
-    if (r) addSlot({ key: "camera.whoosh", label: "Camera · whoosh", time: 0, approx: true, target: sid(compId, "rule", "whoosh"), kind: "rule" }, ref);
+    if (r) addSlot({ key: "camera.whoosh", label: "Camera · whoosh", time: 0, approx: true, anchor: "peak", target: sid(compId, "rule", "whoosh"), kind: "rule" }, ref);
     if (r) rules.push({ id: sid(compId, "rule", "whoosh"), label: `Whoosh · camera (${r.label})`, on: "motionPeak", target: camId, anchor: "peak", fit: true, src: r.src, alternates: r.alternates, volume: r.volume });
   }
 
@@ -575,7 +577,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
         if (!r) return;
         if (key === "on_enter" || key === "before_enter" || key.startsWith("cue.") || key === "press" || key === "release") {
           const off = typeof ref === "object" && ref.offset != null ? ref.offset : key === "before_enter" ? -0.2 : 0;
-          addSlot({ key: slotKey, label: `${s.name} · ${key}${list.length > 1 ? ` ${k + 1}` : ""}`, shot: s.name, time: Math.max(0, s.start + off), approx: key.startsWith("cue.") || key === "press" || key === "release", target: sid(compId, "rule", s.name, key, String(k)), kind: "rule" }, ref);
+          addSlot({ key: slotKey, label: `${s.name} · ${key}${list.length > 1 ? ` ${k + 1}` : ""}`, shot: s.name, time: Math.max(0, s.start + off), approx: key.startsWith("cue.") || key === "press" || key === "release", target: sid(compId, "rule", s.name, key, String(k)), kind: "rule", ...(key === "before_enter" && !(typeof ref === "object" && ref.anchor) ? { anchor: "end" as const } : {}) }, ref);
         }
         const base = { id: sid(compId, "rule", s.name, key, String(k)), label: `${s.name} · ${key} (${r.label})`, src: r.src, alternates: r.alternates, volume: r.volume, ...(r.offsetMs != null ? { offsetMs: r.offsetMs } : {}), ...(r.anchor ? { anchor: r.anchor } : {}) };
         if (key === "on_enter") rules.push({ ...base, on: "in", target: s.layerId });
@@ -779,7 +781,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
         const r = resolveSound(ref, sctx(`${p}.sections[${sec.i}].riser`));
         const abs = fileOf(ref);
         const len = abs ? fileDuration(abs) : 0;
-        if (r) addSlot({ key: slotKey, label: `Riser · ${sec.riser} → ${(sec.start - (sec.vacuum ?? 0)).toFixed(2)}`, shot: String(sec.at), time: Math.max(0, sec.start - (sec.vacuum ?? 0) - len), span: len || undefined, target: sid(compId, "kit-riser", String(sec.i)), kind: "layer" }, sec.riser);
+        if (r) addSlot({ key: slotKey, label: `Riser · ${sec.riser} → ${(sec.start - (sec.vacuum ?? 0)).toFixed(2)}`, shot: String(sec.at), time: Math.max(0, sec.start - (sec.vacuum ?? 0) - len), span: len || undefined, anchor: "end", target: sid(compId, "kit-riser", String(sec.i)), kind: "layer" }, sec.riser);
         if (r && len) {
           // The riser ends where the vacuum (silence) starts, so the silence is real; 25 ms fade, no hard cut.
           const endAt = sec.start - (sec.vacuum ?? 0);

@@ -23,7 +23,7 @@ type Slot = {
   pickedId: string | null;
   currentUrl: string | null;
 };
-type Session = { id: string; projectName: string; scene: string; compId: string | null; compName: string; duration: number; slots: Slot[] };
+type Session = { id: string; projectName: string; scene: string; compId: string | null; compName: string; duration: number; slots: Slot[]; shots?: { name: string; start: number; end: number }[] };
 
 useHead({ title: "Sounds · Shader Lab" });
 const route = useRoute();
@@ -160,11 +160,19 @@ function scrollToCursor() {
 }
 
 let playTimer: ReturnType<typeof setTimeout> | null = null;
+/** Hear the selected sound: in the looping film (default) or alone (dry). */
 function playCurrent(delay = 0) {
   if (playTimer) clearTimeout(playTimer);
   const it = current.value;
   if (!it) return player.stop();
-  if (filmState.phase !== "idle") void filmCall("stop");
+  if (filmMode.value) {
+    player.stop();
+    const go = () => current.value?.id === it.id && auditionInFilm();
+    if (delay) playTimer = setTimeout(go, delay);
+    else go();
+    return;
+  }
+  mix.stop();
   if (delay) {
     player.stop();
     playTimer = setTimeout(() => current.value?.id === it.id && player.play(it.id), delay);
@@ -256,15 +264,27 @@ function slotLabel(key: string) {
   return film.value ? session.value!.slots.find((s) => s.key === key)?.label ?? key : key;
 }
 
-// ---------------------------------------------------------------- the film (editor in an iframe)
+// ---------------------------------------------------------------- the film: rendered stems mixed here + the rendered video
 
+/** Film (the candidate inside the looping film) or dry (the candidate alone). D toggles; remembered. */
+const dry = ref(false);
+onMounted(() => (dry.value = localStorage.getItem("sounds.dry") === "1"));
+watch(dry, (v) => localStorage.setItem("sounds.dry", v ? "1" : "0"));
+
+const mix = useFilmMix((id) => player.load(id));
+const filmMode = computed(() => film.value && !dry.value && mix.ready.value);
+const stemsInfo = shallowRef<{ placements: Record<number, { anchor: string; events: { at: number; db: number }[] }>; duration: number } | null>(null);
+const preview = ref<{ url: string; name: string; renderedAt: string; stale: boolean; width: number; height: number } | null>(null);
+const videoRef = ref<HTMLVideoElement | null>(null);
+const playhead = ref<number | null>(null);
+const filmDuration = computed(() => stemsInfo.value?.duration ?? session.value?.duration ?? 0);
+
+// The editor tab only renders stems (once per comp version), then goes away.
 const frameRef = ref<HTMLIFrameElement | null>(null);
 const filmSrc = ref<string | null>(null);
-const filmState = reactive({ ready: false, phase: "idle" as "idle" | "preparing" | "playing", progress: 0, time: 0, from: 0, to: 0, duration: 0, width: 16, height: 9 });
-const moments = ref<Record<string, number[]>>({});
+const filmState = reactive({ ready: false, phase: "idle", progress: 0 });
 let seq = 0;
 const pending = new Map<number, (v: unknown) => void>();
-
 function filmCall<T = unknown>(fn: string, ...args: unknown[]): Promise<T | null> {
   const win = frameRef.value?.contentWindow;
   if (!win || !filmState.ready) return Promise.resolve(null);
@@ -272,10 +292,9 @@ function filmCall<T = unknown>(fn: string, ...args: unknown[]): Promise<T | null
     const id = ++seq;
     pending.set(id, res as (v: unknown) => void);
     win.postMessage({ __audition: id, fn, args }, "*");
-    setTimeout(() => pending.delete(id) && res(null), 180_000);
+    setTimeout(() => pending.delete(id) && res(null), 600_000);
   });
 }
-
 function onMessage(e: MessageEvent) {
   if (!frameRef.value || e.source !== frameRef.value.contentWindow) return;
   const d = e.data as Record<string, any>;
@@ -283,14 +302,17 @@ function onMessage(e: MessageEvent) {
     pending.get(d.__auditionReply)?.(d.result);
     pending.delete(d.__auditionReply);
   } else if (d?.__auditionState) {
-    Object.assign(filmState, d.__auditionState);
+    filmState.phase = d.__auditionState.phase;
+    filmState.progress = d.__auditionState.progress;
   } else if (d?.__auditionReady) {
-    Object.assign(filmState, { ready: true, duration: d.duration, width: d.width, height: d.height });
-    void filmCall<Record<string, number[]>>("moments").then((m) => m && (moments.value = m));
+    filmState.ready = true;
+    void renderStems();
   }
 }
+onMounted(() => window.addEventListener("message", onMessage));
+onBeforeUnmount(() => window.removeEventListener("message", onMessage));
 
-/** The other loopback name when the server answers there: the editor gets its own process, the list never stutters. */
+/** The other loopback name when the server answers there: the editor tab gets its own process. */
 function filmOrigin(): string {
   const { protocol, hostname, port } = location;
   const ipv4 = ["127.0.0.1", "0.0.0.0", "::", ""].includes(serverHost.value ?? "-");
@@ -298,80 +320,124 @@ function filmOrigin(): string {
   return alt ? `${protocol}//${alt}${port ? `:${port}` : ""}` : "";
 }
 
-onMounted(() => window.addEventListener("message", onMessage));
-onBeforeUnmount(() => window.removeEventListener("message", onMessage));
+const stemsHash = ref<string | null>(null);
+async function loadStems(): Promise<boolean> {
+  const s = session.value;
+  if (!s) return false;
+  const r = await $fetch<{ ready: boolean; hash: string | null; rest?: string | null; stems?: (string | null)[]; placements?: Record<number, any>; master?: number; duration?: number }>(`/api/sounds/stems/${s.id}`).catch(() => null);
+  if (!r) return false;
+  stemsHash.value = r.hash;
+  if (!r.ready) return false;
+  // A moment the engine didn't place (e.g. a sound at 0.00): put candidates on the scene's time, at a safe level.
+  const placements = r.placements ?? {};
+  s.slots.forEach((slot, i) => {
+    const p = (placements[i] ??= { anchor: (slot as { anchor?: string }).anchor ?? "onset", events: [] });
+    if (!p.events.length) p.events = [{ at: slot.time, db: -14 }];
+  });
+  r.placements = placements;
+  stemsInfo.value = { placements, duration: r.duration ?? s.duration };
+  await mix.load({ rest: r.rest ?? null, stems: r.stems ?? [], placements: r.placements ?? {}, master: r.master ?? 0, duration: r.duration ?? s.duration });
+  filmSrc.value = null; // done with the editor tab
+  if (filmMode.value && current.value) auditionInFilm();
+  return true;
+}
+async function renderStems() {
+  const s = session.value;
+  if (!s || !stemsHash.value) return;
+  await filmCall("stems", s.id, stemsHash.value, s.slots.map((x) => ({ target: x.target, anchor: (x as { anchor?: string }).anchor })));
+  await loadStems();
+}
+async function loadPreview() {
+  const s = session.value;
+  if (!s) return;
+  preview.value = await $fetch<typeof preview.value>(`/api/sounds/preview/${s.id}`).catch(() => null);
+  // A draft may be rendering in the background (shaderlab sounds starts one): check again.
+  if (!preview.value) setTimeout(loadPreview, 15_000);
+}
 watch(session, async (s) => {
   if (!s?.compId) return;
-  const origin = "sameorigin" in route.query ? "" : filmOrigin();
-  const path = `/shader/${s.compId}?nosave&audition`;
-  filmSrc.value = `${origin}${path}`;
-  // No answer from the other origin: load it same-origin.
-  if (origin) setTimeout(() => !filmState.ready && (filmSrc.value = path), 30_000);
+  void loadPreview();
+  if (await loadStems()) return;
+  if (!stemsHash.value) return;
+  filmSrc.value = `${"sameorigin" in route.query ? "" : filmOrigin()}/shader/${s.compId}?nosave&audition`;
 });
 
-/** What C plays: from before the moment (and before the sound starts, for peak-anchored sounds) to after it. */
+/** When this moment's sound hits in the film (from the stems' placements when known). */
+function momentOf(slot: Slot): number {
+  const i = session.value?.slots.indexOf(slot) ?? -1;
+  const ev = stemsInfo.value?.placements[i]?.events ?? [];
+  if (!ev.length) return slot.time;
+  return (ev.find((e) => e.at >= slot.time - 0.3) ?? ev[0]!).at;
+}
 function rangeOf(slot: Slot): [number, number] {
   const t = momentOf(slot);
-  const starts = (moments.value[slot.target] ?? []).filter((x) => x > t - 4 && x <= t + 0.05);
-  const from = Math.min(slot.span ? t - 0.6 : t - 1.5, ...starts.map((x) => x - 0.3));
-  return [from, slot.span ? t + slot.span + 1.5 : t + 2.5];
+  const d = filmDuration.value || 1e9;
+  return slot.span ? [Math.max(0, t - slot.span - 0.6), Math.min(d, t + 1.5)] : [Math.max(0, t - 1.5), Math.min(d, t + 2.5)];
 }
 
-/** When this slot sounds in the film: the live trigger time when known (cues), else the scene's. */
-function momentOf(slot: Slot): number {
-  // The scene knows the exact time of most moments; cues are only known in the running film.
-  if (!slot.approx) return slot.time;
-  return moments.value[slot.target]?.find((t) => t >= slot.time - 0.05) ?? slot.time;
+/** Moment index → sound replacing its stem: every pick, plus the selected candidate on the current moment. */
+function overrides(withCandidate: boolean): Map<number, string> {
+  const m = new Map<number, string>();
+  session.value?.slots.forEach((s, i) => filmPicks.value[s.key] && m.set(i, filmPicks.value[s.key]!));
+  if (withCandidate && current.value && filmMode.value) m.set(slotIndex.value, current.value.id);
+  return m;
 }
-
-const swapsSent = new Map<string, string>();
-function swapOptions(slot: Slot, id: string) {
-  if (!slot.span) return {};
-  // Riser: the new sound must END where the old one ended (on the drop).
-  const len = byId.value.get(id)?.duration ?? slot.span;
-  const endAt = slot.time + slot.span;
-  const inAt = endAt - len;
-  return { timing: { in: Math.max(0, inAt), out: endAt + 0.005 }, startOffset: Math.max(0, -inAt) };
-}
-/** Calls that make the film play the picks (and `extra`, the candidate under audition); other moments keep the scene's sound. */
-function swapCalls(extra?: { slot: Slot; id: string }): [string, unknown[]][] {
-  const want = new Map<string, { slot: Slot; id: string }>();
-  for (const slot of session.value?.slots ?? []) {
-    const id = filmPicks.value[slot.key];
-    if (id) want.set(slot.target, { slot, id });
-  }
-  if (extra) want.set(extra.slot.target, extra);
-  const calls: [string, unknown[]][] = [];
-  for (const target of [...swapsSent.keys()]) {
-    if (want.has(target)) continue;
-    calls.push(["swap", [target, null]]);
-    swapsSent.delete(target);
-  }
-  for (const [target, { slot, id }] of want) {
-    if (swapsSent.get(target) === id) continue;
-    calls.push(["swap", [target, `/api/sounds/audio/${id}`, swapOptions(slot, id)]]);
-    swapsSent.set(target, id);
-  }
-  return calls;
-}
-
-async function playInFilm() {
+/** Loop the current moment with the selected candidate in it (swap live when it's already looping there). */
+function auditionInFilm(restart = false) {
   const slot = currentSlot.value;
-  const it = current.value;
-  if (!slot || !it || !filmState.ready) return say(film.value ? "The film is still loading" : "Open a film: shaderlab sounds <project> <scene>");
-  player.stop();
+  if (!slot || !mix.ready.value) return;
   const [from, to] = rangeOf(slot);
-  void filmCall("batch", [...swapCalls({ slot, id: it.id }), ["play", [from, to]]]);
+  const looping = mix.state.phase !== "idle" && mix.state.loop && Math.abs(mix.state.from - from) < 1e-3;
+  mix.setOverrides(overrides(true), looping ? slotIndex.value : undefined);
+  if (!looping || restart) void mix.play(from, to, true);
+  else if (mix.state.phase === "paused") mix.resume();
 }
-async function playFilm() {
-  if (!filmState.ready) return say(film.value ? "The film is still loading" : "Open a film: shaderlab sounds <project> <scene>");
+function playFilm() {
+  if (!mix.ready.value) return say(film.value ? "The film's sound is still being prepared" : "Open a film: shaderlab sounds <project> <scene>");
   player.stop();
-  void filmCall("batch", [...swapCalls(), ["play", [0, filmState.duration]]]);
+  mix.setOverrides(overrides(false));
+  void mix.play(0, filmDuration.value, false);
 }
+// Picks change the film at once (the loop and P always play every pick).
+watch(filmPicks, () => mix.setOverrides(overrides(filmMode.value)), { deep: true });
+// A new moment: loop it.
+watch(slotIndex, () => {
+  if (filmMode.value) auditionInFilm(true);
+  const v = videoRef.value;
+  if (v && currentSlot.value && mix.state.phase === "idle") v.currentTime = momentOf(currentSlot.value);
+});
+watch(dry, (d) => {
+  if (d) mix.stop();
+  else if (filmMode.value) auditionInFilm(true);
+});
+
+// Picture follows the audio clock.
+let syncRaf: number | null = null;
+function syncLoop() {
+  syncRaf = requestAnimationFrame(syncLoop);
+  const v = videoRef.value;
+  if (mix.state.phase === "idle") {
+    playhead.value = null;
+    if (v && !v.paused) v.pause();
+    return;
+  }
+  const t = mix.time();
+  playhead.value = t;
+  if (!v) return;
+  if (mix.state.phase === "paused") {
+    if (!v.paused) v.pause();
+    return;
+  }
+  if (Math.abs(v.currentTime - t) > 0.12) v.currentTime = t;
+  if (v.paused) void v.play().catch(() => {});
+}
+onMounted(() => (syncRaf = requestAnimationFrame(syncLoop)));
+onBeforeUnmount(() => syncRaf !== null && cancelAnimationFrame(syncRaf));
+
 function playOriginal() {
   const slot = currentSlot.value;
   if (!slot?.currentUrl) return;
-  if (filmState.phase !== "idle") void filmCall("stop");
+  mix.stop();
   void player.play(slot.currentUrl.split("/").pop()!);
 }
 
@@ -387,6 +453,7 @@ function onKey(e: KeyboardEvent) {
     e.stopPropagation();
   };
   player.unlock();
+  mix.unlock();
   switch (k) {
     case "ArrowDown":
       handled();
@@ -405,7 +472,11 @@ function onKey(e: KeyboardEvent) {
     }
     case " ":
       handled();
-      if (filmState.phase !== "idle") return void filmCall("stop");
+      if (filmMode.value || mix.state.phase !== "idle") {
+        if (mix.state.phase === "playing") return mix.pause();
+        if (mix.state.phase === "paused") return mix.resume();
+        return auditionInFilm(true);
+      }
       if (current.value && player.isPlaying(current.value.id)) return player.stop();
       return playCurrent();
     case "Enter":
@@ -417,7 +488,7 @@ function onKey(e: KeyboardEvent) {
       return void pick(true);
     case "Escape":
       handled();
-      if (filmState.phase !== "idle") return void filmCall("stop");
+      if (mix.state.phase !== "idle") return mix.stop();
       if (typing || query.value) {
         query.value = "";
         (document.activeElement as HTMLElement | null)?.blur();
@@ -433,8 +504,9 @@ function onKey(e: KeyboardEvent) {
   if (lower === "f") return handled(), void toggleFavorite();
   if (lower === "g") return handled(), void (family.value = family.value ? null : current.value?.family ?? null);
   if (lower === "a") return handled(), void (allCategories.value = !allCategories.value);
-  if (lower === "c") return handled(), void playInFilm();
-  if (lower === "p") return handled(), void playFilm();
+  if (lower === "d" && film.value) return handled(), void (dry.value = !dry.value);
+  if (lower === "c") return handled(), void (filmMode.value ? auditionInFilm(true) : say("Film mode: press D"));
+  if (lower === "p") return handled(), playFilm();
   if (lower === "o") return handled(), playOriginal();
   if (/^[1-9]$/.test(k) && !film.value) {
     handled();
@@ -451,6 +523,8 @@ if (import.meta.client) {
     state: () => ({
       loaded: loaded.value, items: items.value.length, list: list.value.length, cursor: cursor.value, current: current.value?.id ?? null,
       playing: player.current.value?.id ?? null, slot: slotKey.value, film: { ...filmState }, picks: { ...picks.value },
+      mode: filmMode.value ? "film" : "dry", mix: { ...mix.state, ready: mix.ready.value, time: mix.time() }, preview: preview.value?.name ?? null,
+      video: videoRef.value ? { t: videoRef.value.currentTime, paused: videoRef.value.paused } : null,
       sources: [...new Set(items.value.map((i) => i.source))],
     }),
   };
@@ -570,32 +644,37 @@ const listTitle = computed(() => (family.value ? family.value : query.value ? "S
       <!-- film + now + picks -->
       <div class="flex min-h-0 flex-col gap-[var(--s-gap)]">
         <StudioTile v-if="film" class="flex shrink-0 flex-col">
-          <div class="relative w-full overflow-hidden bg-black" :style="{ aspectRatio: `${filmState.width} / ${filmState.height}` }">
-            <iframe v-if="filmSrc" ref="frameRef" :src="filmSrc" allow="autoplay" class="absolute inset-0 size-full border-0" :class="!filmState.ready && 'opacity-0'" title="Film" />
-            <div v-if="!filmState.ready" class="absolute inset-0 flex flex-col items-center justify-center gap-[8px] text-[var(--s-dim)]">
-              <template v-if="session?.compId"><UiGridLoader />Loading the film</template>
+          <div class="flex h-[var(--s-row)] items-center gap-[6px] bg-[var(--s-band)] px-[6px]">
+            <StudioSegmented :model-value="dry ? 'dry' : 'film'" :options="[{ value: 'film', label: 'In film' }, { value: 'dry', label: 'Dry' }]" @update:model-value="dry = $event === 'dry'" />
+            <SoundsKbd>D</SoundsKbd>
+            <span class="flex-1" />
+            <span v-if="preview" class="truncate" :class="preview.stale ? 'text-[var(--s-accent)]' : 'text-[var(--s-dim)]'" :title="preview.name">
+              {{ preview.stale ? "picture older than the scene" : `draft ${new Date(preview.renderedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` }}
+            </span>
+          </div>
+          <div class="relative w-full overflow-hidden bg-black" :style="{ aspectRatio: preview ? `${preview.width} / ${preview.height}` : '16 / 9' }">
+            <video v-if="preview" ref="videoRef" :src="preview.url" muted playsinline preload="auto" class="absolute inset-0 size-full object-contain" />
+            <div v-else class="absolute inset-0 flex flex-col items-center justify-center gap-[8px] text-[var(--s-dim)]">
+              <template v-if="session?.compId"><UiGridLoader />Rendering a draft of the film</template>
               <template v-else>Run <code class="text-[var(--s-txt)]">shaderlab build</code> to hear picks in the film</template>
             </div>
-            <div v-if="filmState.phase === 'preparing'" class="absolute inset-x-0 bottom-0 flex h-[var(--s-row)] items-center gap-[6px] bg-black/70 px-[6px] text-[var(--s-txt)]">
-              <span>Loading sounds</span>
-              <span class="relative h-[4px] flex-1 bg-[var(--s-inset)]"><span class="absolute inset-y-0 left-0 bg-[var(--s-fill)]" :style="{ width: `${filmState.progress * 100}%` }" /></span>
-              <span class="s-num">{{ Math.round(filmState.progress * 100) }}%</span>
+            <!-- The editor tab renders the stems once (sound only, never drawn). -->
+            <iframe v-if="filmSrc" ref="frameRef" :src="filmSrc" allow="autoplay" class="pointer-events-none absolute inset-0 size-full border-0 opacity-0" title="Film sound" />
+            <div v-if="session?.compId && !mix.ready.value" class="absolute inset-x-0 bottom-0 flex h-[var(--s-row)] items-center gap-[6px] bg-black/70 px-[6px] text-[var(--s-txt)]">
+              <span>Preparing the film's sound</span>
+              <span class="relative h-[4px] flex-1 bg-[var(--s-inset)]"><span class="absolute inset-y-0 left-0 bg-[var(--s-fill)]" :style="{ width: `${(mix.loading.value ? 1 : filmState.progress) * 100}%` }" /></span>
             </div>
+            <div v-if="mix.state.phase === 'paused'" class="absolute top-[6px] left-[6px] bg-black/70 px-[5px] text-[var(--s-txt)]">Paused</div>
           </div>
-          <!-- film timeline: moments, the range being played, playhead -->
-          <div class="relative h-[14px] bg-[var(--s-inset)]" @click="(e) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); const t = ((e.clientX - r.left) / r.width) * filmState.duration; const i = session!.slots.reduce((b, s, k) => (Math.abs(momentOf(s) - t) < Math.abs(momentOf(session!.slots[b]!) - t) ? k : b), 0); slotIndex = i; }">
-            <template v-if="filmState.duration">
-              <span v-if="filmState.phase !== 'idle'" class="absolute inset-y-0 bg-[var(--s-fill)]/40" :style="{ left: `${(filmState.from / filmState.duration) * 100}%`, width: `${((filmState.to - filmState.from) / filmState.duration) * 100}%` }" />
-              <span
-                v-for="(s, i) in session!.slots"
-                :key="s.key"
-                class="absolute top-[3px] bottom-[3px] w-px"
-                :class="i === slotIndex ? 'bg-[var(--s-accent)] !w-[2px]' : filmPicks[s.key] ? 'bg-[var(--s-txt)]' : 'bg-[var(--s-off)]'"
-                :style="{ left: `${(momentOf(s) / filmState.duration) * 100}%` }"
-              />
-              <span v-if="filmState.phase === 'playing'" class="absolute inset-y-0 w-px bg-[var(--s-bright)]" :style="{ left: `${(filmState.time / filmState.duration) * 100}%` }" />
-            </template>
-          </div>
+          <SoundsFilmTimeline
+            :duration="filmDuration"
+            :shots="session?.shots ?? []"
+            :moments="session!.slots.map((s) => ({ time: momentOf(s), picked: !!filmPicks[s.key], label: s.label }))"
+            :selected="slotIndex"
+            :playhead="playhead"
+            :loop="mix.state.phase !== 'idle' && mix.state.loop ? [mix.state.from, mix.state.to] : null"
+            @select="slotIndex = $event"
+          />
         </StudioTile>
 
         <StudioTile class="flex shrink-0 flex-col">
@@ -652,7 +731,7 @@ const listTitle = computed(() => (family.value ? family.value : query.value ? "S
     <!-- hint bar -->
     <footer class="flex h-[var(--s-row)] shrink-0 items-center gap-[12px] overflow-hidden px-[2px] whitespace-nowrap text-[var(--s-dim)]">
       <span class="flex items-center gap-[4px]"><SoundsKbd>↑</SoundsKbd><SoundsKbd>↓</SoundsKbd> play</span>
-      <span class="flex items-center gap-[4px]"><SoundsKbd>Space</SoundsKbd> replay</span>
+      <span class="flex items-center gap-[4px]"><SoundsKbd>Space</SoundsKbd> {{ film && !dry ? "pause" : "replay" }}</span>
       <span class="flex items-center gap-[4px]"><SoundsKbd>←</SoundsKbd><SoundsKbd>→</SoundsKbd> {{ film ? "moment" : "category" }}</span>
       <span class="flex items-center gap-[4px]"><SoundsKbd>⏎</SoundsKbd> pick</span>
       <span class="flex items-center gap-[4px]"><SoundsKbd>⌫</SoundsKbd> unpick</span>
@@ -660,8 +739,9 @@ const listTitle = computed(() => (family.value ? family.value : query.value ? "S
       <span class="flex items-center gap-[4px]"><SoundsKbd>G</SoundsKbd> family</span>
       <span class="flex items-center gap-[4px]"><SoundsKbd>/</SoundsKbd> search</span>
       <template v-if="film">
-        <span class="flex items-center gap-[4px]"><SoundsKbd>C</SoundsKbd> in film</span>
+        <span class="flex items-center gap-[4px]"><SoundsKbd>D</SoundsKbd> {{ dry ? "dry" : "in film" }}</span>
         <span class="flex items-center gap-[4px]"><SoundsKbd>P</SoundsKbd> whole film</span>
+        <span class="flex items-center gap-[4px]"><SoundsKbd>Esc</SoundsKbd> stop</span>
         <span class="flex items-center gap-[4px]"><SoundsKbd>O</SoundsKbd> scene's sound</span>
       </template>
       <span v-else class="flex items-center gap-[4px]"><SoundsKbd>1–9</SoundsKbd> category</span>

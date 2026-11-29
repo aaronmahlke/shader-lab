@@ -434,3 +434,64 @@ export function writePick(session: SoundSession, slotKey: string, item: SoundIte
 export function requireSoundsLocal() {
   if (!isLocalMode()) throw createError({ statusCode: 404 });
 }
+
+// ---------------------------------------------------------------- picture for the picker (latest render)
+
+export type FilmPreview = { file: string; renderedAt: string; width: number; height: number; fps: number; duration: number; stale: boolean; builtAt: string | null };
+
+/** Newest render of the session's comp (mp4 + sidecar json), a draft (≤ 1080p) preferred. */
+export function findPreview(session: SoundSession): FilmPreview | null {
+  if (!session.compId) return null;
+  const files: string[] = [];
+  walk(session.project, files, (p) => /node_modules|\.git|components|assets|-qa$/.test(p), 4);
+  const found: (FilmPreview & { at: number })[] = [];
+  for (const f of files) {
+    if (!f.endsWith(".mp4") || !existsSync(`${f}.json`)) continue;
+    try {
+      const m = JSON.parse(readFileSync(`${f}.json`, "utf8")) as { compId?: string; comp?: string; renderedAt?: string; width?: number; height?: number; fps?: number; duration?: number; kind?: string };
+      if (m.kind === "audio" || (m.compId !== session.compId && m.comp !== session.compName)) continue;
+      const at = Date.parse(m.renderedAt ?? "") || statSync(f).mtimeMs;
+      found.push({ file: f, renderedAt: new Date(at).toISOString(), width: m.width ?? 0, height: m.height ?? 0, fps: m.fps ?? 30, duration: m.duration ?? 0, stale: false, builtAt: null, at });
+    } catch {}
+  }
+  if (!found.length) return null;
+  const drafts = found.filter((x) => x.width && x.width <= 1920);
+  const best = (drafts.length ? drafts : found).sort((a, b) => b.at - a.at)[0]!;
+  // Stale: the comp was rebuilt after this render (picture may not match).
+  let builtAt: number | null = null;
+  try {
+    const manifest = JSON.parse(readFileSync(join(session.project, "shaderlab.json"), "utf8")) as { compositions: { id: string; file: string }[] };
+    const comp = manifest.compositions.find((c) => c.id === session.compId);
+    if (comp) builtAt = statSync(join(session.project, comp.file)).mtimeMs;
+  } catch {}
+  const { at, ...rest } = best;
+  return { ...rest, stale: builtAt != null && builtAt > at + 5000, builtAt: builtAt ? new Date(builtAt).toISOString() : null };
+}
+
+// ---------------------------------------------------------------- stems (the film's sound split per moment)
+
+const STEMS_VERSION = "1";
+
+/** Stems folder for the session's comp as it is now (re-rendered when the comp or the moments change). */
+export function stemsDir(session: SoundSession): { hash: string; dir: string } | null {
+  if (!session.compId) return null;
+  try {
+    const manifest = JSON.parse(readFileSync(join(session.project, "shaderlab.json"), "utf8")) as { compositions: { id: string; file: string }[] };
+    const comp = manifest.compositions.find((c) => c.id === session.compId);
+    if (!comp) return null;
+    const h = createHash("sha1").update(STEMS_VERSION).update(readFileSync(join(session.project, comp.file)));
+    h.update(JSON.stringify(session.slots.map((s) => [s.target, (s as { anchor?: string }).anchor ?? ""])));
+    const hash = h.digest("hex").slice(0, 16);
+    return { hash, dir: join(session.project, ".cache", "stems", hash) };
+  } catch {
+    return null;
+  }
+}
+
+export const STEM_NAME = /^(rest|s\d{1,3})\.wav$|^placements\.json$/;
+export function writeStem(dir: string, name: string, data: Buffer) {
+  mkdirSync(dir, { recursive: true });
+  const tmp = join(dir, `${name}.${process.pid}.tmp`);
+  writeFileDirect(tmp, data);
+  renameSync(tmp, join(dir, name));
+}
