@@ -1495,6 +1495,12 @@ function onSoundsResize(e: PointerEvent) {
 }
 const soundsEditor = {
   swap: auditionApi.swap,
+  // Space: the timeline plays/pauses from the playhead; a running audition just gives way to it.
+  togglePlay: () => {
+    if (playing.value) return void (playing.value = false);
+    if (auditionState.phase !== "idle") auditionStop();
+    playing.value = true;
+  },
   /** Play a region once (a triggered moment: no loop). */
   play: (from: number, to: number) => void auditionPlay(from, to, { loop: false }),
   solo: auditionApi.solo,

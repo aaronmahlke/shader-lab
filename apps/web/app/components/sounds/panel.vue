@@ -15,6 +15,8 @@ type MusicInfo = { layers: { id: string; stem: string }[]; kit: string | null; d
 type Session = { id: string; duration?: number; projectName: string; scene: string; compId: string | null; slots: Slot[]; music?: MusicInfo | null; musicPick?: { kit?: string; file?: string; source?: string } | null };
 export type SoundsEditorApi = {
   swap: (target: string, src: string | null, opts?: { timing?: { in?: number; out?: number }; startOffset?: number; offsetMs?: number }) => Promise<unknown>;
+  /** The timeline's own play/pause from the playhead (stops any audition first). */
+  togglePlay: () => void;
   /** Play a region once (triggered moments). */
   play: (from: number, to: number) => void;
   /** Hear only these targets in the film (null = everything). */
@@ -654,13 +656,9 @@ function onKey(e: KeyboardEvent): boolean {
       else selectSlot(slotIndex.value + (k === "ArrowRight" ? 1 : -1));
       return true;
     case " ": {
-      const st = editor.state;
-      if (dry.value) {
-        if (current.value && player.isPlaying(current.value.id)) player.stop();
-        else void listen();
-      } else if (st.phase === "playing") editor.pause();
-      else if (st.phase === "paused") editor.resume();
-      else void listen(true);
+      // Space = the timeline's play/pause from the playhead (with every pick + the candidate swapped in).
+      player.stop();
+      void syncSwaps().then(() => editor.togglePlay());
       return true;
     }
     case "Enter": void pick(); return true;
@@ -842,7 +840,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         <span class="flex items-center gap-[3px]"><SoundsKbd>←→</SoundsKbd> moment</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>⌥←→</SoundsKbd> frame</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>⏎</SoundsKbd> pick</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>Space</SoundsKbd> pause</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>Space</SoundsKbd> play</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>D</SoundsKbd> {{ dry ? "dry" : "in film" }}</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>X</SoundsKbd> bad</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>B</SoundsKbd> to pack</span>
