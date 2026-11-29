@@ -576,6 +576,7 @@ provide("soundRules", { project: projectRules, projectId });
  */
 type AuditionSwap = { src: string; timing?: { in?: number; out?: number }; startOffset?: number; mute?: boolean };
 const auditionSwaps = shallowRef<Record<string, AuditionSwap>>({});
+const swapTokens = new Map<string, number>();
 /** Sound picker solo: only these targets (rule ids / audio layer ids) are heard; null = everything. In memory only. */
 const auditionSolo = shallowRef<Set<string> | null>(null);
 /** Rules in effect for this comp, as virtual audio layers ("rule:<id>"). */
@@ -1297,16 +1298,23 @@ const auditionApi = {
   prefetch: auditionPrefetch,
   /** target: sound rule id or audio layer id. src null = back to the comp's own sound. */
   swap: async (target: string, src: string | null, opts: { timing?: { in?: number; out?: number }; startOffset?: number; mute?: boolean } = {}) => {
+    // Decode FIRST, then copy the current swaps: a kit swaps several stems in parallel, and copying before the
+    // await let the last finisher overwrite the others (only one stem changed, the rest stayed on the old kit).
+    const token = (swapTokens.get(target) ?? 0) + 1;
+    swapTokens.set(target, token);
+    if (src && !opts.mute) await decodeAudio(src);
+    // Fast ↑/↓: a slower, older swap for the same target must not land after a newer one.
+    if (swapTokens.get(target) !== token) return { ok: true, stale: true };
     const next = { ...auditionSwaps.value };
     if (opts.mute) next[target] = { src: "", mute: true };
-    else if (src) {
-      await decodeAudio(src);
-      next[target] = { src, ...opts };
-    } else delete next[target];
+    else if (src) next[target] = { src, ...opts };
+    else delete next[target];
     auditionSwaps.value = next;
     return { ok: true, swaps: Object.keys(next).length };
   },
   clear: () => ((auditionSwaps.value = {}), (auditionSolo.value = null), { ok: true }),
+  /** Current swaps (target → src), for checks. */
+  swaps: () => Object.fromEntries(Object.entries(auditionSwaps.value).map(([k, v]) => [k, v.mute ? "(muted)" : v.src])),
   /** Hear only these targets (rule ids / audio layer ids); null = everything. */
   solo: (targets: string[] | null) => ((auditionSolo.value = targets?.length ? new Set(targets) : null), { ok: true }),
   /**

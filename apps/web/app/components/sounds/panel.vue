@@ -95,12 +95,8 @@ function momentOf(s: Slot): number {
 }
 function rangeOf(s: Slot): [number, number] {
   // Music: from the start through the drop and a little after it.
-  // Music: the end of the build into the full drop. From 0 the intro is a filtered pad in every kit, so all kits
-  // sounded the same.
-  if (s.kind === "music") {
-    const drop = session.value?.music?.drop ?? 8;
-    return [Math.max(0, drop - 4), drop + 6];
-  }
+  // Music: from the start through the drop (Aaron wants the whole arc).
+  if (s.kind === "music") return [0, (session.value?.music?.drop ?? 8) + 6];
   const t = momentOf(s);
   const starts = (moments.value[s.target] ?? []).filter((x) => x > t - 4 && x <= t + 0.05);
   if (s.span) return [Math.max(0, t - 0.6), t + s.span + 1.5];
