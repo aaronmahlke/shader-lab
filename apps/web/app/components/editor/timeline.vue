@@ -222,7 +222,7 @@ const snapping = defineModel<boolean>("snapping", { default: true });
 
 const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [] } = defineProps<{
   /** Sound mode: one lane per kind, a slot per trigger moment (drag sounds in, drag slots for offset). */
-  soundLanes?: { name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; src?: string | null; selected?: boolean; picked?: boolean; music?: boolean }[] }[];
+  soundLanes?: { name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; src?: string | null; selected?: boolean; picked?: boolean; music?: boolean; target?: string }[] }[];
   settings: CompositionSettings;
   /** Sound picker: a pin per sound moment along the bottom of the ruler (click selects it). */
   soundPins?: { key: string; time: number; label: string; selected?: boolean; picked?: boolean }[];
@@ -2119,7 +2119,10 @@ function hasKeyAfter(layerId: string, paramName: string): boolean {
 const search = ref("");
 const searchInputRef = ref<HTMLInputElement | null>(null);
 
+/** Sound mode: only audio layers that aren't already a sound row (the music stems); no visual layers. */
+const soundRowTargets = computed(() => new Set(soundLanes.flatMap((l) => l.slots.map((s) => s.target).filter(Boolean))));
 function layerMatchesSearch(layer: LayerInstance): boolean {
+  if (soundLanes.length && (layer.type !== "audio" || soundRowTargets.value.has(layer.id))) return false;
   const q = search.value.trim().toLowerCase();
   if (!q) return true;
   return layerLabel(layer).toLowerCase().includes(q) || layer.type.toLowerCase().includes(q);

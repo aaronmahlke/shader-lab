@@ -194,7 +194,7 @@ defineExpose({ selectByKey, selectByTarget, dropOn, moveSlot });
 const offsets = ref<Record<string, number>>({});
 const LANE_ORDER = ["music", "whoosh", "impact", "riser", "sub", "click", "ui", "foley", "texture", "drums", "other"];
 const lanes = computed(() => {
-  const byLane = new Map<string, { key: string; time: number; offset: number; dur: number; label: string; name: string | null; src: string | null; music: boolean; selected: boolean; picked: boolean }[]>();
+  const byLane = new Map<string, { key: string; time: number; offset: number; dur: number; label: string; name: string | null; src: string | null; music: boolean; selected: boolean; picked: boolean; target?: string }[]>();
   const cur = slot.value;
   for (const s of slots.value) {
     const lane = s.kind === "music" ? "music" : s.category || "other";
@@ -206,7 +206,7 @@ const lanes = computed(() => {
     const list = byLane.get(lane) ?? [];
     // Waveform: the sound being auditioned on the selected moment, else the pick, else the scene's own sound.
     const src = s.kind === "music" ? null : shown && shown.kind !== "kit" ? audioUrl(shown.id) : s.currentUrl;
-    list.push({ key: s.key, time: s.kind === "music" ? 0 : momentOf(s), offset: s.kind === "music" ? 0 : offsets.value[s.key] ?? 0, dur, label: s.label, name, src, music: s.kind === "music", selected: cur?.key === s.key, picked: !!pid });
+    list.push({ key: s.key, time: s.kind === "music" ? 0 : momentOf(s), offset: s.kind === "music" ? 0 : offsets.value[s.key] ?? 0, dur, label: s.label, name, src, music: s.kind === "music", selected: cur?.key === s.key, picked: !!pid, target: s.kind === "layer" ? s.target : undefined });
     byLane.set(lane, list);
   }
   // Overlapping slots in one kind go to an extra line ("whoosh 2"), so nothing hides another.
