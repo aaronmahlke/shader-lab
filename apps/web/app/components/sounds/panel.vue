@@ -548,6 +548,9 @@ function pickName(key: string) {
 // ---------------------------------------------------------------- keys (while the panel has focus)
 
 const rootRef = ref<HTMLElement | null>(null);
+/** Wide panel: moments as a left column; narrow: on top. */
+const { width: rootWidth } = useElementSize(rootRef);
+const wide = computed(() => rootWidth.value >= 900);
 const momentsOpen = ref(true);
 const momentsRef = ref<HTMLElement | null>(null);
 watch(slotIndex, (i) => nextTick(() => momentsRef.value?.querySelector(`[data-moment="${i}"]`)?.scrollIntoView({ block: "nearest" })));
@@ -666,15 +669,15 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
 
     <div v-if="loadError" class="p-[8px] text-[var(--s-danger)]">{{ loadError }}</div>
     <template v-else>
-      <div class="flex min-h-0 flex-1">
-      <!-- left: moments (like Ableton tracks) + the current moment -->
-      <div class="flex w-[300px] shrink-0 flex-col border-r-2 border-[var(--s-frame)]">
-      <div class="flex min-h-0 flex-1 flex-col border-b-2 border-[var(--s-frame)]">
+      <div class="flex min-h-0 flex-1" :class="wide ? 'flex-row' : 'flex-col'">
+      <!-- moments + the current moment: a left column when the panel is wide, on top when narrow -->
+      <div class="flex shrink-0 flex-col border-[var(--s-frame)]" :class="wide ? 'w-[300px] border-r-2' : 'border-b-2'">
+      <div class="flex flex-col border-b-2 border-[var(--s-frame)]" :class="wide ? 'min-h-0 flex-1' : 'shrink-0'">
         <button type="button" class="flex h-[17px] cursor-default items-center gap-[5px] bg-[var(--s-tile)] px-[6px] text-[11px] text-[var(--s-dim)]" @click="momentsOpen = !momentsOpen">
           <svg width="7" height="7" viewBox="0 0 7 7" :class="!momentsOpen && '-rotate-90'" aria-hidden="true"><path d="M0 1.5h7L3.5 6z" fill="currentColor" /></svg>
           Moments <span class="s-num">{{ slots.length }}</span>
         </button>
-        <div v-if="momentsOpen" ref="momentsRef" class="min-h-0 flex-1 overflow-y-auto bg-[var(--s-inset)] py-[1px]">
+        <div v-if="momentsOpen" ref="momentsRef" class="overflow-y-auto bg-[var(--s-inset)] py-[1px]" :class="wide ? 'min-h-0 flex-1' : 'max-h-[168px]'">
           <div v-for="(s, i) in slots" :key="s.key" :data-moment="i" @click="selectSlot(i); rootRef?.focus()">
             <StudioListRow :selected="i === slotIndex">
               <template #icon>
@@ -708,8 +711,8 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         </div>
       </div>
       </div>
-      <!-- right: the browser (like Splice) -->
-      <div class="flex min-w-0 flex-1 flex-col">
+      <!-- the browser (like Splice) -->
+      <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       <!-- filters -->
       <div class="flex shrink-0 items-center gap-[4px] px-[6px] py-[4px]">
         <div ref="searchRef" class="min-w-0 flex-1">
@@ -727,7 +730,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         <StudioButton v-if="family" variant="ghost" class="!h-[15px]" @click="family = null">G · clear ×</StudioButton>
         <StudioButton v-else-if="!query" variant="ghost" :active="allCategories" class="!h-[15px]" @click="allCategories = !allCategories">A · all</StudioButton>
       </div>
-      <div ref="listRef" class="sounds-panel-list min-h-0 flex-1 overflow-y-auto bg-[var(--s-inset)]" @scroll.passive="requestVisiblePeaks">
+      <div ref="listRef" class="sounds-panel-list min-h-0 flex-1 overflow-y-auto bg-[var(--s-inset)]" :class="wide && 'is-wide'" @scroll.passive="requestVisiblePeaks">
         <div v-if="!items.length" class="flex h-full items-center justify-center"><UiGridLoader /></div>
         <SoundsRow
           v-for="(it, i) in list"
@@ -795,6 +798,9 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
 <style scoped>
 /* Panel rows: name · family · length · tempo/key · waveform · type + pack dropdowns (own column, never overlaps). */
 .sounds-panel-list :deep(.sound-row) {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.35fr) 42px 50px 90px 186px;
+}
+.sounds-panel-list.is-wide :deep(.sound-row) {
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.45fr) 46px 64px 200px 186px;
 }
 </style>
