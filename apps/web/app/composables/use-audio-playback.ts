@@ -681,3 +681,25 @@ export async function renderAudioMix(
   }
   return any ? await ctx.startRendering() : null;
 }
+
+/**
+ * Score bake (one sound system): every sound the comp makes (rule hits at their real event times, audio layers) as
+ * plain clips. Same resolution as the export mix (sources decoded first, so anchors are exact).
+ */
+export async function bakeSoundEntries(
+  layers: readonly LayerInstance[],
+  tracks: readonly PropertyTrack[],
+  resolveComposition: ((compId: string) => CompositionConfig | null | undefined) | undefined,
+  extra: { frame?: { width: number; height: number }; settings?: CompositionConfig["settings"] } = {},
+): Promise<AudioEntry[]> {
+  const decodedBufs = new Map<string, AudioBuffer | null>();
+  const decodeAll = async (srcs: string[]) => {
+    for (const src of srcs) if (src && !decodedBufs.has(src)) decodedBufs.set(src, await decodeAudio(src));
+  };
+  await decodeAll(layers.flatMap((l) => (l.type === "audio" ? [l.values.src as string, ...(((l.trigger as { alternates?: string[] } | undefined)?.alternates) ?? [])] : [])));
+  const env: AudioEnv = { frame: extra.frame ?? { width: 1920, height: 1080 }, buffers: (src) => decodedBufs.get(src) ?? null, settings: extra.settings };
+  let list = collectAudio(layers, tracks, resolveComposition, "", 0, [-Infinity, Infinity], new Set(), 0, [], env);
+  await decodeAll(list.map((e) => e.src));
+  list = collectAudio(layers, tracks, resolveComposition, "", 0, [-Infinity, Infinity], new Set(), 0, [], env);
+  return list.map((e) => ({ ...e, natural: decodedBufs.get(e.src)?.duration ?? null })) as AudioEntry[];
+}

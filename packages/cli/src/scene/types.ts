@@ -162,6 +162,56 @@ export type Scene = {
   };
   shots: Shot[];
   music?: Array<Music | MusicArrangement>;
+  /**
+   * The sound, as tracks with clips (the same model the editor's Arrangement shows and writes back here). When set,
+   * it IS the film's sound: shot `sound:` keys, cursor click sounds, camera whooshes and `music:` are not used.
+   */
+  score?: ScoreTrack[];
+};
+
+/** A track of the score (Ableton-like): many clips, one bus (volume, pan, mute, solo). */
+export type ScoreTrack = {
+  track: string;
+  /** Stable id (the editor keeps it); defaults to a slug of the name. */
+  id?: string;
+  color?: string;
+  volume?: number;
+  pan?: number;
+  muted?: boolean;
+  solo?: boolean;
+  clips: ScoreClip[];
+};
+
+/** One clip: a sound placed at a time. Times are seconds unless noted. */
+export type ScoreClip = {
+  /** Stable id (the editor keeps it). */
+  id?: string;
+  /** Sound file (project-relative, e.g. assets/whoosh.wav, or absolute). */
+  sound: string;
+  name?: string;
+  /** Where it starts: seconds, a shot name ("Merge box", "Merge box+0.5"), "bar 9". */
+  at: number | string;
+  /**
+   * The picture event it belongs to ("cue:running · Hero running", "cut · Camera", "press · Login"), recorded when
+   * scoring. With a known event time the clip starts at event + offset, so it follows picture timing changes.
+   */
+  anchor?: string;
+  offset?: number;
+  /** Clip length (default: the sound's length). */
+  dur?: number;
+  /** Start into the sound (trim). */
+  start?: number;
+  fade_in?: number;
+  fade_out?: number;
+  /** dB */
+  volume?: number;
+  pan?: number;
+  /** Semitones (varispeed). */
+  pitch?: number;
+  reverse?: boolean;
+  loop?: boolean;
+  /** Clip-relative automation: [[t, dB]…] volume, [[t, Hz]…] low-pass filter. */
+  automation?: { volume?: [number, number][]; filter?: [number, number][] };
 };
 
 /** Sound pack (`pack.yaml`): roles → variants. */

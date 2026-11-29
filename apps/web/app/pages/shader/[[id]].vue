@@ -85,7 +85,7 @@ import {
 import { buildLayerValues, offsetDuplicatedWave, applyCompProps, createNestedResolvers, RENDER_ENGINE_VERSION } from "@shader-lab/core";
 import { defaultStageComponentName, resolveStageComponent, stageComponentLoadsPending } from "~/utils/stage-components";
 import { loadProjectComponents, projectComponents, projectComponentsLoadedFor } from "~/utils/project-components";
-import { renderAudioMix, useAudioPlayback } from "~/composables/use-audio-playback";
+import { bakeSoundEntries, renderAudioMix, useAudioPlayback } from "~/composables/use-audio-playback";
 import { audioBufferToWav, useVideoExport } from "~/composables/use-video-export";
 import { collectCompEvents } from "~/utils/comp-events";
 import { measureLoudness } from "~/utils/audio-meter";
@@ -185,6 +185,8 @@ const assignments = ref<ModulationAssignment[]>(initialDoc.assignments);
 
 const currentTime = ref(0);
 const playing = ref(false);
+/** Set once the comp is loaded; the score at that moment is the baseline for writing back (not written). */
+const scoreLoaded = ref(false);
 const selectedKeyframes = ref<KeyframeSelection[]>([]);
 
 const selectedLayerId = ref<string | null>(null);
@@ -237,6 +239,8 @@ if (routeId) {
     lfos.value = comp.data.lfos.map((lfo) => normalizeLfo(lfo));
     assignments.value = comp.data.assignments;
     syncInitialLayerSelection();
+    // What the scene file has now: only real edits get written back (keeps `at: <shot>` etc. as written).
+    scoreLoaded.value = true;
   }
 }
 
@@ -1532,6 +1536,8 @@ watch(
     const next = layers.value.map((l) => {
       if (!l.track) return l;
       const t = l.timing?.in ?? 0;
+      // Beds (music, long textures) don't belong to one picture event.
+      if ((l.timing?.out ?? settings.value.duration) - t > 4) return l.score ? (((changed = true), { ...l, score: undefined }) as LayerInstance) : l;
       let best: ScoreMarker | null = null;
       for (const m of scoreMarkers.value) if (Math.abs(m.time - t) <= 0.15 && (!best || Math.abs(m.time - t) < Math.abs(best.time - t))) best = m;
       const score = best ? { kind: best.kind, label: best.label, time: Math.round(best.time * 1000) / 1000, offset: Math.round((t - best.time) * 1000) / 1000 } : undefined;
@@ -1565,6 +1571,167 @@ async function onDropClip(trackId: string | null, time: number, soundId: string)
   selectedLayerIds.value = new Set([id]);
   history.record();
 }
+// ---- single source: the editor writes the score (tracks → clips) back into the scene file
+const round = (n: number, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
+/** "/api/media/local/<projectId>/<path>" → "assets/<path>" (the project's own media), else as is. */
+function soundPath(src: string): string {
+  const m = /^\/api\/media\/local\/[^/]+\/(.+)$/.exec(src);
+  return m ? `assets/${decodeURIComponent(m[1]!)}` : src;
+}
+function serializeScore() {
+  return (settings.value.audioTracks ?? []).map((t) => ({
+    track: t.name,
+    id: t.id,
+    ...(t.color ? { color: t.color } : {}),
+    ...(t.volume ? { volume: round(t.volume, 1) } : {}),
+    ...(t.pan ? { pan: round(t.pan, 2) } : {}),
+    ...(t.muted ? { muted: true } : {}),
+    ...(t.solo ? { solo: true } : {}),
+    clips: layers.value
+      .filter((l) => l.type === "audio" && l.track === t.id)
+      .sort((a, b) => (a.timing?.in ?? 0) - (b.timing?.in ?? 0))
+      .map((l) => {
+        const v = l.values as Record<string, unknown>;
+        const n = (k: string) => (typeof v[k] === "number" ? (v[k] as number) : 0);
+        const a = l.timing?.in ?? 0, b = l.timing?.out ?? settings.value.duration;
+        const auto = (param: string) => tracks.value.find((tr) => tr.layerId === l.id && tr.paramName === param)?.keys.map((k) => [round(k.time - a), round(k.value, 2)] as [number, number]);
+        const filterFx = (l.audioEffects ?? []).find((fx) => fx.type === "filter");
+        const vol = auto("volume"), flt = filterFx ? auto(`fx:${filterFx.id}:freq`) : undefined;
+        return {
+          id: l.id,
+          sound: soundPath(String(v.src ?? "")),
+          ...(l.name ? { name: l.name } : {}),
+          at: round(a),
+          ...(l.score ? { anchor: l.score.label, offset: round(l.score.offset) } : {}),
+          dur: round(b - a),
+          ...(n("startOffset") ? { start: round(n("startOffset"), 4) } : {}),
+          ...(n("fadeIn") ? { fade_in: round(n("fadeIn")) } : {}),
+          ...(n("fadeOut") ? { fade_out: round(n("fadeOut")) } : {}),
+          ...(n("volume") ? { volume: round(n("volume"), 1) } : {}),
+          ...(n("pan") ? { pan: round(n("pan"), 2) } : {}),
+          ...(n("pitch") ? { pitch: round(n("pitch"), 2) } : {}),
+          ...(v.reverse === true ? { reverse: true } : {}),
+          ...(v.loop === true ? { loop: true } : {}),
+          ...(vol?.length || flt?.length ? { automation: { ...(vol?.length ? { volume: vol } : {}), ...(flt?.length ? { filter: flt } : {}) } } : {}),
+        };
+      }),
+  }));
+}
+let scoreSent = "";
+let scoreBaselineTaken = false;
+let scoreTimer: ReturnType<typeof setTimeout> | null = null;
+const sceneFile = computed(() => (settings.value as { generatedFrom?: string }).generatedFrom ?? null);
+watch(
+  () => [scoreLoaded.value, sceneFile.value && settings.value.audioTracks ? JSON.stringify(serializeScore()) : ""] as const,
+  ([, json]) => {
+    if (import.meta.server || !projectId.value || !sceneFile.value) return;
+    // The first value after loading is what the scene file already has (baseline, also "no score yet").
+    if (!scoreBaselineTaken) {
+      if (!scoreLoaded.value) return;
+      scoreBaselineTaken = true;
+      scoreSent = json;
+      return;
+    }
+    if (!json || json === scoreSent) return;
+    if (scoreTimer) clearTimeout(scoreTimer);
+    scoreTimer = setTimeout(() => {
+      scoreSent = json;
+      void $fetch("/api/scene/score", { method: "POST", body: { projectId: projectId.value, scene: sceneFile.value, score: JSON.parse(json) } }).catch((e) => console.warn("[score] couldn't write the scene file", e));
+    }, 600);
+  },
+  // Immediate: if the comp is already loaded, take the baseline now (else the first edit would become it).
+  { immediate: true },
+);
+// The events the editor sees → the compiler (anchored clips follow the picture). Debounced, only when they change.
+let eventsSent = "";
+watch(
+  () => (soundsOpen.value && sceneFile.value ? JSON.stringify(scoreMarkers.value.map((m) => ({ label: m.label, time: Math.round(m.time * 1000) / 1000 }))) : ""),
+  (json) => {
+    if (!json || json === eventsSent || !projectId.value || !sceneFile.value) return;
+    eventsSent = json;
+    void $fetch("/api/scene/events", { method: "POST", body: { projectId: projectId.value, scene: sceneFile.value, events: JSON.parse(json) } }).catch(() => {});
+  },
+);
+// ---- bake: a scene without `score:` gets the agent's sounds as tracks/clips once (then `score:` is the sound)
+const BAKE_COLORS: Record<string, string> = { Music: "#5bd16b", Transitions: "#f25c5c", Whoosh: "#e8a33a", Click: "#4aa3ff", UI: "#5cf2d8", Impact: "#d85cf2", Riser: "#f2d85c", Sub: "#9b8cff", Foley: "#c8a07a", Texture: "#8a9bb0", FX: "#b0b0b8" };
+function bakeCategory(role: string): string {
+  const r = role.toLowerCase();
+  if (/click|key\.|press|release/.test(r)) return "Click";
+  if (/ui|glitch|blip|logo|tick|mark/.test(r)) return "UI";
+  if (/whoosh|swoosh|swish/.test(r)) return "Whoosh";
+  if (/impact|hit|boom/.test(r)) return "Impact";
+  if (/riser|reverse/.test(r)) return "Riser";
+  if (/sub/.test(r)) return "Sub";
+  if (/foley|page|paper|pen|cards|typing/.test(r)) return "Foley";
+  if (/room|texture|tick|clock|bed/.test(r)) return "Texture";
+  return "FX";
+}
+async function bakeScore() {
+  const entries = await bakeSoundEntries(audioLayers.value, tracks.value, resolveComposition, { frame: settings.value, settings: settings.value });
+  const defs: { id: string; name: string; color?: string }[] = [];
+  const ensure = (name: string) => {
+    const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "track";
+    if (!defs.some((d) => d.id === id)) defs.push({ id, name, color: BAKE_COLORS[name.split(" · ")[0]!] ?? BAKE_COLORS.FX });
+    return id;
+  };
+  const r4 = (n: number) => Math.round(n * 10000) / 10000;
+  // Music + transitions first (top of the Arrangement), then the effects.
+  const next = layers.value.map((l) => {
+    if (l.type !== "audio" || l.track || l.trigger) return l;
+    const n = l.name ?? "";
+    const name = /^Music · /.test(n) ? `Music · ${n.split(" · ").pop()}` : /^(Hit|Riser)/.test(n) ? "Transitions" : "Audio";
+    return { ...l, track: ensure(name) } as LayerInstance;
+  });
+  const clips: LayerInstance[] = [];
+  for (const e of entries) {
+    if (!e.layer.id.startsWith("rule:")) continue;
+    const label = e.layer.name ?? "";
+    const role = /\(([^)]+)\)\s*$/.exec(label)?.[1] ?? label;
+    const natural = (e as unknown as { natural?: number | null }).natural ?? 1;
+    const len = Math.min(Number.isFinite(e.to) ? e.to - e.start : Infinity, natural / (e.rate || 1));
+    const at = Math.max(0, e.start);
+    const vol = (typeof e.layer.values.volume === "number" ? (e.layer.values.volume as number) : 0) + (e.gainDb || 0);
+    clips.push({
+      id: `clip-${Math.random().toString(36).slice(2, 10)}`, type: "audio", name: role.replace(/\.wav$/i, ""), enabled: true, track: ensure(bakeCategory(role)),
+      timing: { in: r4(at), out: r4(Math.max(at + 0.02, e.start + len)) },
+      values: { src: e.src, volume: Math.round(vol * 10) / 10, ...(e.start < 0 ? { startOffset: r4(-e.start * (e.rate || 1)) } : {}), ...(e.rate && e.rate !== 1 ? { pitch: Math.round(12 * Math.log2(e.rate) * 100) / 100 } : {}), ...(e.fadeOutAt != null && Number.isFinite(e.to) ? { fadeOut: r4(Math.max(0, e.to - e.fadeOutAt)) } : {}) },
+    } as LayerInstance);
+  }
+  settings.value = { ...settings.value, audioTracks: defs, soundRules: [] };
+  layers.value = [...next, ...clips];
+  history.record();
+}
+let baking = false;
+watch(
+  () => [soundsOpen.value, scoreLoaded.value, sceneFile.value, (settings.value.audioTracks ?? []).length] as const,
+  async ([open, loaded, scene, n]) => {
+    // Browser only (the page is also rendered on the server, where there's no window/audio).
+    if (import.meta.server || !open || !loaded || !scene || n || baking) return;
+    const rules = (settings.value.soundRules ?? []) as unknown[];
+    if (!rules.length && !layers.value.some((l) => l.type === "audio" && !l.track)) return;
+    baking = true;
+    try {
+      // Wait for the film to be ready (components mounted): cue times come from the components, and a bake before
+      // that missed every cue-triggered sound. Then wait until the event list stops changing.
+      const ready = () => !!(window as unknown as { __shaderlab?: { ready?: () => boolean } }).__shaderlab?.ready?.();
+      for (let i = 0; i < 100 && !ready(); i++) await new Promise((r) => setTimeout(r, 200));
+      let last = -1;
+      for (let i = 0; i < 20 && scoreMarkers.value.length !== last; i++) {
+        last = scoreMarkers.value.length;
+        await new Promise((r) => setTimeout(r, 400));
+      }
+      if ((settings.value.audioTracks ?? []).length) return; // someone (or a drop) made a score meanwhile
+      await bakeScore();
+    } finally {
+      baking = false;
+    }
+  },
+  { immediate: true },
+);
+
+
+
+
 /** The scene's own sounds (agent rules) as hits, for the Arrangement's read-only "Scene sounds" track. */
 const sceneHits = computed(() =>
   soundsOpen.value

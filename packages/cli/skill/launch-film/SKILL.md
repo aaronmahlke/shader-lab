@@ -113,6 +113,7 @@ quick carried-through moves, the camera lives outside the shots, real samples on
 the payoff, final logo hold is intentional.
 
 Sound (details: `docs sound`, "How a human scores it"):
+- **One sound system:** once a scene has `score:` (tracks → clips), that IS the sound for you and for Aaron (the editor writes his edits into it). Edit `score:`, don't add shot `sound:` keys then (`docs scene`, "Score").
 - **Music:** team kits in `~/Documents/Shader Lab/library/music/<kit>` (all 120 BPM, stems of one song; README lists
   mood and what it fits). Pick by the film's MOOD first (most launches are positive: bright kit), variety second;
   arrange it in sections (`docs scene`, "Music kits").

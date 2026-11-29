@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse } from "yaml";
-import type { CameraKey, MeshPoint, Music, MusicArrangement, MusicSection, Pack, Scene, Shot, ShotCamera, SoundRef } from "./types";
+import type { CameraKey, MeshPoint, Music, MusicArrangement, MusicSection, Pack, Scene, ScoreTrack, Shot, ShotCamera, SoundRef } from "./types";
 import { execFileSync } from "node:child_process";
 import { bpmFromName, conformAudio } from "./conform";
 import { ANALYZER_VERSION, analyzeMusic, type MusicAnalysis } from "../music/analyze";
@@ -930,6 +930,20 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     if (m.filter) keyed(m.filter, "filter");
   }
 
+  // ---- score: when the scene has `score:`, it IS the sound (one system for the agent and the editor).
+  let audioTracks: Record<string, unknown>[] | undefined;
+  if (scene.score) {
+    // Drop the old route's sound: rules (shot sounds, clicks, whooshes) and generated audio layers (music, hits).
+    rules.length = 0;
+    const audioIds = new Set(layers.filter((l) => l.type === "audio").map((l) => l.id as string));
+    for (let i = layers.length - 1; i >= 0; i--) if (audioIds.has(layers[i]!.id as string)) layers.splice(i, 1);
+    for (let i = tracks.length - 1; i >= 0; i--) if (audioIds.has(tracks[i]!.layerId as string)) tracks.splice(i, 1);
+    const built = compileScore(scene.score, { project, shots, duration, compId, problems, warnings, dry, events: readEventsCache(project.folder, relative(project.folder, sceneFile)) });
+    audioTracks = built.tracks;
+    layers.push(...built.layers);
+    tracks.push(...built.keys);
+  }
+
   const comp = {
     version: 1,
     layers,
@@ -949,6 +963,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
         { id: "limiter-scene", type: "limiter", enabled: true, params: { ceiling: -1, release: 60 } },
       ],
       soundRules: rules,
+      ...(audioTracks ? { audioTracks } : {}),
       loudnessTarget: scene.film.loudness ?? -14,
       intentionalHolds: shots.filter((s) => s.hold === "intentional").map((s) => [s.start, s.end]),
       generatedFrom: relative(project.folder, sceneFile),
@@ -978,7 +993,9 @@ export function writeCompiled(project: Project, c: Compiled) {
   // The score Aaron made in scoring mode (tracks + their clips + mixer of those tracks) survives every rebuild:
   // carry settings.audioTracks and every layer with a `track` over from the comp on disk.
   const out = join(project.folder, c.file);
-  if (existsSync(out)) {
+  // With `score:` in the scene, the sound comes from there (single source): nothing to carry over.
+  const fromScore = !!(c.comp.settings as { audioTracks?: unknown[] } | undefined)?.audioTracks;
+  if (!fromScore && existsSync(out)) {
     try {
       const prev = JSON.parse(readFileSync(out, "utf8")) as { layers?: { track?: string; id: string }[]; tracks?: { layerId: string }[]; settings?: { audioTracks?: unknown[] } };
       const audioTracks = prev.settings?.audioTracks;
@@ -1000,4 +1017,85 @@ export function writeCompiled(project: Project, c: Compiled) {
   if (existing) Object.assign(existing, { name: c.compName, file: c.file, updatedAt: now });
   else manifest.compositions.push({ id: c.compId, name: c.compName, file: c.file, sortIndex: manifest.compositions.length, createdAt: now, updatedAt: now });
   writeFileSync(f, JSON.stringify(manifest, null, 2));
+}
+
+
+// ---------------------------------------------------------------- score (tracks → clips)
+
+const slugId = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "track";
+
+/** Event times the editor saw last (cue times only exist at runtime): `<project>/.cache/events/<scene>.json`. */
+export function readEventsCache(folder: string, sceneRel: string): { label: string; time: number }[] {
+  const f = join(folder, ".cache", "events", `${sceneRel.replace(/[\\/]/g, "_")}.json`);
+  try {
+    return JSON.parse(readFileSync(f, "utf8")) as { label: string; time: number }[];
+  } catch {
+    return [];
+  }
+}
+
+function compileScore(
+  score: ScoreTrack[],
+  ctx: { project: Project; shots: Placed[]; duration: number; compId: string; problems: Problem[]; warnings: Problem[]; dry: boolean; events: { label: string; time: number }[] },
+): { tracks: Record<string, unknown>[]; layers: Record<string, unknown>[]; keys: Record<string, unknown>[] } {
+  const tracksOut: Record<string, unknown>[] = [];
+  const layersOut: Record<string, unknown>[] = [];
+  const keysOut: Record<string, unknown>[] = [];
+  const COLORS = ["#e8a33a", "#4aa3ff", "#5bd16b", "#d85cf2", "#f25c5c", "#5cf2d8", "#f2d85c", "#9b8cff"];
+  const usedIds = new Set<string>();
+  score.forEach((t, ti) => {
+    const p = `score[${ti}] (${t.track})`;
+    let id = t.id ?? slugId(t.track);
+    while (usedIds.has(id)) id = `${id}-${ti}`;
+    usedIds.add(id);
+    tracksOut.push({ id, name: t.track, color: t.color ?? COLORS[ti % COLORS.length], ...(t.volume != null ? { volume: t.volume } : {}), ...(t.pan != null ? { pan: t.pan } : {}), ...(t.muted ? { muted: true } : {}), ...(t.solo ? { solo: true } : {}) });
+    (t.clips ?? []).forEach((c, ci) => {
+      const cp = `${p}.clips[${ci}]`;
+      // Start: the anchored event (picture timing may have changed) + offset, else `at`.
+      let start: number | null = null;
+      if (c.anchor) {
+        const ev = ctx.events.find((e) => e.label === c.anchor);
+        if (ev) start = ev.time + (c.offset ?? 0);
+      }
+      if (start == null) start = timeOf(c.at, ctx.shots, ctx.duration);
+      if (start == null) return void ctx.problems.push({ path: `${cp}.at`, message: `unknown time/shot "${c.at}"` });
+      const src = ctx.dry ? `file:${c.sound}` : soundFile(ctx.project, null, c.sound, ctx.problems, `${cp}.sound`);
+      if (!src) return;
+      const abs = [resolve(ctx.project.folder, c.sound)].find((x) => existsSync(x));
+      const rate = Math.pow(2, (c.pitch ?? 0) / 12);
+      const natural = c.dur ?? (abs ? Math.max(0.01, (soundLength(abs) - (c.start ?? 0)) / rate) : 1);
+      const lid = c.id ?? sid(ctx.compId, "clip", id, String(ci));
+      const values: Record<string, unknown> = { ...BASE, src, volume: c.volume ?? 0, loop: c.loop ?? false, startOffset: c.start ?? 0 };
+      if (c.pan) values.pan = c.pan;
+      if (c.pitch) values.pitch = c.pitch;
+      if (c.fade_in) values.fadeIn = c.fade_in;
+      if (c.fade_out) values.fadeOut = c.fade_out;
+      if (c.reverse) values.reverse = true;
+      const filterId = `filter-${lid.slice(0, 6)}`;
+      layersOut.push({
+        id: lid, name: c.name ?? basename(c.sound).replace(/\.[^.]+$/, ""), type: "audio", enabled: true, track: id,
+        timing: { in: Math.round(start * 10000) / 10000, out: Math.round((start + natural) * 10000) / 10000 },
+        ...(c.anchor ? { score: { kind: c.anchor.split(/[ ·:]/)[0], label: c.anchor, time: Math.round((start - (c.offset ?? 0)) * 1000) / 1000, offset: c.offset ?? 0 } } : {}),
+        ...(c.automation?.filter?.length ? { audioEffects: [{ id: filterId, type: "filter", enabled: true, params: { mode: 0, freq: 18000, q: 0.7 } }] } : {}),
+        values,
+      });
+      const key = (pts: [number, number][], param: string) =>
+        keysOut.push({ layerId: lid, paramName: param, enabled: true, keys: pts.map(([t, v]) => ({ time: Math.round((start! + t) * 10000) / 10000, value: v, curve: EASES.linear })) });
+      if (c.automation?.volume?.length) key(c.automation.volume, "volume");
+      if (c.automation?.filter?.length) key(c.automation.filter, `fx:${filterId}:freq`);
+    });
+  });
+  return { tracks: tracksOut, layers: layersOut, keys: keysOut };
+}
+
+const lengthCache = new Map<string, number>();
+function soundLength(abs: string): number {
+  const hit = lengthCache.get(abs);
+  if (hit != null) return hit;
+  let n = 1;
+  try {
+    n = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", abs], { encoding: "utf8" }).trim()) || 1;
+  } catch {}
+  lengthCache.set(abs, n);
+  return n;
 }

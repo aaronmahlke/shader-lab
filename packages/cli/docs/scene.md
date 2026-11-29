@@ -70,6 +70,28 @@ behind white UI, a near-white solid with only grain. Write in story.md why this 
 `{ role: foley.typing, dur: 1.6, fade: 0.1 }` stops a sound after 1.6 s with a fade (beds, foley that must end with
 its shot). `pitch: -2` transposes. Typing: put `key.stroke` on a component's keystroke cue (variants rotate).
 
+## Score: the sound as tracks and clips (single source)
+
+`score:` in the scene file IS the film's sound once it exists: the same tracks/clips the editor's Arrangement shows,
+and the editor writes every scoring change back here (you and Aaron edit the same file; `build` overwrites nothing).
+
+```yaml
+score:
+  - track: Whoosh
+    volume: -2
+    clips:
+      - { sound: assets/whoosh-zip.wav, at: Merge box, anchor: "cut · Camera", offset: -0.08, fade_out: 0.1 }
+      - { sound: assets/whoosh-soft.wav, at: 9.5, start: 0.3, dur: 1.2, volume: -3 }
+  - track: Music · pad
+    clips:
+      - { sound: assets/pad.wav, at: 0, dur: 20, automation: { volume: [[0, -70], [4, -11]], filter: [[0, 700], [8, 18000]] } }
+```
+`at`: seconds, a shot name (`Merge box+0.5`) or `bar 9`. `anchor` + `offset`: the picture event the clip belongs to
+(written by the editor); with a known event time the clip follows picture timing changes. Clip fields: `dur`,
+`start` (trim), `fade_in`, `fade_out`, `volume`, `pan`, `pitch`, `reverse`, `loop`, `automation`.
+A scene without `score:` still uses shot `sound:` keys and `music:`; opening it in scoring mode bakes those into
+`score:` once (exact cue times), and from then on edit `score:`.
+
 ## Music kits, arranged (build-up → drop → settle)
 
 A kit is a folder with a `pack.yaml` of `music.*` stems from one song (same tempo/key, whole bars), e.g. the team
