@@ -43,21 +43,21 @@ const loop = computed(() => item.tags.includes("loop"));
       <span v-if="loop" class="shrink-0 text-[10px]" :class="selected ? 'opacity-60' : 'text-[var(--s-dim)]'">loop</span>
     </span>
     <span class="min-w-0 truncate" :class="selected ? 'opacity-70' : 'text-[var(--s-dim)]'">{{ item.family }}</span>
-    <!-- Selected / hovered row: dropdowns (type, pack) replace length · tempo · waveform. -->
-    <span v-if="$slots.actions" class="col-[3/-1] min-w-0 items-center justify-end gap-[4px]" :class="selected ? 'flex' : 'hidden group-hover:flex'" @click.stop @dblclick.stop>
-      <slot name="actions" />
-    </span>
-    <span class="s-num text-right" :class="[selected ? 'opacity-70' : 'text-[var(--s-value)]', $slots.actions && (selected ? 'hidden' : 'group-hover:hidden')]">{{ len }}</span>
-    <span class="s-num truncate text-right" :class="[selected ? 'opacity-70' : 'text-[var(--s-dim)]', $slots.actions && (selected ? 'hidden' : 'group-hover:hidden')]">{{ [item.bpm || null, item.key].filter(Boolean).join(" · ") }}</span>
-    <span class="h-[13px]" :class="[selected ? 'text-[var(--s-select-txt)]' : 'text-[var(--s-txt)]', $slots.actions && (selected ? 'hidden' : 'group-hover:hidden')]">
+    <span class="s-num text-right" :class="selected ? 'opacity-70' : 'text-[var(--s-value)]'">{{ len }}</span>
+    <span class="s-num truncate text-right" :class="selected ? 'opacity-70' : 'text-[var(--s-dim)]'">{{ [item.bpm || null, item.key].filter(Boolean).join(" · ") }}</span>
+    <span class="h-[13px]" :class="selected ? 'text-[var(--s-select-txt)]' : 'text-[var(--s-txt)]'">
       <SoundsWaveform :peaks="peaks" :progress="progress" />
+    </span>
+    <!-- Own column, always visible: type + pack dropdowns (empty cell for kits). -->
+    <span class="flex min-w-0 items-center justify-end gap-[4px]" @click.stop @dblclick.stop>
+      <slot name="actions" />
     </span>
   </div>
 </template>
 
 <style scoped>
 .sound-row {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.55fr) 46px 76px 96px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.5fr) 46px 64px 80px 186px;
   content-visibility: auto;
   contain-intrinsic-size: auto var(--s-row);
 }

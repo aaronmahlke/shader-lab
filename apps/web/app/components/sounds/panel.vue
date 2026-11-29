@@ -712,9 +712,8 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
           @dblclick="pick()"
         >
           <template v-if="it.kind !== 'kit'" #actions>
-            <span v-if="packsOf(it.id).length" class="min-w-0 truncate text-[10px] opacity-70" :title="packsOf(it.id).join(', ')">{{ packsOf(it.id)[0] }}{{ packsOf(it.id).length > 1 ? ` +${packsOf(it.id).length - 1}` : "" }}</span>
-            <div class="w-[92px] shrink-0"><StudioSelect :model-value="it.category" :options="typeOptions" @update:model-value="(t) => setType(it, String(t))" /></div>
-            <div class="w-[86px] shrink-0"><StudioSelect :model-value="undefined" :options="packOptions" placeholder="+ pack" @update:model-value="(p) => intoPack(it, String(p))" /></div>
+            <div class="w-[94px] shrink-0"><StudioSelect :model-value="it.category" :options="typeOptions" @update:model-value="(t) => setType(it, String(t))" /></div>
+            <div class="w-[86px] shrink-0" :title="packsOf(it.id).length ? `In: ${packsOf(it.id).join(', ')}` : 'Add to a pack'"><StudioSelect :model-value="undefined" :options="packOptions" :placeholder="packsOf(it.id).length ? `✓ ${packsOf(it.id).length} pack${packsOf(it.id).length > 1 ? 's' : ''}` : '+ pack'" @update:model-value="(p) => intoPack(it, String(p))" /></div>
           </template>
         </SoundsRow>
       </div>
@@ -762,8 +761,8 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
 </template>
 
 <style scoped>
-/* Narrow panel: hide the BPM/key column of the shared row. */
+/* Panel rows: name · family · length · tempo/key · waveform · type + pack dropdowns (own column, never overlaps). */
 .sounds-panel-list :deep(.sound-row) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.6fr) 42px 0 72px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.45fr) 42px 52px 64px 186px;
 }
 </style>
