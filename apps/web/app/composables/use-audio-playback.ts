@@ -26,6 +26,7 @@ export function audioContext(): AudioContext {
 /** Decoded buffers by src (AudioBuffers work in any context, offline included). */
 const decoded = new Map<string, Promise<AudioBuffer | null>>();
 export function decodeAudio(src: string): Promise<AudioBuffer | null> {
+  if (!src) return Promise.resolve(null);
   let p = decoded.get(src);
   if (!p) {
     p = (isSynthSrc(src)
