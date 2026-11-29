@@ -399,7 +399,8 @@ function playbackTick(now: number) {
   // steps frame by frame as fast as they render (caching them), then returns
   // to real time. Nothing else renders while playing.
   const fc = frameCache;
-  if (fc.has(frame)) {
+  // Sounds panel with a draft video: the picture costs nothing, so playback always runs in real time.
+  if (fc.has(frame) || draftMode.value) {
     fc.buffering.value = false;
     currentTime.value = frame * step;
     audioPlayback.tick(playbackClock, true);
@@ -1401,12 +1402,63 @@ async function toggleSounds() {
   }
   soundsOpen.value = true;
 }
+/**
+ * While the Sounds panel is open the stage shows the film's rendered draft (muted video on the editor's
+ * clock): no live stage rendering, no RAM-preview caching, the machine only does the sound.
+ */
+const soundsDraft = ref<{ url: string; renderedAt: string; stale: boolean } | null>(null);
+const draftVideoRef = ref<HTMLVideoElement | null>(null);
+const draftMode = computed(() => soundsOpen.value && !!soundsDraft.value && !previewing.value);
+watch(
+  [soundsOpen, soundsSession],
+  async ([open, id]) => {
+    if (!open || !id) return void (soundsDraft.value = null);
+    soundsDraft.value = await $fetch<{ url: string; renderedAt: string; stale: boolean } | null>(`/api/sounds/preview/${id}`).catch(() => null);
+  },
+  { immediate: true },
+);
+watch(draftMode, (on) => {
+  frameCache.suspend(on);
+  if (on) {
+    setLiveRenderEnabled(false);
+    componentCapture.pause();
+  } else if (!auditionMode) {
+    setLiveRenderEnabled(!frameCache.showing.value);
+    if (!frameCache.showing.value) componentCapture.resume();
+    requestRender();
+  }
+});
+let draftRaf: number | null = null;
+function draftSync() {
+  draftRaf = requestAnimationFrame(draftSync);
+  const v = draftVideoRef.value;
+  if (!v || !draftMode.value || v.readyState < 1) return;
+  const t = currentTime.value;
+  const running = playing.value || auditionState.phase === "playing";
+  if (running) {
+    // Off by more than a frame: catch up smoothly (rate nudge); a jump (loop wrap, seek): seek.
+    // Seeking on every small drift stalls the video on slow machines and makes it worse.
+    const drift = v.currentTime - t;
+    if (Math.abs(drift) > 0.35) {
+      v.currentTime = t;
+      v.playbackRate = 1;
+    } else v.playbackRate = Math.abs(drift) > 1 / 30 ? Math.min(1.25, Math.max(0.75, 1 - drift * 2)) : 1;
+    if (v.paused) void v.play().catch(() => {});
+  } else {
+    if (!v.paused) v.pause();
+    v.playbackRate = 1;
+    if (Math.abs(v.currentTime - t) > 0.001) v.currentTime = t;
+  }
+}
+onMounted(() => (draftRaf = requestAnimationFrame(draftSync)));
+onBeforeUnmount(() => draftRaf !== null && cancelAnimationFrame(draftRaf));
+
 const soundsEditor = {
   swap: auditionApi.swap,
   loop: (from: number, to: number) => {
     void auditionPlay(from, to, { loop: true });
-    // RAM preview of the loop region: smooth picture from the second time round.
-    void auditionPrefetch(from, to);
+    // No draft video: cache the loop region (smooth picture from the second time round).
+    if (!draftMode.value) void auditionPrefetch(from, to);
   },
   pause: auditionPause,
   resume: auditionResume,
@@ -1499,7 +1551,7 @@ const frameCache = useFrameCache({
   },
   restoreLive: () => {
     seekStageToCompTime(currentTime.value);
-    setLiveRenderEnabled(!auditionMode);
+    setLiveRenderEnabled(!auditionMode && !draftMode.value);
     requestRender();
   },
   playing,
@@ -1512,8 +1564,8 @@ const cachedRanges = computed(() => {
 });
 // Live renders (and live DOM capture) only while the overlay isn't covering the canvas.
 watch(frameCache.showing, (s) => {
-  setLiveRenderEnabled(!s && !auditionMode);
-  if (s || auditionMode) componentCapture.pause();
+  setLiveRenderEnabled(!s && !auditionMode && !draftMode.value);
+  if (s || auditionMode || draftMode.value) componentCapture.pause();
   else componentCapture.resume();
 });
 // Embedded in the sound picker: no background caching (full-quality frames are long tasks that would delay
@@ -3150,6 +3202,16 @@ registerKeyboard({
 
             </div>
 
+            <!-- Sounds panel: the rendered draft instead of the live stage (only the sound is live). -->
+            <video
+              v-if="draftMode && soundsDraft"
+              ref="draftVideoRef"
+              :src="soundsDraft.url"
+              muted
+              playsinline
+              preload="auto"
+              class="absolute inset-x-0 top-0 bottom-[22px] z-[20] size-auto h-[calc(100%-22px)] w-full bg-[var(--s-tile)] object-contain"
+            />
             <!-- Canvas panel footer (AE-style viewer bar): zoom dropdown; split from the canvas by a 2px frame line. -->
             <div
               v-if="!previewing"
@@ -3196,7 +3258,7 @@ registerKeyboard({
           v-if="soundsOpen && soundsSession && !previewing"
           class="w-[400px] shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
         >
-          <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" :session-id="soundsSession" :editor="soundsEditor" @close="toggleSounds" />
+          <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" :session-id="soundsSession" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
         </aside>
 
         <aside

@@ -24,7 +24,12 @@ export type SoundsEditorApi = {
   selectLayer: (id: string) => void;
 };
 
-const { sessionId, editor } = defineProps<{ sessionId: string; editor: SoundsEditorApi }>();
+const { sessionId, editor, draft = null } = defineProps<{
+  sessionId: string;
+  editor: SoundsEditorApi;
+  /** The rendered draft the stage shows while the panel is open (null: live stage). */
+  draft?: { renderedAt: string; stale: boolean } | null;
+}>();
 const emit = defineEmits<{ close: [] }>();
 
 const items = ref<Item[]>([]);
@@ -378,6 +383,13 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
           <span v-if="slot" class="s-num text-[var(--s-dim)]">{{ momentOf(slot).toFixed(2) }}</span>
           <span class="s-num text-[var(--s-dim)]">{{ slotIndex + 1 }}/{{ slots.length }}</span>
           <StudioButton variant="ghost" square aria-label="Next moment" @click="selectSlot(slotIndex + 1)"><StudioIcon name="forward" /></StudioButton>
+        </div>
+        <div class="grid grid-cols-[38px_minmax(0,1fr)] gap-x-[6px] text-[var(--s-dim)]">
+          <span>Picture</span>
+          <span v-if="!draft" class="truncate">live (no draft: run shaderlab sounds to render one)</span>
+          <span v-else class="truncate" :class="draft.stale ? 'text-[var(--s-accent)]' : ''">
+            draft {{ new Date(draft.renderedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) }}{{ draft.stale ? " · picture older than the scene" : "" }}
+          </span>
         </div>
         <div v-if="slot" class="grid grid-cols-[38px_minmax(0,1fr)] gap-x-[6px] text-[var(--s-dim)]">
           <span>Scene</span><span class="truncate text-[var(--s-txt)]">{{ slot.file?.split("/").pop() ?? slot.role }}</span>
