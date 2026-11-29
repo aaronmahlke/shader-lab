@@ -438,42 +438,52 @@ const ROLES: [string, string][] = [
   ["foley.page", "foley"], ["foley.cards", "foley"], ["foley.pen", "foley"], ["foley.typing", "foley"],
   ["perc.loop", "drums"], ["drums.loop", "drums"], ["perc.hit", "drums"], ["room.tone", "texture"], ["texture", "texture"],
 ];
+async function setType(it: Item, t: string) {
+  if (!t || t === it.category) return;
+  await $fetch("/api/sounds/favorites", { method: "POST", body: { id: it.id, setCategory: t } }).catch(() => say("Couldn't save"));
+  items.value = items.value.map((x) => (x.id === it.id ? { ...x, category: t } : x));
+  say(`${it.name} → ${TYPE_LABEL[t] ?? t}`);
+}
 /** T: set what this sound is (the list files it there from now on). */
 function typeMenu() {
   const it = current.value;
   if (!it) return;
-  openMenu(`Type of ${it.name}`, TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] ?? t, hint: t === it.category ? "current" : undefined })), async (t) => {
-    await $fetch("/api/sounds/favorites", { method: "POST", body: { id: it.id, setCategory: t } }).catch(() => say("Couldn't save"));
-    items.value = items.value.map((x) => (x.id === it.id ? { ...x, category: t } : x));
-    say(`${it.name} → ${TYPE_LABEL[t] ?? t}`);
-  });
+  openMenu(`Type of ${it.name}`, TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] ?? t, hint: t === it.category ? "current" : undefined })), (t) => void setType(it, t));
 }
+const NEW_PACK = "__new";
+const typeOptions = TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] ?? t }));
+const packOptions = computed(() => [...packs.value.map((p) => ({ value: p.id, label: p.name })), { value: NEW_PACK, label: "+ New pack…" }]);
+/** Into a pack (or a new one): then choose the role. */
+async function intoPack(it: Item, pid: string) {
+  let id = pid;
+  if (pid === NEW_PACK) {
+    const name = window.prompt("New sound pack name:")?.trim();
+    if (!name) return;
+    const r = await $fetch<{ created: string; packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { create: name } });
+    packs.value = r.packs;
+    id = r.created;
+  }
+  const target = packs.value.find((p) => p.id === id);
+  const cat = it.category;
+  const roles = [...ROLES].sort((a, b) => Number(b[1] === cat) - Number(a[1] === cat));
+  openMenu(`Role in ${target?.name ?? id}`, roles.map(([r, c]) => ({ value: r, label: r, hint: target?.roles[r]?.length ? "replace" : c === cat ? "fits" : undefined })), async (role) => {
+    const r = await $fetch<{ packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { pack: id, role, id: it.id } }).catch(() => null);
+    if (!r) return say("Couldn't save to the pack");
+    packs.value = r.packs;
+    rebuildPicks();
+    void syncSwaps();
+    say(`${it.name} → ${target?.name ?? id} · ${role}`);
+  });
+  await nextTick();
+  rootRef.value?.focus();
+}
+/** Packs (and roles) a sound is already in: shown on the row. */
+const packsOf = (id: string) => packs.value.flatMap((p) => Object.entries(p.roles).filter(([, ids]) => ids.includes(id)).map(([r]) => `${p.name}·${r}`));
 /** B: put this sound into any pack (or a new one) under a role, independent of the current moment. */
 function packMenu() {
   const it = current.value;
   if (!it) return;
-  const NEW = "\u0000new";
-  openMenu(`Into which pack? ${it.name}`, [...packs.value.map((p) => ({ value: p.id, label: p.name, hint: `${Object.keys(p.roles).length} sounds` })), { value: NEW, label: "+ New pack…" }], async (pid) => {
-    let id = pid;
-    if (pid === NEW) {
-      const name = window.prompt("New sound pack name:")?.trim();
-      if (!name) return;
-      const r = await $fetch<{ created: string; packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { create: name } });
-      packs.value = r.packs;
-      id = r.created;
-    }
-    const target = packs.value.find((p) => p.id === id);
-    const cat = it.category;
-    const roles = [...ROLES].sort((a, b) => Number(b[1] === cat) - Number(a[1] === cat));
-    openMenu(`Role in ${target?.name ?? id}`, roles.map(([r, c]) => ({ value: r, label: r, hint: target?.roles[r]?.length ? "replace" : c === cat ? "fits" : undefined })), async (role) => {
-      const r = await $fetch<{ packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { pack: id, role, id: it.id } }).catch(() => null);
-      if (!r) return say("Couldn't save to the pack");
-      packs.value = r.packs;
-      rebuildPicks();
-      void syncSwaps();
-      say(`${it.name} → ${target?.name ?? id} · ${role}`);
-    });
-  });
+  openMenu(`Into which pack? ${it.name}`, packOptions.value.map((o) => ({ ...o, hint: o.value === NEW_PACK ? undefined : `${Object.keys(packs.value.find((p) => p.id === o.value)?.roles ?? {}).length} sounds` })), (pid) => void intoPack(it, pid));
 }
 
 /** X: mark the current sound bad (it disappears, the next one plays). U brings the last one back. */
@@ -700,7 +710,13 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
           :progress="i === cursor ? currentProgress : null"
           @click="cursor = i; listen(true); rootRef?.focus()"
           @dblclick="pick()"
-        />
+        >
+          <template v-if="slot?.kind !== 'music'" #actions>
+            <span v-if="packsOf(it.id).length" class="min-w-0 truncate text-[10px] opacity-70" :title="packsOf(it.id).join(', ')">{{ packsOf(it.id)[0] }}{{ packsOf(it.id).length > 1 ? ` +${packsOf(it.id).length - 1}` : "" }}</span>
+            <div class="w-[92px] shrink-0"><StudioSelect :model-value="it.category" :options="typeOptions" @update:model-value="(t) => setType(it, String(t))" /></div>
+            <div class="w-[86px] shrink-0"><StudioSelect :model-value="undefined" :options="packOptions" placeholder="+ pack" @update:model-value="(p) => intoPack(it, String(p))" /></div>
+          </template>
+        </SoundsRow>
       </div>
       <!-- hints -->
       <div class="flex shrink-0 flex-wrap items-center gap-x-[9px] gap-y-[2px] border-t-2 border-[var(--s-frame)] px-[6px] py-[3px] text-[var(--s-dim)]">

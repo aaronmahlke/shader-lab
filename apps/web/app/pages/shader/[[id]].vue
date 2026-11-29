@@ -1471,6 +1471,24 @@ function draftSync() {
 onMounted(() => (draftRaf = requestAnimationFrame(draftSync)));
 onBeforeUnmount(() => draftRaf !== null && cancelAnimationFrame(draftRaf));
 
+/** Sounds panel width: drag its left edge; remembered. */
+const soundsWidth = ref(560);
+onMounted(() => {
+  const w = Number(localStorage.getItem("sounds.width"));
+  if (w >= 320) soundsWidth.value = w;
+});
+function onSoundsResize(e: PointerEvent) {
+  e.preventDefault();
+  const x0 = e.clientX, w0 = soundsWidth.value;
+  const move = (ev: PointerEvent) => (soundsWidth.value = Math.round(Math.min(window.innerWidth * 0.7, Math.max(320, w0 + (x0 - ev.clientX)))));
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    localStorage.setItem("sounds.width", String(soundsWidth.value));
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
 const soundsEditor = {
   swap: auditionApi.swap,
   solo: auditionApi.solo,
@@ -3280,8 +3298,11 @@ registerKeyboard({
 
         <aside
           v-if="soundsOpen && soundsSession && !previewing"
-          class="w-[400px] shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
+          class="relative shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
+          :style="{ width: `${soundsWidth}px` }"
         >
+          <!-- Drag the left edge to resize (remembered). -->
+          <div class="absolute inset-y-0 left-0 z-30 w-[5px] cursor-col-resize hover:bg-[var(--s-accent)]/40" title="Drag to resize" @pointerdown="onSoundsResize" @dblclick="soundsWidth = 560" />
           <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" :session-id="soundsSession" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
         </aside>
 

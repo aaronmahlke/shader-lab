@@ -32,7 +32,7 @@ const loop = computed(() => item.tags.includes("loop"));
 
 <template>
   <div
-    class="sound-row relative grid h-[var(--s-row)] cursor-default items-center gap-[8px] pr-[6px] pl-[8px] whitespace-nowrap select-none"
+    class="sound-row group relative grid h-[var(--s-row)] cursor-default items-center gap-[8px] pr-[6px] pl-[8px] whitespace-nowrap select-none"
     :class="selected ? 'bg-[var(--s-select)] text-[var(--s-select-txt)]' : 'text-[var(--s-txt)] hover:bg-[var(--s-inset-hover)]'"
   >
     <span v-if="picked" class="absolute inset-y-0 left-0 w-[3px] bg-[var(--s-accent)]" />
@@ -43,9 +43,13 @@ const loop = computed(() => item.tags.includes("loop"));
       <span v-if="loop" class="shrink-0 text-[10px]" :class="selected ? 'opacity-60' : 'text-[var(--s-dim)]'">loop</span>
     </span>
     <span class="min-w-0 truncate" :class="selected ? 'opacity-70' : 'text-[var(--s-dim)]'">{{ item.family }}</span>
-    <span class="s-num text-right" :class="selected ? 'opacity-70' : 'text-[var(--s-value)]'">{{ len }}</span>
-    <span class="s-num truncate text-right" :class="selected ? 'opacity-70' : 'text-[var(--s-dim)]'">{{ [item.bpm || null, item.key].filter(Boolean).join(" · ") }}</span>
-    <span class="h-[13px]" :class="selected ? 'text-[var(--s-select-txt)]' : 'text-[var(--s-txt)]'">
+    <!-- Selected / hovered row: dropdowns (type, pack) replace length · tempo · waveform. -->
+    <span v-if="$slots.actions" class="col-[3/-1] min-w-0 items-center justify-end gap-[4px]" :class="selected ? 'flex' : 'hidden group-hover:flex'" @click.stop @dblclick.stop>
+      <slot name="actions" />
+    </span>
+    <span class="s-num text-right" :class="[selected ? 'opacity-70' : 'text-[var(--s-value)]', $slots.actions && (selected ? 'hidden' : 'group-hover:hidden')]">{{ len }}</span>
+    <span class="s-num truncate text-right" :class="[selected ? 'opacity-70' : 'text-[var(--s-dim)]', $slots.actions && (selected ? 'hidden' : 'group-hover:hidden')]">{{ [item.bpm || null, item.key].filter(Boolean).join(" · ") }}</span>
+    <span class="h-[13px]" :class="[selected ? 'text-[var(--s-select-txt)]' : 'text-[var(--s-txt)]', $slots.actions && (selected ? 'hidden' : 'group-hover:hidden')]">
       <SoundsWaveform :peaks="peaks" :progress="progress" />
     </span>
   </div>
