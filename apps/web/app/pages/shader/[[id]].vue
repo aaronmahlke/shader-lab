@@ -1505,7 +1505,8 @@ function onSoundsResize(e: PointerEvent) {
 // ---- scoring mode: picture events as markers (snap targets) + what each clip belongs to
 type ScoreMarker = { time: number; kind: "cut" | "click" | "cue" | "move" | "word" | "in"; label: string };
 const scoreMarkers = computed<ScoreMarker[]>(() => {
-  if (!soundsOpen.value) return [];
+  // Scene comps always (anchored clips follow the picture via these times), others only while scoring.
+  if (!soundsOpen.value && !sceneFile.value) return [];
   let evs: ReturnType<typeof collectCompEvents> = [];
   try {
     evs = collectCompEvents({ version: 1, layers: layers.value, lfos: lfos.value, assignments: assignments.value, settings: settings.value, tracks: tracks.value }, { resolveComposition, frame: settings.value });
@@ -1580,7 +1581,7 @@ const sceneFile = computed(() => (settings.value as { generatedFrom?: string }).
 // The events the editor sees → the compiler (anchored clips follow the picture). Debounced, only when they change.
 let eventsSent = "";
 watch(
-  () => (soundsOpen.value && sceneFile.value ? JSON.stringify(scoreMarkers.value.map((m) => ({ label: m.label, time: Math.round(m.time * 1000) / 1000 }))) : ""),
+  () => (sceneFile.value && scoreLoaded.value ? JSON.stringify(scoreMarkers.value.map((m) => ({ label: m.label, time: Math.round(m.time * 1000) / 1000 }))) : ""),
   (json) => {
     if (!json || json === eventsSent || !projectId.value || !sceneFile.value) return;
     eventsSent = json;
@@ -1638,7 +1639,7 @@ async function bakeScore() {
 }
 let baking = false;
 watch(
-  () => [soundsOpen.value, scoreLoaded.value, sceneFile.value, (settings.value.audioTracks ?? []).length] as const,
+  () => [true, scoreLoaded.value, sceneFile.value, (settings.value.audioTracks ?? []).length] as const,
   async ([open, loaded, scene, n]) => {
     // Browser only (the page is also rendered on the server, where there's no window/audio).
     if (import.meta.server || !open || !loaded || !scene || n || baking) return;

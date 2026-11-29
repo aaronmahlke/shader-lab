@@ -606,6 +606,9 @@ const slotOffset = (slot: { key: string; offset: number }) => (slotDrag.value?.k
 // ---- scoring mode: Ableton-like tracks
 const audioTracks = computed(() => settings.audioTracks ?? []);
 const audioTrackIds = computed(() => new Set(audioTracks.value.map((t) => t.id)));
+/** Sound tracks show in every view (one world): one row per track with its clips, compact outside scoring. */
+const trackRows = computed(() => audioTracks.value.length > 0);
+const trackRowH = (t: { height?: number }) => (scoring ? (t.height ?? 40) : 26);
 const clipsOn = (trackId: string) => layers.value.filter((l) => l.type === "audio" && l.track === trackId);
 const trackDropKey = ref<string | null>(null);
 /** Track volume: drag the dB value left/right (⇧ fine), double-click resets to 0. */
@@ -2206,7 +2209,7 @@ const soundRowTargets = computed(() => new Set(soundLanes.flatMap((l) => l.slots
 function layerMatchesSearch(layer: LayerInstance): boolean {
   if ((scoring || soundLanes.length) && (layer.type !== "audio" || soundRowTargets.value.has(layer.id))) return false;
   // Clips on a track are drawn inside their track row.
-  if (scoring && layer.track && audioTrackIds.value.has(layer.track)) return false;
+  if (trackRows.value && layer.track && audioTrackIds.value.has(layer.track)) return false;
   const q = search.value.trim().toLowerCase();
   if (!q) return true;
   return layerLabel(layer).toLowerCase().includes(q) || layer.type.toLowerCase().includes(q);
@@ -2994,46 +2997,6 @@ function selectAllLayers() {
           />
           <div ref="layerListRef" class="min-h-full" @click.self="clearSelection">
             <!-- Scoring mode: Ableton-like tracks (header: mute, solo, name), then "drop for a new track". -->
-            <template v-if="scoring">
-              <div
-                v-for="t in audioTracks"
-                :key="`th-${t.id}`"
-                class="flex w-full cursor-default items-center gap-[4px] border-b border-[var(--s-frame)] bg-[var(--s-tile)] px-1 select-none"
-                :style="{ height: `${t.height ?? 40}px` }"
-                @dragover.prevent="trackDropKey = t.id"
-                @dragleave="trackDropKey === t.id && (trackDropKey = null)"
-                @drop.prevent="onTrackDrop($event, t.id)"
-              >
-                <span class="flex w-[60px] shrink-0 items-center gap-[2px]">
-                  <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.muted ? 'bg-[#e8a33a] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Mute" @click.stop="emit('update-track', t.id, { muted: !t.muted })">M</button>
-                  <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Solo (⌘-click adds)" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
-                </span>
-                <span class="h-[60%] w-[3px] shrink-0 rounded-full" :style="{ background: t.color ?? 'var(--s-accent)' }" />
-                <span class="min-w-0 flex-1 truncate px-1 text-[var(--s-bright)]" title="Double-click to rename" @dblclick.stop="renameTrack(t)">{{ t.name }}</span>
-                <span
-                  class="s-num w-[52px] shrink-0 cursor-ew-resize rounded-[2px] bg-[var(--s-inset)] px-[4px] text-right text-[var(--s-txt)]"
-                  title="Track volume: drag (⇧ fine), double-click = 0 dB"
-                  @pointerdown="onTrackVolumeDown(t, $event)"
-                  @dblclick.stop="emit('update-track', t.id, { volume: 0 })"
-                >{{ (t.volume ?? 0) > 0 ? "+" : "" }}{{ (t.volume ?? 0).toFixed(1) }}</span>
-                <span class="s-num w-[16px] shrink-0 text-right text-[var(--s-dim)]">{{ clipsOn(t.id).length }}</span>
-              </div>
-              <!-- The scene's own sounds (the agent's): one row, mute to score over silence. -->
-              <div class="flex w-full items-center gap-[4px] border-b border-[var(--s-frame)] bg-[var(--s-tile)] px-1 text-[var(--s-dim)] select-none" :style="{ height: '24px' }">
-                <span class="flex w-[60px] shrink-0 items-center">
-                  <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="sceneSoundsMuted ? 'bg-[#e8a33a] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Mute the scene's own sounds" @click.stop="emit('toggle-scene-sounds')">M</button>
-                </span>
-                <span class="min-w-0 flex-1 truncate px-1">Scene sounds (agent){{ sceneSoundsMuted ? " · muted" : "" }}</span>
-              </div>
-              <div
-                class="flex w-full items-center gap-[6px] border-b border-dashed border-[var(--s-frame)] px-[66px] text-[var(--s-dim)] select-none"
-                :class="trackDropKey === '__new' && 'bg-[var(--s-accent)]/15 text-[var(--s-bright)]'"
-                :style="{ height: '32px' }"
-                @dragover.prevent="trackDropKey = '__new'"
-                @dragleave="trackDropKey === '__new' && (trackDropKey = null)"
-                @drop.prevent="onTrackDrop($event, null)"
-              >+ Drop a sound here for a new track</div>
-            </template>
             <!-- Sound mode: one row per sound moment (same row as a layer; click = select, drop a sound on it). -->
             <div
               v-for="r in soundRows"
@@ -3314,6 +3277,40 @@ function selectAllLayers() {
                 </div>
               </div>
             </div>
+            <template v-if="trackRows">
+              <div
+                v-for="t in audioTracks"
+                :key="`th-${t.id}`"
+                class="flex w-full cursor-default items-center gap-[4px] border-b border-[var(--s-frame)] bg-[var(--s-tile)] px-1 select-none"
+                :style="{ height: `${trackRowH(t)}px` }"
+                @dragover.prevent="trackDropKey = t.id"
+                @dragleave="trackDropKey === t.id && (trackDropKey = null)"
+                @drop.prevent="onTrackDrop($event, t.id)"
+              >
+                <span class="flex w-[60px] shrink-0 items-center gap-[2px]">
+                  <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.muted ? 'bg-[#e8a33a] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Mute" @click.stop="emit('update-track', t.id, { muted: !t.muted })">M</button>
+                  <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Solo (⌘-click adds)" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
+                </span>
+                <span class="h-[60%] w-[3px] shrink-0 rounded-full" :style="{ background: t.color ?? 'var(--s-accent)' }" />
+                <span class="min-w-0 flex-1 truncate px-1 text-[var(--s-bright)]" title="Double-click to rename" @dblclick.stop="renameTrack(t)">{{ t.name }}</span>
+                <span
+                  class="s-num w-[52px] shrink-0 cursor-ew-resize rounded-[2px] bg-[var(--s-inset)] px-[4px] text-right text-[var(--s-txt)]"
+                  title="Track volume: drag (⇧ fine), double-click = 0 dB"
+                  @pointerdown="onTrackVolumeDown(t, $event)"
+                  @dblclick.stop="emit('update-track', t.id, { volume: 0 })"
+                >{{ (t.volume ?? 0) > 0 ? "+" : "" }}{{ (t.volume ?? 0).toFixed(1) }}</span>
+                <span class="s-num w-[16px] shrink-0 text-right text-[var(--s-dim)]">{{ clipsOn(t.id).length }}</span>
+              </div>
+              <div
+                v-if="scoring"
+                class="flex w-full items-center gap-[6px] border-b border-dashed border-[var(--s-frame)] px-[66px] text-[var(--s-dim)] select-none"
+                :class="trackDropKey === '__new' && 'bg-[var(--s-accent)]/15 text-[var(--s-bright)]'"
+                :style="{ height: '32px' }"
+                @dragover.prevent="trackDropKey = '__new'"
+                @dragleave="trackDropKey === '__new' && (trackDropKey = null)"
+                @drop.prevent="onTrackDrop($event, null)"
+              >+ Drop a sound here for a new track</div>
+            </template>
             <div v-if="modulatorEntries.length" class="border-t border-[var(--s-frame)]">
               <div class="flex h-7 items-center gap-1 border-b border-[var(--s-frame)] bg-[var(--s-tile)] px-1 select-none">
                 <button
@@ -3459,53 +3456,6 @@ function selectAllLayers() {
             @pointerdown="onTracksMarqueePointerDown"
           >
             <div class="min-h-full">
-              <template v-if="scoring">
-                <div
-                  v-for="t in audioTracks"
-                  :key="`tt-${t.id}`"
-                  class="relative border-b border-[var(--s-frame)] bg-[var(--s-inset)]"
-                  :class="trackDropKey === t.id && 'ring-1 ring-inset ring-[var(--s-accent)]'"
-                  :style="{ height: `${t.height ?? 40}px` }"
-                  @dragover.prevent="trackDropKey = t.id"
-                  @dragleave="trackDropKey === t.id && (trackDropKey = null)"
-                  @drop.prevent="onTrackDrop($event, t.id)"
-                >
-                  <div
-                    v-for="clip in clipsOn(t.id)"
-                    :key="`clip-${clip.id}`"
-                    class="group/bar absolute inset-y-[2px] cursor-default overflow-hidden rounded-[2px] transition-colors"
-                    :class="selectedLayerIds.has(clip.id) ? 'bg-[var(--s-fill)] ring-1 ring-inset ring-[var(--s-select)]' : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
-                    :style="layerBarStyle(clip)"
-                    :title="`${clip.name ?? 'clip'} · ${layerInPoint(clip).toFixed(2)}s – ${layerOutPoint(clip).toFixed(2)}s`"
-                    @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'move', $event)"
-                  >
-                    <svg v-if="waveformPath(clip)" class="pointer-events-none absolute inset-x-0 top-[12px] bottom-[2px] h-[calc(100%-14px)] w-full" :viewBox="`0 -1 ${waveformPath(clip)!.seconds} 2`" preserveAspectRatio="none" aria-hidden="true">
-                      <path :d="waveformPath(clip)!.d" fill="rgb(255 255 255 / 0.5)" />
-                    </svg>
-                    <span class="pointer-events-none absolute top-0 left-[4px] max-w-full truncate pr-[4px] text-[10px] leading-[12px] text-[var(--s-bright)]">{{ clip.name }}</span>
-                    <!-- What this clip belongs to (recorded for the rules). -->
-                    <span v-if="clip.score" class="pointer-events-none absolute bottom-[1px] left-[4px] rounded-[2px] bg-black/50 px-[3px] text-[9px] leading-[11px] text-[var(--s-bright)]" :title="clip.score.label">{{ clip.score.kind }}{{ clip.score.offset ? ` ${clip.score.offset > 0 ? "+" : ""}${Math.round(clip.score.offset * 1000)}ms` : "" }}</span>
-                    <!-- Fade shapes + handles (top corners). -->
-                    <svg class="pointer-events-none absolute inset-0 h-full w-full" preserveAspectRatio="none" :viewBox="`0 0 ${Math.max(1e-3, layerOutPoint(clip) - layerInPoint(clip))} 1`" aria-hidden="true">
-                      <polygon v-if="fadeOf(clip, 'fadeIn')" :points="`0,0 ${fadeOf(clip, 'fadeIn')},0 0,1`" fill="rgb(0 0 0 / 0.35)" />
-                      <polygon v-if="fadeOf(clip, 'fadeOut')" :points="`${layerOutPoint(clip) - layerInPoint(clip) - fadeOf(clip, 'fadeOut')},0 ${layerOutPoint(clip) - layerInPoint(clip)},0 ${layerOutPoint(clip) - layerInPoint(clip)},1`" fill="rgb(0 0 0 / 0.35)" />
-                    </svg>
-                    <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ left: `${Math.max(0, fadeOf(clip, 'fadeIn') * pxPerSecond - 3)}px` }" title="Fade in" @pointerdown="onFadeHandleDown(clip, 'fadeIn', $event)" />
-                    <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ right: `${Math.max(0, fadeOf(clip, 'fadeOut') * pxPerSecond - 3)}px` }" title="Fade out" @pointerdown="onFadeHandleDown(clip, 'fadeOut', $event)" />
-                    <div class="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'in', $event)" />
-                    <div class="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'out', $event)" />
-                  </div>
-                </div>
-                <div class="relative border-b border-[var(--s-frame)] bg-[var(--s-inset)]" :class="sceneSoundsMuted && 'opacity-40'" :style="{ height: '24px' }" />
-                <div
-                  class="relative border-b border-dashed border-[var(--s-frame)]"
-                  :class="trackDropKey === '__new' && 'bg-[var(--s-accent)]/15'"
-                  :style="{ height: '32px' }"
-                  @dragover.prevent="trackDropKey = '__new'"
-                  @dragleave="trackDropKey === '__new' && (trackDropKey = null)"
-                  @drop.prevent="onTrackDrop($event, null)"
-                />
-              </template>
               <div
                 v-for="r in soundRows"
                 :key="`st-${r.key}`"
@@ -3652,6 +3602,53 @@ function selectAllLayers() {
                   />
                 </div>
               </div>
+              <template v-if="trackRows">
+                <div
+                  v-for="t in audioTracks"
+                  :key="`tt-${t.id}`"
+                  class="relative border-b border-[var(--s-frame)] bg-[var(--s-inset)]"
+                  :class="trackDropKey === t.id && 'ring-1 ring-inset ring-[var(--s-accent)]'"
+                  :style="{ height: `${trackRowH(t)}px` }"
+                  @dragover.prevent="trackDropKey = t.id"
+                  @dragleave="trackDropKey === t.id && (trackDropKey = null)"
+                  @drop.prevent="onTrackDrop($event, t.id)"
+                >
+                  <div
+                    v-for="clip in clipsOn(t.id)"
+                    :key="`clip-${clip.id}`"
+                    class="group/bar absolute inset-y-[2px] cursor-default overflow-hidden rounded-[2px] transition-colors"
+                    :class="selectedLayerIds.has(clip.id) ? 'bg-[var(--s-fill)] ring-1 ring-inset ring-[var(--s-select)]' : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
+                    :style="layerBarStyle(clip)"
+                    :title="`${clip.name ?? 'clip'} · ${layerInPoint(clip).toFixed(2)}s – ${layerOutPoint(clip).toFixed(2)}s`"
+                    @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'move', $event)"
+                  >
+                    <svg v-if="waveformPath(clip)" class="pointer-events-none absolute inset-x-0 top-[12px] bottom-[2px] h-[calc(100%-14px)] w-full" :viewBox="`0 -1 ${waveformPath(clip)!.seconds} 2`" preserveAspectRatio="none" aria-hidden="true">
+                      <path :d="waveformPath(clip)!.d" fill="rgb(255 255 255 / 0.5)" />
+                    </svg>
+                    <span class="pointer-events-none absolute top-0 left-[4px] max-w-full truncate pr-[4px] text-[10px] leading-[12px] text-[var(--s-bright)]">{{ clip.name }}</span>
+                    <!-- What this clip belongs to (recorded for the rules). -->
+                    <span v-if="clip.score" class="pointer-events-none absolute bottom-[1px] left-[4px] rounded-[2px] bg-black/50 px-[3px] text-[9px] leading-[11px] text-[var(--s-bright)]" :title="clip.score.label">{{ clip.score.kind }}{{ clip.score.offset ? ` ${clip.score.offset > 0 ? "+" : ""}${Math.round(clip.score.offset * 1000)}ms` : "" }}</span>
+                    <!-- Fade shapes + handles (top corners). -->
+                    <svg class="pointer-events-none absolute inset-0 h-full w-full" preserveAspectRatio="none" :viewBox="`0 0 ${Math.max(1e-3, layerOutPoint(clip) - layerInPoint(clip))} 1`" aria-hidden="true">
+                      <polygon v-if="fadeOf(clip, 'fadeIn')" :points="`0,0 ${fadeOf(clip, 'fadeIn')},0 0,1`" fill="rgb(0 0 0 / 0.35)" />
+                      <polygon v-if="fadeOf(clip, 'fadeOut')" :points="`${layerOutPoint(clip) - layerInPoint(clip) - fadeOf(clip, 'fadeOut')},0 ${layerOutPoint(clip) - layerInPoint(clip)},0 ${layerOutPoint(clip) - layerInPoint(clip)},1`" fill="rgb(0 0 0 / 0.35)" />
+                    </svg>
+                    <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ left: `${Math.max(0, fadeOf(clip, 'fadeIn') * pxPerSecond - 3)}px` }" title="Fade in" @pointerdown="onFadeHandleDown(clip, 'fadeIn', $event)" />
+                    <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ right: `${Math.max(0, fadeOf(clip, 'fadeOut') * pxPerSecond - 3)}px` }" title="Fade out" @pointerdown="onFadeHandleDown(clip, 'fadeOut', $event)" />
+                    <div class="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'in', $event)" />
+                    <div class="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'out', $event)" />
+                  </div>
+                </div>
+                <div
+                  v-if="scoring"
+                  class="relative border-b border-dashed border-[var(--s-frame)]"
+                  :class="trackDropKey === '__new' && 'bg-[var(--s-accent)]/15'"
+                  :style="{ height: '32px' }"
+                  @dragover.prevent="trackDropKey = '__new'"
+                  @dragleave="trackDropKey === '__new' && (trackDropKey = null)"
+                  @drop.prevent="onTrackDrop($event, null)"
+                />
+              </template>
               <div v-if="modulatorEntries.length" class="border-t border-[var(--s-frame)]">
                 <div class="relative h-7 border-b border-[var(--s-frame)] bg-[var(--s-inset)]" />
                 <template v-if="modGroupOpen">
