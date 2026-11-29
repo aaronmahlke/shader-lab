@@ -138,6 +138,8 @@ onMounted(async () => {
     requestVisiblePeaks();
     rootRef.value?.focus();
     rebuildPicks();
+    await nextTick();
+    if (slot.value) (cursorToSlotSound(slot.value), scrollToCursor());
     void syncSwaps();
   } catch (e) {
     loadError.value = (e as { statusMessage?: string }).statusMessage ?? String(e);
@@ -426,6 +428,21 @@ function move(d: number, repeat: boolean) {
   moveTimer = setTimeout(() => void listen(true), repeat ? 140 : 0);
 }
 
+/** Put the list on the sound that's IN this moment: the pick, else the scene's own sound (or the film's kit). */
+function cursorToSlotSound(s: Slot) {
+  // The list jumps to the sound that's IN this moment: the pick, else the scene's own sound (same file).
+  const pid = picks.value[s.key];
+  let at = pid ? list.value.findIndex((x) => x.id === pid) : -1;
+  if (at < 0 && s.kind === "music") {
+    // The film's own kit (the base music): its folder name.
+    const kit = (session.value?.music?.kit ?? s.file ?? "").split("/").filter(Boolean).pop();
+    if (kit) at = list.value.findIndex((x) => x.kind === "kit" && (x.path?.split("/").filter(Boolean).pop() === kit || x.name === kit));
+  } else if (at < 0 && s.file) {
+    const st = stemOf(s.file);
+    at = list.value.findIndex((x) => !!x.path && stemOf(x.path) === st);
+  }
+  cursor.value = at >= 0 ? at : Math.min(memory.get(s.key) ?? 0, Math.max(0, list.value.length - 1));
+}
 watch(slotIndex, (i, prev) => {
   if (prev != null && slots.value[prev]) memory.set(slots.value[prev]!.key, cursor.value);
   family.value = null;
@@ -433,18 +450,7 @@ watch(slotIndex, (i, prev) => {
     const s = slot.value;
     if (!s) return;
     if (s.kind === "layer") editor.selectLayer(s.target);
-    // The list jumps to the sound that's IN this moment: the pick, else the scene's own sound (same file).
-    const pid = picks.value[s.key];
-    let at = pid ? list.value.findIndex((x) => x.id === pid) : -1;
-    if (at < 0 && s.kind === "music") {
-      // The film's own kit (the base music): its folder name.
-      const kit = (session.value?.music?.kit ?? s.file ?? "").split("/").filter(Boolean).pop();
-      if (kit) at = list.value.findIndex((x) => x.kind === "kit" && (x.path?.split("/").filter(Boolean).pop() === kit || x.name === kit));
-    } else if (at < 0 && s.file) {
-      const st = stemOf(s.file);
-      at = list.value.findIndex((x) => !!x.path && stemOf(x.path) === st);
-    }
-    cursor.value = at >= 0 ? at : Math.min(memory.get(s.key) ?? 0, Math.max(0, list.value.length - 1));
+    cursorToSlotSound(s);
     scrollToCursor();
     moments.value = editor.moments();
     browsing.value = false;
