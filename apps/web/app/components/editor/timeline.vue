@@ -225,9 +225,11 @@ const playing = defineModel<boolean>("playing", { required: true });
 const pxPerSecond = defineModel<number>("pxPerSecond", { default: DEFAULT_PX_PER_SECOND });
 const snapping = defineModel<boolean>("snapping", { default: true });
 
-const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false } = defineProps<{
+const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false, eventMarkers = [] } = defineProps<{
   /** Scoring mode: Ableton-like audio tracks (settings.audioTracks) with their clips on top; visual layers hidden. */
   scoring?: boolean;
+  /** Scoring mode: picture events (cuts, clicks, cues, moves, words) shown in the ruler; clips snap to them. */
+  eventMarkers?: { time: number; kind: string; label: string }[];
   /** Sound mode: one lane per kind, a slot per trigger moment (drag sounds in, drag slots for offset). */
   soundLanes?: { name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; src?: string | null; selected?: boolean; picked?: boolean; music?: boolean; target?: string; soloed?: boolean }[] }[];
   settings: CompositionSettings;
@@ -603,6 +605,28 @@ const audioTracks = computed(() => settings.audioTracks ?? []);
 const audioTrackIds = computed(() => new Set(audioTracks.value.map((t) => t.id)));
 const clipsOn = (trackId: string) => layers.value.filter((l) => l.type === "audio" && l.track === trackId);
 const trackDropKey = ref<string | null>(null);
+/** Clip fades like Ableton: drag the handle at a top corner; the fade shape is drawn on the clip. */
+const fadeOf = (clip: LayerInstance, k: "fadeIn" | "fadeOut") => (typeof clip.values[k] === "number" ? (clip.values[k] as number) : 0);
+function onFadeHandleDown(clip: LayerInstance, k: "fadeIn" | "fadeOut", e: PointerEvent) {
+  e.stopPropagation();
+  e.preventDefault();
+  const x0 = e.clientX;
+  const f0 = fadeOf(clip, k);
+  const len = layerOutPoint(clip) - layerInPoint(clip);
+  history?.beginGesture();
+  const move = (ev: PointerEvent) => {
+    const d = (ev.clientX - x0) / pxPerSecond.value;
+    const next = Math.max(0, Math.min(len, f0 + (k === "fadeIn" ? d : -d)));
+    layers.value = layers.value.map((l) => (l.id === clip.id ? { ...l, values: { ...l.values, [k]: Math.round(next * 1000) / 1000 } } : l));
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    history?.commitGesture();
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
 /** A sound dropped on a track row (or the "new track" row): the time is where it was dropped. */
 function onTrackDrop(e: DragEvent, trackId: string | null) {
   trackDropKey.value = null;
@@ -610,7 +634,13 @@ function onTrackDrop(e: DragEvent, trackId: string | null) {
   if (!id) return;
   const row = e.currentTarget as HTMLElement;
   const x = e.clientX - row.getBoundingClientRect().left;
-  const time = Math.max(0, Math.min(settings.duration, Math.round((x / pxPerSecond.value) * settings.fps) / settings.fps));
+  let time = Math.max(0, Math.min(settings.duration, Math.round((x / pxPerSecond.value) * settings.fps) / settings.fps));
+  // Dropped near a picture event: snap onto it.
+  const near = eventMarkers.reduce<{ t: number; d: number } | null>((b, m) => {
+    const d = Math.abs(m.time - time);
+    return d * pxPerSecond.value <= 8 && (!b || d < b.d) ? { t: m.time, d } : b;
+  }, null);
+  if (near && snapping.value) time = near.t;
   emit("drop-clip", trackId, time, id);
 }
 
@@ -669,24 +699,29 @@ function waveformPath(layer: LayerInstance): { d: string; seconds: number } | nu
   if (layer.type !== "audio" || typeof layer.values.src !== "string" || !layer.values.src) return null;
   const version = peaksVersion.value;
   const seconds = Math.max(1e-3, layerOutPoint(layer) - layerInPoint(layer));
-  const key = `${version}|${seconds.toFixed(3)}|${layer.values.src}`;
+  // Trimmed clips (start offset) and pitched ones (rate) show the part of the sound that actually plays.
+  const rate = Math.pow(2, (typeof layer.values.pitch === "number" ? layer.values.pitch : 0) / 12);
+  const skip = typeof layer.values.startOffset === "number" ? layer.values.startOffset : 0;
+  const key = `${version}|${seconds.toFixed(3)}|${skip.toFixed(3)}|${rate.toFixed(3)}|${layer.values.src}`;
   if (waveformCache.has(key)) return waveformCache.get(key)!;
-  const built = buildWaveformPath(layer.values.src, seconds);
+  const built = buildWaveformPath(layer.values.src, seconds, skip, rate);
   if (waveformCache.size > 400) waveformCache.clear();
   waveformCache.set(key, built);
   return built;
 }
-function buildWaveformPath(src: string, seconds: number): { d: string; seconds: number } | null {
+function buildWaveformPath(src: string, seconds: number, skip = 0, rate = 1): { d: string; seconds: number } | null {
   const p = waveformPeaks(src);
   if (!p) return null;
-  const n = Math.min(p.length, Math.ceil(seconds * PEAKS_PER_SECOND));
+  const first = Math.floor(skip * PEAKS_PER_SECOND);
+  // Clip time t plays source time skip + t·rate.
+  const n = Math.min(Math.floor((p.length - first) / rate), Math.ceil(seconds * PEAKS_PER_SECOND));
   if (n < 2) return null;
   const k = 1 / PEAKS_PER_SECOND;
   let top = "";
   let bottom = "";
   for (let i = 0; i < n; i++) {
     const x = (i * k).toFixed(3);
-    const v = Math.min(1, p[i]!).toFixed(3);
+    const v = Math.min(1, p[first + Math.floor(i * rate)] ?? 0).toFixed(3);
     top += `${i ? "L" : "M"}${x} -${v}`;
     bottom = `L${x} ${v}` + bottom;
   }
@@ -2450,6 +2485,9 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
   const startIn = layerInPoint(layer);
   const startOut = layerOutPoint(layer);
   const frame = 1 / settings.fps;
+  // Audio clips: trimming the start cuts into the sound (Ableton), the sound itself stays in place.
+  const startSkip = typeof layer.values.startOffset === "number" ? layer.values.startOffset : 0;
+  const clipRate = Math.pow(2, (typeof layer.values.pitch === "number" ? layer.values.pitch : 0) / 12);
   let dragging = false;
 
   // Moving a bar moves every selected bar together; trims stay on the pressed layer.
@@ -2470,6 +2508,8 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
     ),
     // BPM grid: layer edges snap to beats too.
     ...beatTimes(settings, settings.duration).map((b) => b.time),
+    // Scoring: picture events (cuts, clicks, cues…): a clip snapped to one belongs to it.
+    ...eventMarkers.map((m) => m.time),
   ];
   const snapThreshold = () => TIMELINE_SNAP_THRESHOLD_PX / pxPerSecond.value;
   const snapRelease = () => TIMELINE_SNAP_RELEASE_PX / pxPerSecond.value;
@@ -2557,7 +2597,15 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
         Math.min(nextIn, startOut - frame, settings.duration - frame),
       );
       if (clamped !== nextIn) guide = null;
-      writeLayerTiming(layer, clamped, startOut);
+      if (layer.type === "audio") {
+        // Not before the sound's own start (offset 0).
+        const minIn = startIn - startSkip / clipRate;
+        const inAt = Math.max(clamped, minIn);
+        writeLayerTiming(layer, inAt, startOut);
+        const skip = Math.max(0, startSkip + (inAt - startIn) * clipRate);
+        // In place, like writeLayerTiming (replacing the object would detach the next drag step).
+        layer.values = { ...layer.values, startOffset: Math.round(skip * 10000) / 10000 };
+      } else writeLayerTiming(layer, clamped, startOut);
     } else {
       let nextOut = snapTime(startOut + deltaTime);
       if (snapActive) {
@@ -2820,6 +2868,15 @@ function selectAllLayers() {
               :key="`cache-${i}`"
               class="pointer-events-none absolute bottom-0 z-[6] h-[2px] bg-[#5bd16b]"
               :style="{ left: `${timeToX(a)}px`, width: `${Math.max(1, timeToX(b) - timeToX(a))}px` }"
+            />
+            <!-- Scoring: picture events (snap targets): cut red, click yellow, cue blue, move grey, word dim. -->
+            <div
+              v-for="(m, i) in eventMarkers"
+              :key="`ev-${i}`"
+              class="absolute bottom-0 z-[7] w-[2px] -translate-x-1/2"
+              :class="{ cut: 'h-[16px] bg-[#f25c5c]', click: 'h-[12px] bg-[#f2d85c]', cue: 'h-[12px] bg-[#4aa3ff]', move: 'h-[8px] bg-white/40', word: 'h-[6px] bg-white/25', in: 'h-[10px] bg-[#5bd16b]' }[m.kind] ?? 'h-[8px] bg-white/40'"
+              :style="{ left: `${timeToX(m.time)}px` }"
+              :title="`${m.label} · ${m.time.toFixed(2)}s`"
             />
             <!-- Sound picker: the audition loop + one pin per sound moment (bottom of the ruler). -->
             <div
@@ -3389,6 +3446,15 @@ function selectAllLayers() {
                       <path :d="waveformPath(clip)!.d" fill="rgb(255 255 255 / 0.5)" />
                     </svg>
                     <span class="pointer-events-none absolute top-0 left-[4px] max-w-full truncate pr-[4px] text-[10px] leading-[12px] text-[var(--s-bright)]">{{ clip.name }}</span>
+                    <!-- What this clip belongs to (recorded for the rules). -->
+                    <span v-if="clip.score" class="pointer-events-none absolute bottom-[1px] left-[4px] rounded-[2px] bg-black/50 px-[3px] text-[9px] leading-[11px] text-[var(--s-bright)]" :title="clip.score.label">{{ clip.score.kind }}{{ clip.score.offset ? ` ${clip.score.offset > 0 ? "+" : ""}${Math.round(clip.score.offset * 1000)}ms` : "" }}</span>
+                    <!-- Fade shapes + handles (top corners). -->
+                    <svg class="pointer-events-none absolute inset-0 h-full w-full" preserveAspectRatio="none" :viewBox="`0 0 ${Math.max(1e-3, layerOutPoint(clip) - layerInPoint(clip))} 1`" aria-hidden="true">
+                      <polygon v-if="fadeOf(clip, 'fadeIn')" :points="`0,0 ${fadeOf(clip, 'fadeIn')},0 0,1`" fill="rgb(0 0 0 / 0.35)" />
+                      <polygon v-if="fadeOf(clip, 'fadeOut')" :points="`${layerOutPoint(clip) - layerInPoint(clip) - fadeOf(clip, 'fadeOut')},0 ${layerOutPoint(clip) - layerInPoint(clip)},0 ${layerOutPoint(clip) - layerInPoint(clip)},1`" fill="rgb(0 0 0 / 0.35)" />
+                    </svg>
+                    <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ left: `${Math.max(0, fadeOf(clip, 'fadeIn') * pxPerSecond - 3)}px` }" title="Fade in" @pointerdown="onFadeHandleDown(clip, 'fadeIn', $event)" />
+                    <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ right: `${Math.max(0, fadeOf(clip, 'fadeOut') * pxPerSecond - 3)}px` }" title="Fade out" @pointerdown="onFadeHandleDown(clip, 'fadeOut', $event)" />
                     <div class="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'in', $event)" />
                     <div class="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'out', $event)" />
                   </div>

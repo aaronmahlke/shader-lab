@@ -91,6 +91,11 @@ export type LayerInstance = {
   rowHeight?: number;
   /** Audio clips: the Ableton-like track (comp settings.audioTracks id) this clip sits on; the track is its bus. */
   track?: string;
+  /**
+   * Scoring: the picture event this clip belongs to (nearest event to its start, within 150 ms), recorded while
+   * scoring so agents can learn rules ("click: 3 layers", "whoosh −80 ms before a cut"). offset = clip in − event.
+   */
+  score?: { kind: string; label: string; time: number; offset: number };
 };
 
 /** An Ableton-like audio track: many clips (audio layers with `track`), one bus (volume, pan, mute, solo, fx). */

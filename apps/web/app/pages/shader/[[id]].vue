@@ -1493,6 +1493,53 @@ function onSoundsResize(e: PointerEvent) {
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
 }
+// ---- scoring mode: picture events as markers (snap targets) + what each clip belongs to
+type ScoreMarker = { time: number; kind: "cut" | "click" | "cue" | "move" | "word" | "in"; label: string };
+const scoreMarkers = computed<ScoreMarker[]>(() => {
+  if (!soundsOpen.value) return [];
+  let evs: ReturnType<typeof collectCompEvents> = [];
+  try {
+    evs = collectCompEvents({ version: 1, layers: layers.value, lfos: lfos.value, assignments: assignments.value, settings: settings.value, tracks: tracks.value }, { resolveComposition, frame: settings.value });
+  } catch {
+    return [];
+  }
+  const out: ScoreMarker[] = [];
+  for (const e of evs) {
+    const who = e.layer ?? "";
+    if (e.type === "press" || e.type === "release") out.push({ time: e.time, kind: "click", label: `${e.type} · ${who}` });
+    else if (e.type === "cue") {
+      if (e.name === "keystroke" || e.name === "space") continue;
+      out.push({ time: e.time, kind: e.name === "word" ? "word" : "cue", label: `${e.name ?? "cue"} · ${who}` });
+    } else if (e.type === "motion") out.push({ time: e.time, kind: e.cut ? "cut" : "move", label: `${e.cut ? "cut" : "move"} · ${who}` });
+    else if (e.type === "in" && who && !/^(Music|Hit|Riser|Clip|rule:)/.test(who) && !(layers.value.find((l) => l.name === who)?.type === "audio")) out.push({ time: e.time, kind: "in", label: `in · ${who}` });
+  }
+  // One marker per moment and kind.
+  const seen = new Set<string>();
+  return out.filter((m) => {
+    const k = `${m.kind}@${Math.round(m.time * 100)}`;
+    return seen.has(k) ? false : (seen.add(k), true);
+  });
+});
+/** Every clip records the event it belongs to (nearest marker to its start within 150 ms). */
+watch(
+  () => (soundsOpen.value ? layers.value.filter((l) => l.track).map((l) => `${l.id}@${l.timing?.in ?? 0}`).join("|") + `#${scoreMarkers.value.length}` : ""),
+  () => {
+    if (!soundsOpen.value) return;
+    let changed = false;
+    const next = layers.value.map((l) => {
+      if (!l.track) return l;
+      const t = l.timing?.in ?? 0;
+      let best: ScoreMarker | null = null;
+      for (const m of scoreMarkers.value) if (Math.abs(m.time - t) <= 0.15 && (!best || Math.abs(m.time - t) < Math.abs(best.time - t))) best = m;
+      const score = best ? { kind: best.kind, label: best.label, time: Math.round(best.time * 1000) / 1000, offset: Math.round((t - best.time) * 1000) / 1000 } : undefined;
+      if (JSON.stringify(score) === JSON.stringify(l.score)) return l;
+      changed = true;
+      return { ...l, score } as LayerInstance;
+    });
+    if (changed) layers.value = next;
+  },
+);
+
 // ---- scoring mode: Ableton-like tracks + clips (clips are audio layers with `track`; tracks in settings.audioTracks)
 const TRACK_COLORS = ["#e8a33a", "#4aa3ff", "#5bd16b", "#d85cf2", "#f25c5c", "#5cf2d8", "#f2d85c", "#9b8cff"];
 /** A library sound dropped on a track (or the empty row → a new track named after its type) at `time`. */
@@ -3371,7 +3418,7 @@ registerKeyboard({
         </aside>
 
         <aside
-          v-show="!previewing && !soundsOpen"
+          v-show="!previewing && (!soundsOpen || selectedLayer?.type === 'audio')"
           class="flex w-editor-panel shrink-0 flex-col overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
         >
           <EditorEasingPanel
@@ -3466,6 +3513,7 @@ registerKeyboard({
             :sound-pins="[]"
             :sound-lanes="soundsOpen ? soundLanes : []"
             :scoring="soundsOpen"
+            :event-markers="scoreMarkers"
             @drop-clip="onDropClip"
             @update-track="onUpdateTrack"
             @select-sound-slot="(k: string) => soundsPanelRef?.selectByKey(k)"
