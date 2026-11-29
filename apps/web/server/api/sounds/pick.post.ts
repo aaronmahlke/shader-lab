@@ -16,6 +16,8 @@ export default defineEventHandler(async (event) => {
     return { ok: true };
   }
   if (!session || !body.slot) throw createError({ statusCode: 400, statusMessage: "session and slot required" });
+  const off = (body as { offset?: number }).offset;
+  if (typeof off === "number") return (setPickOffset(session, body.slot, off), { ok: true });
   if (body.slot === "music") {
     const kitId = (body as { kit?: string }).kit;
     const kit = kitId ? musicKits().find((k) => k.id === kitId) : null;

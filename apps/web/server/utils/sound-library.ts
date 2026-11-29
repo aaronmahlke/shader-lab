@@ -385,7 +385,7 @@ export type SoundSession = {
   compId: string | null;
   compName: string;
   duration: number;
-  slots: { key: string; label: string; shot?: string; time: number; approx?: boolean; span?: number; role?: string; target: string; kind: "rule" | "layer"; file?: string; picked?: string; pickedSource?: string }[];
+  slots: { key: string; label: string; shot?: string; time: number; approx?: boolean; span?: number; role?: string; target: string; kind: "rule" | "layer"; file?: string; picked?: string; pickedSource?: string; pickedOffset?: number }[];
 };
 
 export function readSession(id: string): SoundSession | null {
@@ -402,7 +402,7 @@ export function sessionFile(session: SoundSession, abs: string): boolean {
   return session.slots.some((s) => s.file === abs) || session.slots.some((s) => s.picked && resolve(session.project, s.picked) === abs);
 }
 
-type PicksDoc = { scenes?: Record<string, Record<string, { file: string; role?: string; source?: string }>> };
+type PicksDoc = { scenes?: Record<string, Record<string, { file?: string; role?: string; source?: string; offset?: number }>> };
 
 const safeName = (n: string) => n.replace(/#/g, "s").replace(/[^\w.-]+/g, "_");
 
@@ -424,12 +424,14 @@ export function writePick(session: SoundSession, slotKey: string, item: SoundIte
     const name = safeName(basename(item.path));
     const dest = join(dir, name);
     if (!existsSync(dest) || statSync(dest).size !== statSync(item.path).size) copyFileSync(item.path, dest);
-    mine[slotKey] = { file: `packs/picks/${name}`, ...(slotInfo.role ? { role: slotInfo.role } : {}), source: item.path };
-  } else delete mine[slotKey];
+    const keep = mine[slotKey]?.offset;
+    mine[slotKey] = { file: `packs/picks/${name}`, ...(slotInfo.role ? { role: slotInfo.role } : {}), source: item.path, ...(keep ? { offset: keep } : {}) };
+  } else if (mine[slotKey]?.offset) mine[slotKey] = { offset: mine[slotKey]!.offset };
+  else delete mine[slotKey];
   writeFileSync(f, `# Sound picks (shaderlab sounds). \`shaderlab build\` puts each pick on its moment.\n${stringify(doc)}`);
   // The picks pack: every picked role → its latest file.
   const sounds: Record<string, { file: string }[]> = {};
-  for (const scene of Object.values(doc.scenes)) for (const p of Object.values(scene)) if (p.role) sounds[p.role] = [{ file: basename(p.file) }];
+  for (const scene of Object.values(doc.scenes)) for (const p of Object.values(scene)) if (p.role && p.file) sounds[p.role] = [{ file: basename(p.file) }];
   const dir = join(session.project, "packs", "picks");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "pack.yaml"), `# Written by the sound picker. Roles you picked → the files here. Put first in use.sounds to use them everywhere.\n${stringify({ name: "packs/picks", version: 1, sounds })}`);
@@ -725,4 +727,22 @@ export function saveDesignAsPack(session: SoundSession, name: string): PackInfo 
   }
   writeFileDirect(join(dir, "pack.yaml"), stringify(pack));
   return p;
+}
+
+/** Offset (s) for a moment, dragged in the sound lanes; kept with (or without) its pick. 0 clears it. */
+export function setPickOffset(session: SoundSession, slotKey: string, offset: number) {
+  const slotInfo = session.slots.find((s) => s.key === slotKey);
+  if (!slotInfo) throw createError({ statusCode: 400, statusMessage: `No slot ${slotKey}` });
+  const f = join(session.project, "sound-picks.yaml");
+  const doc: PicksDoc = existsSync(f) ? (parse(readFileSync(f, "utf8")) as PicksDoc) ?? {} : {};
+  doc.scenes ??= {};
+  const mine = (doc.scenes[session.scene] ??= {});
+  const entry = { ...(mine[slotKey] ?? {}) };
+  if (Math.abs(offset) < 1e-4) delete entry.offset;
+  else entry.offset = Math.round(offset * 1000) / 1000;
+  if (Object.keys(entry).length) mine[slotKey] = entry;
+  else delete mine[slotKey];
+  writeFileSync(f, `# Sound picks (shaderlab sounds). \`shaderlab build\` puts each pick on its moment.\n${stringify(doc)}`);
+  slotInfo.pickedOffset = entry.offset;
+  writeFileSync(join(CACHE, "sessions", `${session.id}.json`), JSON.stringify(session, null, 2));
 }

@@ -574,7 +574,7 @@ provide("soundRules", { project: projectRules, projectId });
  * Audition swaps (sound picker, `/sounds`): rule id or audio layer id → another src (+ timing for layers),
  * in memory only. Kept out of the comp doc so nothing is saved and cached frames stay valid.
  */
-type AuditionSwap = { src: string; timing?: { in?: number; out?: number }; startOffset?: number; mute?: boolean };
+type AuditionSwap = { src: string; timing?: { in?: number; out?: number }; startOffset?: number; mute?: boolean; offsetMs?: number };
 const auditionSwaps = shallowRef<Record<string, AuditionSwap>>({});
 const swapTokens = new Map<string, number>();
 /** Sound picker solo: only these targets (rule ids / audio layer ids) are heard; null = everything. In memory only. */
@@ -583,7 +583,8 @@ const auditionSolo = shallowRef<Set<string> | null>(null);
 const ruleLayers = computed(() =>
   effectiveRules(projectRules.value, (settings.value.soundRules as SoundRule[] | undefined) ?? []).map((r) => {
     const swap = auditionSwaps.value[r.rule.id];
-    return ruleLayer(swap ? ({ ...r.rule, src: swap.src, alternates: [] } as SoundRule) : r.rule);
+    // src "" = keep the rule's own sound (an offset-only swap from the sound lanes).
+    return ruleLayer(swap ? ({ ...r.rule, src: swap.src || r.rule.src, alternates: swap.src ? [] : r.rule.alternates, ...(swap.offsetMs ? { offsetMs: (r.rule.offsetMs ?? 0) + swap.offsetMs } : {}) } as SoundRule) : r.rule);
   }),
 );
 /** Everything that makes sound in this comp: timeline layers + rules. */
@@ -594,7 +595,7 @@ const audioLayers = computed(() => {
         const s = l.type === "audio" ? swaps[l.id] : undefined;
         if (!s) return l;
         if (s.mute) return { ...l, audioMuted: true } as LayerInstance;
-        return { ...l, ...(s.timing ? { timing: { ...l.timing, ...s.timing } } : {}), values: { ...l.values, src: s.src, ...(s.startOffset != null ? { startOffset: s.startOffset } : {}) } } as LayerInstance;
+        return { ...l, ...(s.timing ? { timing: { ...l.timing, ...s.timing } } : {}), values: { ...l.values, src: s.src || l.values.src, ...(s.startOffset != null ? { startOffset: s.startOffset } : {}) } } as LayerInstance;
       })
     : layers.value;
   const all = ruleLayers.value.length ? [...own, ...ruleLayers.value] : own;
@@ -1297,7 +1298,7 @@ const auditionApi = {
   resume: auditionResume,
   prefetch: auditionPrefetch,
   /** target: sound rule id or audio layer id. src null = back to the comp's own sound. */
-  swap: async (target: string, src: string | null, opts: { timing?: { in?: number; out?: number }; startOffset?: number; mute?: boolean } = {}) => {
+  swap: async (target: string, src: string | null, opts: { timing?: { in?: number; out?: number }; startOffset?: number; mute?: boolean; offsetMs?: number } = {}) => {
     // Decode FIRST, then copy the current swaps: a kit swaps several stems in parallel, and copying before the
     // await let the last finisher overwrite the others (only one stem changed, the rest stayed on the old kit).
     const token = (swapTokens.get(target) ?? 0) + 1;
@@ -1308,6 +1309,7 @@ const auditionApi = {
     const next = { ...auditionSwaps.value };
     if (opts.mute) next[target] = { src: "", mute: true };
     else if (src) next[target] = { src, ...opts };
+    else if (opts.offsetMs) next[target] = { src: "", offsetMs: opts.offsetMs };
     else delete next[target];
     auditionSwaps.value = next;
     return { ok: true, swaps: Object.keys(next).length };
@@ -1385,7 +1387,9 @@ const auditionApi = {
 const soundsSession = ref<string | null>(typeof route.query.session === "string" ? route.query.session : null);
 const soundsOpen = ref("sounds" in route.query && !!soundsSession.value);
 const soundPins = ref<{ key: string; time: number; label: string; selected?: boolean; picked?: boolean }[]>([]);
-const soundsPanelRef = ref<{ selectByKey: (k: string) => void; selectByTarget: (t: string) => void } | null>(null);
+/** Sound lanes for the timeline (from the Sounds panel): one lane per kind, a slot per moment. */
+const soundLanes = ref<{ name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; selected?: boolean; picked?: boolean }[] }[]>([]);
+const soundsPanelRef = ref<{ selectByKey: (k: string) => void; selectByTarget: (t: string) => void; dropOn: (k: string, id: string) => void; moveSlot: (k: string, off: number) => void } | null>(null);
 const soundsNote = ref<string | null>(null);
 /** Stop the audition without touching the transport (you pressed play or scrubbed). */
 function auditionHalt() {
@@ -1491,6 +1495,8 @@ function onSoundsResize(e: PointerEvent) {
 }
 const soundsEditor = {
   swap: auditionApi.swap,
+  /** Play a region once (a triggered moment: no loop). */
+  play: (from: number, to: number) => void auditionPlay(from, to, { loop: false }),
   solo: auditionApi.solo,
   loop: (from: number, to: number) => {
     void auditionPlay(from, to, { loop: true });
@@ -3305,7 +3311,7 @@ registerKeyboard({
         >
           <!-- Drag the left edge to resize (remembered). -->
           <div class="absolute inset-y-0 left-0 z-30 w-[5px] cursor-col-resize hover:bg-[var(--s-accent)]/40" title="Drag to resize" @pointerdown="onSoundsResize" @dblclick="soundsWidth = 720" />
-          <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" :session-id="soundsSession" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
+          <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" v-model:lanes="soundLanes" :session-id="soundsSession" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
         </aside>
 
         <aside
@@ -3402,6 +3408,10 @@ registerKeyboard({
             :used-range="usedRange"
             :cached-ranges="cachedRanges"
             :sound-pins="soundsOpen ? soundPins : []"
+            :sound-lanes="soundsOpen ? soundLanes : []"
+            @select-sound-slot="(k: string) => soundsPanelRef?.selectByKey(k)"
+            @drop-sound="(k: string, id: string) => soundsPanelRef?.dropOn(k, id)"
+            @move-sound-slot="(k: string, off: number) => soundsPanelRef?.moveSlot(k, off)"
             :loop-region="soundsOpen && auditionState.phase !== 'idle' && auditionState.loop ? [auditionState.from, auditionState.to] : null"
             @select-sound-pin="(k: string) => soundsPanelRef?.selectByKey(k)"
             @select-modulator="(id: string) => (selectedLfoId = id)"

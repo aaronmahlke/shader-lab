@@ -169,6 +169,10 @@ function deleteComment(id: string) {
 
 type Emits = {
   "select-sound-pin": [key: string];
+  /** Sound lanes (sound mode): a slot clicked, a sound dropped onto a slot, a slot dragged sideways (offset, s). */
+  "select-sound-slot": [key: string];
+  "drop-sound": [key: string, soundId: string];
+  "move-sound-slot": [key: string, offset: number];
   "toggle-stopwatch": [layerId: string, paramName: string];
   "toggle-keyframe": [layerId: string, paramName: string];
   "duplicate-layer": [id: string];
@@ -216,7 +220,9 @@ const playing = defineModel<boolean>("playing", { required: true });
 const pxPerSecond = defineModel<number>("pxPerSecond", { default: DEFAULT_PX_PER_SECOND });
 const snapping = defineModel<boolean>("snapping", { default: true });
 
-const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null } = defineProps<{
+const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [] } = defineProps<{
+  /** Sound mode: one lane per kind, a slot per trigger moment (drag sounds in, drag slots for offset). */
+  soundLanes?: { name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; selected?: boolean; picked?: boolean }[] }[];
   settings: CompositionSettings;
   /** Sound picker: a pin per sound moment along the bottom of the ruler (click selects it). */
   soundPins?: { key: string; time: number; label: string; selected?: boolean; picked?: boolean }[];
@@ -528,10 +534,13 @@ const tracksContentRef = ref<HTMLElement | null>(null);
 let vScrollSyncLock = false;
 let hScrollSyncLock = false;
 
+/** Horizontal scroll, mirrored for the sound lanes (they sit between the ruler and the body). */
+const hScroll = ref(0);
 function onBodyScroll() {
   if (!vScrollSyncLock) {
     syncLabelsScrollTop();
   }
+  hScroll.value = bodyScrollRef.value?.scrollLeft ?? 0;
 
   if (hScrollSyncLock) return;
   const ruler = rulerScrollRef.value;
@@ -550,7 +559,38 @@ function onRulerScroll() {
   hScrollSyncLock = true;
   body.scrollLeft = ruler.scrollLeft;
   hScrollSyncLock = false;
+  hScroll.value = ruler.scrollLeft;
 }
+
+// ---- sound lanes: drag a slot sideways = offset (frame-snapped); drop a sound from the picker onto a slot
+const slotDrag = ref<{ key: string; x0: number; offset0: number; offset: number } | null>(null);
+function onSlotPointerDown(e: PointerEvent, slot: { key: string; offset: number }) {
+  e.stopPropagation();
+  emit("select-sound-slot", slot.key);
+  slotDrag.value = { key: slot.key, x0: e.clientX, offset0: slot.offset, offset: slot.offset };
+  const move = (ev: PointerEvent) => {
+    const d = slotDrag.value;
+    if (!d) return;
+    const raw = d.offset0 + (ev.clientX - d.x0) / pxPerSecond.value;
+    d.offset = Math.round(raw * settings.fps) / settings.fps;
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    const d = slotDrag.value;
+    slotDrag.value = null;
+    if (d && Math.abs(d.offset - d.offset0) > 1e-4) emit("move-sound-slot", d.key, Math.round(d.offset * 1000) / 1000);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
+const slotDropKey = ref<string | null>(null);
+function onSlotDrop(e: DragEvent, key: string) {
+  slotDropKey.value = null;
+  const id = e.dataTransfer?.getData("application/x-sound-id");
+  if (id) emit("drop-sound", key, id);
+}
+const slotOffset = (slot: { key: string; offset: number }) => (slotDrag.value?.key === slot.key ? slotDrag.value.offset : slot.offset);
 
 const LAYER_ROW_H = 28;
 const PROP_ROW_H = 24;
@@ -2810,6 +2850,41 @@ function selectAllLayers() {
                 <path :d="PLAYHEAD_HEAD" class="fill-playhead" />
               </svg>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Sound lanes (sound mode): a slot per trigger moment. Drop a sound on a slot, drag a slot for its offset. -->
+      <div v-if="soundLanes.length" class="flex shrink-0 border-b border-[var(--s-frame)] bg-[var(--s-inset)]">
+        <div class="shrink-0 border-r border-[var(--s-frame)] bg-[var(--s-tile)]" :style="{ width: `${labelWidth}px` }">
+          <div v-for="lane in soundLanes" :key="`ln-${lane.name}`" class="flex h-[22px] items-center gap-[6px] px-[8px] text-[var(--s-dim)] capitalize">
+            <StudioIcon name="audio" /><span class="text-[var(--s-txt)]">{{ lane.name }}</span><span class="s-num">{{ lane.slots.length }}</span>
+          </div>
+        </div>
+        <div class="relative min-w-0 flex-1 overflow-hidden">
+          <div class="relative" :style="{ width: `${timelineWidth}px`, transform: `translateX(${-hScroll}px)` }">
+            <div v-for="lane in soundLanes" :key="`lr-${lane.name}`" class="relative h-[22px] border-b border-black/20">
+              <div
+                v-for="slot in lane.slots"
+                :key="slot.key"
+                class="absolute top-[2px] flex h-[18px] cursor-grab items-center gap-[4px] overflow-hidden rounded-[2px] px-[4px] text-[11px] whitespace-nowrap select-none active:cursor-grabbing"
+                :class="[
+                  slot.selected ? 'bg-[var(--s-accent)] text-black' : slot.picked ? 'bg-[var(--s-fill)] text-[var(--s-fill-txt)]' : 'bg-[var(--s-tile)] text-[var(--s-txt)] ring-1 ring-[var(--s-edge)] ring-inset',
+                  slotDropKey === slot.key && 'ring-2 ring-[var(--s-accent)]',
+                ]"
+                :style="{ left: `${timeToX(Math.max(0, slot.time + slotOffset(slot)))}px`, width: `${Math.max(16, timeToX(slot.dur))}px` }"
+                :title="`${slot.label}${slot.name ? ` · ${slot.name}` : ''}${slotOffset(slot) ? ` · offset ${Math.round(slotOffset(slot) * 1000)} ms` : ''}`"
+                @pointerdown="onSlotPointerDown($event, slot)"
+                @dragover.prevent="slotDropKey = slot.key"
+                @dragleave="slotDropKey === slot.key && (slotDropKey = null)"
+                @drop.prevent="onSlotDrop($event, slot.key)"
+              >
+                <span v-if="!slot.name" class="opacity-60">+</span>
+                <span class="truncate">{{ slot.name ?? slot.label }}</span>
+                <span v-if="slotOffset(slot)" class="s-num shrink-0 opacity-70">{{ slotOffset(slot) > 0 ? "+" : "" }}{{ Math.round(slotOffset(slot) * 1000) }}</span>
+              </div>
+            </div>
+            <div class="pointer-events-none absolute inset-y-0 z-10 w-px bg-[var(--s-playhead,#f5a623)]" :style="{ left: `${playheadX}px` }" />
           </div>
         </div>
       </div>

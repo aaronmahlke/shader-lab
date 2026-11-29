@@ -9,6 +9,7 @@ export default defineEventHandler((event) => {
       ...slot,
       category: guessCategory(slot.file ?? slot.role ?? "", slot.role),
       pickedId: slot.pickedSource ? soundId(slot.pickedSource) : null,
+      offset: slot.pickedOffset ?? 0,
       // The scene's own sound, servable by session + slot index.
       currentUrl: slot.file ? `/api/sounds/audio/${s.id}~${i}` : null,
     })),

@@ -243,9 +243,12 @@ export type Slot = {
   picked?: string;
   /** Where the pick came from (absolute path in the sound library). */
   pickedSource?: string;
+  /** Offset (s) the picker moved this moment by (sound lanes). */
+  pickedOffset?: number;
 };
 
-type Pick = { file: string; role?: string; source?: string };
+/** offset: seconds the moment's sound moves (dragged in the picker's sound lanes); also without a picked file. */
+type Pick = { file?: string; role?: string; source?: string; offset?: number };
 
 /** `<project>/sound-picks.yaml`: { scenes: { "<scene file>": { "<slot key>": { file, role?, source? } } } }. */
 /** The music pick for a scene: { kit } (another kit for the first arrangement) or { file, bpm? } (one loop). */
@@ -392,15 +395,21 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
   };
   const withPick = (key: string, ref: SoundRef): SoundRef => {
     const pk = picks.get(key);
-    if (!pk || !existsSync(resolve(project.folder, pk.file))) return ref;
+    if (!pk) return ref;
     const o = typeof ref === "string" ? {} : ref;
+    const off = pk.offset ? (o.offset ?? 0) + pk.offset : o.offset;
+    if (!pk.file || !existsSync(resolve(project.folder, pk.file))) {
+      // Only an offset: the scene's own sound, moved.
+      if (!pk.offset) return ref;
+      return typeof ref === "string" ? (ref.startsWith("file:") ? { file: ref.slice(5), offset: off } : { role: ref, offset: off }) : { ...ref, offset: off };
+    }
     const role = roleOf(ref);
     const entry = role ? pack?.sounds?.[role] : undefined;
     const roleVol = typeof entry === "string" ? undefined : (entry?.[0] as { volume?: number } | undefined)?.volume;
-    return { file: pk.file, volume: o.volume ?? roleVol, anchor: o.anchor, offset: o.offset, dur: o.dur, fade: o.fade };
+    return { file: pk.file, volume: o.volume ?? roleVol, anchor: o.anchor, offset: off, dur: o.dur, fade: o.fade };
   };
   const addSlot = (s: Omit<Slot, "role" | "file" | "picked">, ref: SoundRef) =>
-    slots.push({ ...s, anchor: s.anchor ?? (typeof ref === "object" ? ref.anchor : undefined), role: roleOf(ref) ?? (typeof ref === "string" ? ref.slice(5) : ref.file), file: fileOf(ref), picked: picks.get(s.key)?.file, pickedSource: picks.get(s.key)?.source });
+    slots.push({ ...s, anchor: s.anchor ?? (typeof ref === "object" ? ref.anchor : undefined), role: roleOf(ref) ?? (typeof ref === "string" ? ref.slice(5) : ref.file), file: fileOf(ref), picked: picks.get(s.key)?.file, pickedSource: picks.get(s.key)?.source, pickedOffset: picks.get(s.key)?.offset });
 
   const layers: Record<string, unknown>[] = [];
   const tracks: Record<string, unknown>[] = [];

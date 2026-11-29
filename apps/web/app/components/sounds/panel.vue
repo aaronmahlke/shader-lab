@@ -9,12 +9,14 @@ import type { SoundRowItem } from "~/components/sounds/row.vue";
 type Item = SoundRowItem & { path: string; category: string; role?: string; pack?: string; usedIn?: string[]; kind?: "kit" | "loop"; map?: Record<string, string | null> };
 type Slot = {
   key: string; label: string; shot?: string; time: number; approx?: boolean; span?: number; role?: string;
-  target: string; kind: "rule" | "layer" | "music"; file?: string; category: string; pickedId: string | null; currentUrl: string | null; picked?: string;
+  target: string; kind: "rule" | "layer" | "music"; file?: string; category: string; pickedId: string | null; currentUrl: string | null; picked?: string; offset?: number;
 };
 type MusicInfo = { layers: { id: string; stem: string }[]; kit: string | null; drop: number; bpm: number | null };
-type Session = { id: string; projectName: string; scene: string; compId: string | null; slots: Slot[]; music?: MusicInfo | null; musicPick?: { kit?: string; file?: string; source?: string } | null };
+type Session = { id: string; duration?: number; projectName: string; scene: string; compId: string | null; slots: Slot[]; music?: MusicInfo | null; musicPick?: { kit?: string; file?: string; source?: string } | null };
 export type SoundsEditorApi = {
-  swap: (target: string, src: string | null, opts?: { timing?: { in?: number; out?: number }; startOffset?: number }) => Promise<unknown>;
+  swap: (target: string, src: string | null, opts?: { timing?: { in?: number; out?: number }; startOffset?: number; offsetMs?: number }) => Promise<unknown>;
+  /** Play a region once (triggered moments). */
+  play: (from: number, to: number) => void;
   /** Hear only these targets in the film (null = everything). */
   solo: (targets: string[] | null) => unknown;
   loop: (from: number, to: number) => void;
@@ -118,6 +120,7 @@ onMounted(async () => {
     rejected.value = new Set(lib.rejected ?? []);
     session.value = ses;
     for (const sl of ses.slots) if (sl.pickedId) filmPicks.value[sl.key] = sl.pickedId;
+    for (const sl of ses.slots) if (sl.offset) offsets.value[sl.key] = sl.offset;
     await loadPacks();
     if (ses.music) {
       const m = await $fetch<{ kits: (Item & { dir: string })[]; loops: Item[] }>(`/api/sounds/music?stems=${ses.music.layers.map((l) => l.stem).join(",")}`);
@@ -180,7 +183,62 @@ function selectByTarget(target: string) {
   const i = isMusic ? 0 : slots.value.findIndex((s) => s.target === target);
   if (i >= 0 && i !== slotIndex.value) selectSlot(i);
 }
-defineExpose({ selectByKey, selectByTarget });
+defineExpose({ selectByKey, selectByTarget, dropOn, moveSlot });
+
+// ---------------------------------------------------------------- sound lanes (timeline): slots per moment
+/** Offsets (s) per moment, dragged in the lanes; saved in sound-picks.yaml, applied by build. */
+const offsets = ref<Record<string, number>>({});
+const LANE_ORDER = ["music", "whoosh", "impact", "riser", "sub", "click", "ui", "foley", "texture", "drums", "other"];
+const lanes = computed(() => {
+  const byLane = new Map<string, { key: string; time: number; offset: number; dur: number; label: string; name: string | null; selected: boolean; picked: boolean }[]>();
+  const cur = slot.value;
+  for (const s of slots.value) {
+    const lane = s.kind === "music" ? "music" : s.category || "other";
+    const pid = picks.value[s.key];
+    const shown = cur?.key === s.key && current.value ? current.value : pid ? byId.value.get(pid) : null;
+    const dur = s.kind === "music" ? (session.value?.duration ?? 20) : Math.min(4, shown?.duration ?? s.span ?? 0.5);
+    const name = shown?.name ?? (s.kind === "music" ? `kit ${s.file?.split("/").pop() ?? ""}` : s.file?.split("/").pop()?.replace(/\.[^.]+$/, "").replace(/_/g, " ") ?? null);
+    const list = byLane.get(lane) ?? [];
+    list.push({ key: s.key, time: s.kind === "music" ? 0 : momentOf(s), offset: s.kind === "music" ? 0 : offsets.value[s.key] ?? 0, dur, label: s.label, name, selected: cur?.key === s.key, picked: !!pid });
+    byLane.set(lane, list);
+  }
+  // Overlapping slots in one kind go to an extra line ("whoosh 2"), so nothing hides another.
+  const out: { name: string; slots: (typeof byLane extends Map<string, infer V> ? V : never) }[] = [];
+  for (const [name, list] of [...byLane.entries()].sort((a, b) => LANE_ORDER.indexOf(a[0]) - LANE_ORDER.indexOf(b[0]))) {
+    const rows: { end: number; slots: typeof list }[] = [];
+    for (const sl of [...list].sort((a, b) => a.time + a.offset - (b.time + b.offset))) {
+      const start = sl.time + sl.offset;
+      const row = rows.find((r) => r.end <= start + 1e-3) ?? (rows.push({ end: -1, slots: [] }), rows[rows.length - 1]!);
+      row.slots.push(sl);
+      row.end = start + Math.max(sl.dur, 0.35);
+    }
+    rows.forEach((r, i) => out.push({ name: i ? `${name} ${i + 1}` : name, slots: r.slots }));
+  }
+  return out;
+});
+const emitLanes = defineModel<typeof lanes.value>("lanes", { default: () => [] });
+watch(lanes, (v) => (emitLanes.value = v), { immediate: true });
+/** A sound dragged from the list onto a slot: that moment gets it (picked) and plays. */
+async function dropOn(key: string, id: string) {
+  const i = slots.value.findIndex((s) => s.key === key);
+  if (i < 0) return;
+  selectSlot(i);
+  await nextTick();
+  const at = list.value.findIndex((x) => x.id === id);
+  if (at >= 0) cursor.value = at;
+  await pick(false, id);
+  void listen(true);
+}
+/** A slot dragged sideways: its moment's offset. */
+async function moveSlot(key: string, offset: number) {
+  const s = slots.value.find((x) => x.key === key);
+  if (!s || s.kind === "music") return;
+  offsets.value = { ...offsets.value, [key]: offset };
+  await $fetch("/api/sounds/pick", { method: "POST", body: { session: sessionId, slot: key, offset } }).catch(() => say("Couldn't save the offset"));
+  await syncSwaps();
+  say(`${s.label}: ${offset > 0 ? "+" : ""}${Math.round(offset * 1000)} ms`);
+  if (slot.value?.key === key) void listen(true);
+}
 
 /** Timeline pins: one per moment. */
 const pins = computed(() => slots.value.map((s, i) => ({ s, i })).filter(({ s }) => s.kind !== "music").map(({ s, i }) => ({ key: s.key, time: momentOf(s), label: s.label, selected: i === slotIndex.value, picked: !!picks.value[s.key] })));
@@ -307,10 +365,14 @@ function musicSwaps(id: string, out: Map<string, { src: string | null; opts: Rec
 /** The film plays every pick, plus the candidate on the current moment (in film mode). */
 async function syncSwaps() {
   const want = new Map<string, { src: string | null; opts: Record<string, unknown>; sig: string }>();
+  const offMs = (s: Slot) => (s.kind === "rule" && offsets.value[s.key] ? Math.round(offsets.value[s.key]! * 1000) : 0);
   const put = (s: Slot, id: string) => {
     if (s.kind === "music") return musicSwaps(id, want);
-    want.set(s.target, { src: audioUrl(id), opts: swapOptions(s, id), sig: id });
+    const ms = offMs(s);
+    want.set(s.target, { src: audioUrl(id), opts: { ...swapOptions(s, id), ...(ms ? { offsetMs: ms } : {}) }, sig: `${id}@${ms}` });
   };
+  // Moved but not replaced: the scene's own sound, offset.
+  for (const s of slots.value) if (offMs(s) && !picks.value[s.key]) want.set(s.target, { src: null, opts: { offsetMs: offMs(s) }, sig: `off@${offMs(s)}` });
   for (const s of slots.value) if (picks.value[s.key]) put(s, picks.value[s.key]!);
   if (!dry.value && slot.value && current.value) put(slot.value, current.value.id);
   const jobs: Promise<unknown>[] = [];
@@ -333,6 +395,8 @@ async function listen(restart = false) {
   await syncSwaps();
   if (current.value?.id !== it.id || slot.value !== s) return;
   const [from, to] = rangeOf(s);
+  // A triggered moment plays ONCE around its trigger (a loop made no sense); the music loops its arc.
+  if (s.kind !== "music") return void editor.play(from, to);
   const st = editor.state;
   const looping = st.phase !== "idle" && st.loop && Math.abs(st.from - from) < 1e-3;
   if (!looping || restart) editor.loop(from, to);
@@ -386,9 +450,9 @@ function say(msg: string) {
   if (flashTimer) clearTimeout(flashTimer);
   flashTimer = setTimeout(() => (flash.value = null), 2200);
 }
-async function pick(off = false) {
+async function pick(off = false, idOverride?: string) {
   const s = slot.value;
-  const it = current.value;
+  const it = idOverride ? byId.value.get(idOverride) ?? ({ id: idOverride } as Item) : current.value;
   if (!s || (!it && !off) || (off && !picks.value[s.key])) return;
   try {
     const body = s.kind === "music" && it?.kind === "kit" && !off ? { session: sessionId, slot: "music", kit: it.id } : { session: sessionId, slot: s.key, id: off ? null : it!.id };
@@ -741,6 +805,8 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
           :favorite="favorites.has(it.id)"
           :peaks="peaks.get(it.id)"
           :progress="i === cursor ? currentProgress : null"
+          draggable="true"
+          @dragstart="(e: DragEvent) => { e.dataTransfer?.setData('application/x-sound-id', it.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; }"
           @click="cursor = i; listen(true); rootRef?.focus()"
           @dblclick="pick()"
         >
