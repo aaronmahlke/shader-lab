@@ -351,14 +351,15 @@ export async function soundPeaks(it: SoundItem): Promise<Peaks | null> {
 // ---------------------------------------------------------------- favorites + no-film picks
 
 const FAVORITES = join(SOUND_LIBRARY, "favorites.json");
-type Favorites = { favorites: string[]; picks: Record<string, string>; paths?: Record<string, string> };
+/** rejected: sounds Aaron marked bad (X): hidden in the picker, avoided by agents (paths kept for them). */
+type Favorites = { favorites: string[]; picks: Record<string, string>; rejected: string[]; paths?: Record<string, string>; rejectedPaths?: string[] };
 
 export function readFavorites(): Favorites {
   try {
     const d = JSON.parse(readFileSync(FAVORITES, "utf8"));
-    return { favorites: d.favorites ?? [], picks: d.picks ?? {}, paths: d.paths ?? {} };
+    return { favorites: d.favorites ?? [], picks: d.picks ?? {}, rejected: d.rejected ?? [], paths: d.paths ?? {}, rejectedPaths: d.rejectedPaths ?? [] };
   } catch {
-    return { favorites: [], picks: {}, paths: {} };
+    return { favorites: [], picks: {}, rejected: [], paths: {}, rejectedPaths: [] };
   }
 }
 export function writeFavorites(f: Favorites) {

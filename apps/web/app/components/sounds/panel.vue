@@ -39,6 +39,10 @@ const emit = defineEmits<{ close: [] }>();
 
 const items = ref<Item[]>([]);
 const favorites = ref(new Set<string>());
+/** X = "bad": hidden from the list (H shows them again), avoided by agents. */
+const rejected = ref(new Set<string>());
+const showRejected = ref(false);
+let lastRejected: string | null = null;
 const session = ref<Session | null>(null);
 const loadError = ref<string | null>(null);
 const musicItems = ref<Item[]>([]);
@@ -50,11 +54,12 @@ const picks = ref<Record<string, string>>({});
 onMounted(async () => {
   try {
     const [lib, ses] = await Promise.all([
-      $fetch<{ items: Item[]; favorites: string[] }>("/api/sounds/library"),
+      $fetch<{ items: Item[]; favorites: string[]; rejected?: string[] }>("/api/sounds/library"),
       $fetch<Session>(`/api/sounds/session/${sessionId}`),
     ]);
     items.value = lib.items;
     favorites.value = new Set(lib.favorites);
+    rejected.value = new Set(lib.rejected ?? []);
     session.value = ses;
     for (const s of ses.slots) if (s.pickedId) picks.value[s.key] = s.pickedId;
     if (ses.music) {
@@ -147,6 +152,7 @@ const list = computed<Item[]>(() => {
   return (music ? musicItems.value : items.value)
     .filter((i) => {
       if (favOnly.value && !fav.has(i.id)) return false;
+      if (!showRejected.value && rejected.value.has(i.id)) return false;
       if (source.value === "used" ? !i.used : source.value !== "all" && i.source !== source.value) return false;
       const hay = tokens.length ? `${i.name} ${i.family} ${i.category} ${i.role ?? ""} ${i.tags.join(" ")}`.toLowerCase() : "";
       if (!tokens.every((t) => hay.includes(t))) return false;
@@ -339,6 +345,22 @@ async function pick(off = false) {
     say("Couldn't save the pick");
   }
 }
+/** X: mark the current sound bad (it disappears, the next one plays). U brings the last one back. */
+async function reject(undo = false) {
+  const id = undo ? lastRejected : current.value?.id;
+  if (!id) return;
+  const next = new Set(rejected.value);
+  if (undo || next.has(id)) next.delete(id);
+  else next.add(id);
+  const on = next.has(id);
+  rejected.value = next;
+  lastRejected = on ? id : null;
+  if (on) {
+    favorites.value.delete(id);
+    say("Hidden as bad · U to undo");
+  }
+  await $fetch("/api/sounds/favorites", { method: "POST", body: { id, reject: on } }).catch(() => say("Couldn't save"));
+}
 async function toggleFavorite() {
   const it = current.value;
   if (!it) return;
@@ -402,6 +424,9 @@ function onKey(e: KeyboardEvent): boolean {
   }
   const l = k.toLowerCase();
   if (l === "f") return void toggleFavorite(), true;
+  if (l === "x") return void reject(), true;
+  if (l === "u") return void reject(true), true;
+  if (l === "h") return (showRejected.value = !showRejected.value), say(showRejected.value ? "Showing bad sounds" : "Hiding bad sounds"), true;
   if (l === "g") return (family.value = family.value ? null : current.value?.family ?? null), true;
   if (l === "a") return (allCategories.value = !allCategories.value), true;
   if (l === "d") return (dry.value = !dry.value), true;
@@ -545,6 +570,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         <span class="flex items-center gap-[3px]"><SoundsKbd>⏎</SoundsKbd> pick</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>Space</SoundsKbd> pause</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>D</SoundsKbd> {{ dry ? "dry" : "in film" }}</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>X</SoundsKbd> bad</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>S</SoundsKbd> {{ solo ? "solo" : "solo off" }}</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>G</SoundsKbd> family</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>O</SoundsKbd> scene's</span>
