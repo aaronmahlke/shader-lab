@@ -568,3 +568,76 @@ export function writeMusicPick(session: SoundSession, pick: { kit?: string; item
   writeFileSync(join(CACHE, "sessions", `${session.id}.json`), JSON.stringify(session, null, 2));
   return mine.music ?? null;
 }
+
+// ---------------------------------------------------------------- sound packs (built in the picker)
+
+/** Sound packs Aaron builds: `library/sfx/<id>/pack.yaml` (roles → files, files copied into the folder). */
+export const PACKS_DIR = join(SOUND_LIBRARY, "sfx");
+export type PackInfo = { id: string; name: string; dir: string; roles: Record<string, string[]> };
+
+function readPack(dir: string): { name?: string; license?: string; sounds?: Record<string, PackEntry[] | string> } {
+  try {
+    return parse(readFileSync(join(dir, "pack.yaml"), "utf8")) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+/** Every sfx pack, with each role's files resolved to picker item ids (same sample = same row). */
+export async function listPacks(): Promise<PackInfo[]> {
+  if (!existsSync(PACKS_DIR)) return [];
+  const items = await soundIndex(true);
+  const byStem = new Map(items.map((i) => [sampleStem(i.path), i.id]));
+  return readdirSync(PACKS_DIR, { withFileTypes: true })
+    .filter((e) => e.isDirectory() && existsSync(join(PACKS_DIR, e.name, "pack.yaml")))
+    .map((e) => {
+      const dir = join(PACKS_DIR, e.name);
+      const pack = readPack(dir);
+      const roles: Record<string, string[]> = {};
+      for (const [role, entry] of Object.entries(pack.sounds ?? {})) {
+        const list = typeof entry === "string" ? [{ file: entry }] : Array.isArray(entry) ? entry : [];
+        roles[role] = list.map((v) => byStem.get(sampleStem(v.file))).filter((x): x is string => !!x);
+      }
+      return { id: e.name, name: pack.name ?? e.name, dir, roles };
+    });
+}
+
+/** New empty pack (id from the name). */
+export function createPack(name: string): PackInfo {
+  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "pack";
+  const dir = join(PACKS_DIR, id);
+  if (!existsSync(join(dir, "pack.yaml"))) {
+    mkdirSync(dir, { recursive: true });
+    writeFileDirect(join(dir, "pack.yaml"), stringify({ name, version: 1, license: "private", sounds: {} }));
+  }
+  return { id, name, dir, roles: {} };
+}
+
+/** Put a sound into a pack for a role (copies the file in; replaces the role's sound), or remove the role (item null). */
+export function assignToPack(packId: string, role: string, item: SoundItem | null, volume?: number) {
+  const dir = join(PACKS_DIR, packId);
+  if (!existsSync(join(dir, "pack.yaml"))) throw new Error(`no pack ${packId}`);
+  const pack = readPack(dir);
+  pack.sounds ??= {};
+  if (!item) delete pack.sounds[role];
+  else {
+    const file = basename(item.path).replace(/#/g, "s").replace(/[^\w.\-]+/g, "_");
+    if (resolve(dirname(item.path)) !== resolve(dir) && !existsSync(join(dir, file))) copyFileSync(item.path, join(dir, file));
+    const prev = pack.sounds[role];
+    const keepVol = Array.isArray(prev) ? prev[0]?.volume : undefined;
+    pack.sounds[role] = [{ file, ...(volume ?? keepVol) != null ? { volume: volume ?? keepVol } : {} }];
+  }
+  writeFileDirect(join(dir, "pack.yaml"), stringify(pack));
+}
+
+/** The pack a film uses on its next build: `pack:` at the top of `<project>/sound-picks.yaml`. */
+export function setFilmPack(project: string, dir: string | null) {
+  const f = join(project, "sound-picks.yaml");
+  let doc: Record<string, unknown> = {};
+  try {
+    doc = (parse(readFileSync(f, "utf8")) as Record<string, unknown>) ?? {};
+  } catch {}
+  if (dir) doc.pack = dir;
+  else delete doc.pack;
+  writeFileDirect(f, stringify(doc));
+}

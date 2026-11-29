@@ -114,8 +114,22 @@ function timeOf(key: string | number, shots: Placed[], duration: number): number
 
 type Resolved = { src: string; alternates: string[]; volume: number; anchor?: string; offsetMs?: number; label: string };
 
+/** `pack:` in sound-picks.yaml: the sound pack picked in `shaderlab sounds`, used before the scene's own packs. */
+function filmPack(folder: string): string | null {
+  const f = join(folder, "sound-picks.yaml");
+  if (!existsSync(f)) return null;
+  try {
+    const p = (parse(readFileSync(f, "utf8")) as { pack?: string })?.pack;
+    return p && existsSync(join(p, "pack.yaml")) ? p : null;
+  } catch {
+    return null;
+  }
+}
+
 function loadPack(project: Project, scene: Scene, problems: Problem[]): { pack: Pack | null; dir: string | null } {
-  const refs = scene.use?.sounds == null ? [] : Array.isArray(scene.use.sounds) ? scene.use.sounds : [scene.use.sounds];
+  const own = scene.use?.sounds == null ? [] : Array.isArray(scene.use.sounds) ? scene.use.sounds : [scene.use.sounds];
+  const picked = filmPack(project.folder);
+  const refs = picked ? [picked, ...own] : own;
   if (!refs.length) return { pack: null, dir: null };
   const loaded: { pack: Pack; dir: string }[] = [];
   for (const [i, ref] of refs.entries()) {

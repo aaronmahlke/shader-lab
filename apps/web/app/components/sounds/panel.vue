@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Sounds panel (editor): audition sounds for the film's sound moments with the keyboard. The selected moment
- * loops in the editor's own playback with the candidate swapped in (in memory, never saved); Enter picks it
+ * loops in the editor's own playback with the candidate swapped in (in memory, never saved); Enter puts it into the current pack (music: picked for the film)
  * (sound-picks.yaml, applied by `shaderlab build`). Opened by `shaderlab sounds <project> <scene>`.
  */
 import type { SoundRowItem } from "~/components/sounds/row.vue";
@@ -50,6 +50,48 @@ const byId = computed(() => new Map([...items.value, ...musicItems.value].map((i
 const peaks = shallowReactive(new Map<string, number[] | null>());
 const requested = new Set<string>();
 const picks = ref<Record<string, string>>({});
+/**
+ * Packs: the goal is sound packs that work together, the film is the test bench. Enter puts the candidate into the
+ * current pack for the moment's role; every moment with that role then plays it. [ / ] switch packs (the whole film
+ * changes at once), N makes a new pack.
+ */
+type Pack = { id: string; name: string; dir: string; roles: Record<string, string[]> };
+const packs = ref<Pack[]>([]);
+const packId = ref<string | null>(null);
+const pack = computed(() => packs.value.find((p) => p.id === packId.value) ?? null);
+const musicPick = ref<string | null>(null);
+function rebuildPicks() {
+  const next: Record<string, string> = {};
+  if (musicPick.value) next.music = musicPick.value;
+  const p = pack.value;
+  if (p) for (const s of slots.value) if (s.role && p.roles[s.role]?.[0]) next[s.key] = p.roles[s.role]![0]!;
+  picks.value = next;
+}
+async function loadPacks() {
+  packs.value = (await $fetch<{ packs: Pack[] }>("/api/sounds/packs")).packs;
+  if (!packs.value.some((p) => p.id === packId.value)) packId.value = packs.value[0]?.id ?? null;
+}
+watch([pack, () => session.value], () => (rebuildPicks(), void syncSwaps()));
+watch(packId, (v) => {
+  if (!v) return;
+  localStorage.setItem("sounds.pack", v);
+  // The film uses this pack on its next `shaderlab build`.
+  void $fetch("/api/sounds/pack", { method: "POST", body: { session: sessionId, use: v } }).catch(() => {});
+});
+function switchPack(d: number) {
+  if (!packs.value.length) return;
+  const i = packs.value.findIndex((p) => p.id === packId.value);
+  packId.value = packs.value[(i + d + packs.value.length) % packs.value.length]!.id;
+  say(`Pack: ${pack.value?.name}`);
+}
+async function newPack() {
+  const name = window.prompt("New sound pack name (e.g. Botanica):")?.trim();
+  if (!name) return;
+  const r = await $fetch<{ created: string; packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { create: name } });
+  packs.value = r.packs;
+  packId.value = r.created;
+  say(`New pack: ${name}`);
+}
 
 onMounted(async () => {
   try {
@@ -61,7 +103,8 @@ onMounted(async () => {
     favorites.value = new Set(lib.favorites);
     rejected.value = new Set(lib.rejected ?? []);
     session.value = ses;
-    for (const s of ses.slots) if (s.pickedId) picks.value[s.key] = s.pickedId;
+    packId.value = localStorage.getItem("sounds.pack");
+    await loadPacks();
     if (ses.music) {
       const m = await $fetch<{ kits: (Item & { dir: string })[]; loops: Item[] }>(`/api/sounds/music?stems=${ses.music.layers.map((l) => l.stem).join(",")}`);
       musicItems.value = [
@@ -70,11 +113,12 @@ onMounted(async () => {
       ];
       const mp = ses.musicPick;
       const pid = mp?.kit ? musicItems.value.find((k) => k.path === mp.kit)?.id : mp?.source ? musicItems.value.find((k) => k.path === mp.source)?.id : undefined;
-      if (pid) picks.value.music = pid;
+      if (pid) musicPick.value = pid;
     }
     await nextTick();
     requestVisiblePeaks();
     rootRef.value?.focus();
+    rebuildPicks();
     void syncSwaps();
   } catch (e) {
     loadError.value = (e as { statusMessage?: string }).statusMessage ?? String(e);
@@ -332,13 +376,25 @@ async function pick(off = false) {
   const s = slot.value;
   const it = current.value;
   if (!s || (!it && !off) || (off && !picks.value[s.key])) return;
+  if (s.kind !== "music") {
+    if (!pack.value) return say("No pack yet: N makes one");
+    if (!s.role) return say("This moment has no role, so it can't go into a pack");
+    try {
+      const r = await $fetch<{ packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { pack: pack.value.id, role: s.role, id: off ? null : it!.id } });
+      packs.value = r.packs;
+      rebuildPicks();
+      await syncSwaps();
+      say(off ? `Removed ${s.role} from ${pack.value.name}` : `${s.role} → ${pack.value.name}`);
+    } catch {
+      say("Couldn't save to the pack");
+    }
+    return;
+  }
   try {
     const body = s.kind === "music" && it?.kind === "kit" && !off ? { session: sessionId, slot: "music", kit: it.id } : { session: sessionId, slot: s.key, id: off ? null : it!.id };
     await $fetch("/api/sounds/pick", { method: "POST", body });
-    const next = { ...picks.value };
-    if (off) delete next[s.key];
-    else next[s.key] = it!.id;
-    picks.value = next;
+    musicPick.value = off ? null : it!.id;
+    rebuildPicks();
     await syncSwaps();
     say(off ? `Unpicked · ${s.label}` : `Picked for ${s.label}`);
   } catch {
@@ -425,6 +481,9 @@ function onKey(e: KeyboardEvent): boolean {
   const l = k.toLowerCase();
   if (l === "f") return void toggleFavorite(), true;
   if (l === "x") return void reject(), true;
+  if (k === "[") return switchPack(-1), true;
+  if (k === "]") return switchPack(1), true;
+  if (l === "n") return void newPack(), true;
   if (l === "u") return void reject(true), true;
   if (l === "h") return (showRejected.value = !showRejected.value), say(showRejected.value ? "Showing bad sounds" : "Hiding bad sounds"), true;
   if (l === "g") return (family.value = family.value ? null : current.value?.family ?? null), true;
@@ -485,6 +544,9 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
       <span class="text-[var(--s-bright)]">Sounds</span>
       <span class="size-[6px] rounded-full" :class="focused ? 'bg-[var(--s-accent)]' : 'bg-[var(--s-off)]'" :title="focused ? 'Keys go to the sounds panel' : 'Click the panel to use its keys'" />
       <span class="flex-1" />
+      <span class="text-[var(--s-dim)]">Pack</span>
+      <div class="w-[120px]"><StudioSelect v-model="packId" :options="packs.map((p) => ({ value: p.id, label: p.name }))" placeholder="none" /></div>
+      <StudioButton title="New pack (N)" @click="newPack">+</StudioButton>
       <StudioSegmented :model-value="dry ? 'dry' : 'film'" :options="[{ value: 'film', label: 'In film' }, { value: 'dry', label: 'Dry' }]" @update:model-value="dry = $event === 'dry'" />
       <StudioButton variant="ghost" square aria-label="Close" @click="emit('close')"><StudioIcon name="close" /></StudioButton>
     </div>
@@ -571,6 +633,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         <span class="flex items-center gap-[3px]"><SoundsKbd>Space</SoundsKbd> pause</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>D</SoundsKbd> {{ dry ? "dry" : "in film" }}</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>X</SoundsKbd> bad</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>[ ]</SoundsKbd> pack</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>S</SoundsKbd> {{ solo ? "solo" : "solo off" }}</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>G</SoundsKbd> family</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>O</SoundsKbd> scene's</span>
