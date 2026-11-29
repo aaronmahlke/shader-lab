@@ -1565,6 +1565,20 @@ async function onDropClip(trackId: string | null, time: number, soundId: string)
   selectedLayerIds.value = new Set([id]);
   history.record();
 }
+/** The scene's own sounds (agent rules) as hits, for the Arrangement's read-only "Scene sounds" track. */
+const sceneHits = computed(() =>
+  soundsOpen.value
+    ? audioPlayback.entries.value
+        .filter((e) => e.layer.id.startsWith("rule:"))
+        .map((e) => ({ key: e.key, start: e.start, to: Number.isFinite(e.to) ? e.to : e.start + 1, name: (e.layer.name ?? "").replace(/ \(.*\)$/, "") }))
+    : [],
+);
+// The inspector follows the Arrangement's selection.
+watch(selectedLayerIds, (ids) => {
+  if (!soundsOpen.value) return;
+  const first = [...ids][0];
+  if (first && first !== selectedLayerId.value) selectedLayerId.value = first;
+});
 /** S: solo the selected clip's track (exclusive). */
 function onSoloSelectedTrack() {
   const t = selectedLayer.value?.track;
@@ -3513,7 +3527,23 @@ registerKeyboard({
         </div>
         <div class="flex shrink-0 flex-col overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]" :style="{ height: `${timelineHeight}px` }">
           <div class="min-h-0 flex-1">
+          <!-- Scoring mode: Ableton-like Arrangement (every sound is a track). -->
+          <ScoreArrangement
+            v-if="soundsOpen"
+            v-model:layers="layers"
+            v-model:settings="settings"
+            v-model:current-time="currentTime"
+            v-model:playing="playing"
+            v-model:selected="selectedLayerIds"
+            :markers="scoreMarkers"
+            :scene-hits="sceneHits"
+            :scene-muted="sceneSoundsMuted"
+            @record="history.record()"
+            @drop-clip="onDropClip"
+            @toggle-scene="sceneSoundsMuted = !sceneSoundsMuted"
+          />
           <EditorTimeline
+            v-else
             ref="timelineRef"
             v-model:layers="layers"
             v-model:tracks="tracks"
