@@ -114,7 +114,8 @@ the payoff, final logo hold is intentional.
 
 Sound (details: `docs sound`, "How a human scores it"):
 - **Music:** team kits in `~/Documents/Shader Lab/library/music/<kit>` (all 120 BPM, stems of one song; README lists
-  mood and key). Pick one by mood, different from the last film; arrange it in sections (`docs scene`, "Music kits").
+  mood and what it fits). Pick by the film's MOOD first (most launches are positive: bright kit), variety second;
+  arrange it in sections (`docs scene`, "Music kits").
 - **Effects:** `~/Documents/Shader Lab/library/sfx/launch-kit` (`use: { sounds: … }`). Stack 2–4 layers per important
   moment (README: stacks per event), never the same sweetener twice.
 - Key moments on the beat (`check` warns), no impact needed on the drop, tune pitched effects to the kit's key (`pitch`).
