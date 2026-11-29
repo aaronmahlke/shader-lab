@@ -1388,7 +1388,7 @@ const soundsSession = ref<string | null>(typeof route.query.session === "string"
 const soundsOpen = ref("sounds" in route.query && !!soundsSession.value);
 const soundPins = ref<{ key: string; time: number; label: string; selected?: boolean; picked?: boolean }[]>([]);
 /** Sound lanes for the timeline (from the Sounds panel): one lane per kind, a slot per moment. */
-const soundLanes = ref<{ name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; selected?: boolean; picked?: boolean }[] }[]>([]);
+const soundLanes = ref<{ name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; src?: string | null; music?: boolean; selected?: boolean; picked?: boolean }[] }[]>([]);
 const soundsPanelRef = ref<{ selectByKey: (k: string) => void; selectByTarget: (t: string) => void; dropOn: (k: string, id: string) => void; moveSlot: (k: string, off: number) => void } | null>(null);
 const soundsNote = ref<string | null>(null);
 /** Stop the audition without touching the transport (you pressed play or scrubbed). */
@@ -3407,7 +3407,7 @@ registerKeyboard({
             :assignments="assignments"
             :used-range="usedRange"
             :cached-ranges="cachedRanges"
-            :sound-pins="soundsOpen ? soundPins : []"
+            :sound-pins="[]"
             :sound-lanes="soundsOpen ? soundLanes : []"
             @select-sound-slot="(k: string) => soundsPanelRef?.selectByKey(k)"
             @drop-sound="(k: string, id: string) => soundsPanelRef?.dropOn(k, id)"

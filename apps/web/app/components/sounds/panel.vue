@@ -190,7 +190,7 @@ defineExpose({ selectByKey, selectByTarget, dropOn, moveSlot });
 const offsets = ref<Record<string, number>>({});
 const LANE_ORDER = ["music", "whoosh", "impact", "riser", "sub", "click", "ui", "foley", "texture", "drums", "other"];
 const lanes = computed(() => {
-  const byLane = new Map<string, { key: string; time: number; offset: number; dur: number; label: string; name: string | null; selected: boolean; picked: boolean }[]>();
+  const byLane = new Map<string, { key: string; time: number; offset: number; dur: number; label: string; name: string | null; src: string | null; music: boolean; selected: boolean; picked: boolean }[]>();
   const cur = slot.value;
   for (const s of slots.value) {
     const lane = s.kind === "music" ? "music" : s.category || "other";
@@ -199,7 +199,9 @@ const lanes = computed(() => {
     const dur = s.kind === "music" ? (session.value?.duration ?? 20) : Math.min(4, shown?.duration ?? s.span ?? 0.5);
     const name = shown?.name ?? (s.kind === "music" ? `kit ${s.file?.split("/").pop() ?? ""}` : s.file?.split("/").pop()?.replace(/\.[^.]+$/, "").replace(/_/g, " ") ?? null);
     const list = byLane.get(lane) ?? [];
-    list.push({ key: s.key, time: s.kind === "music" ? 0 : momentOf(s), offset: s.kind === "music" ? 0 : offsets.value[s.key] ?? 0, dur, label: s.label, name, selected: cur?.key === s.key, picked: !!pid });
+    // Waveform: the sound being auditioned on the selected moment, else the pick, else the scene's own sound.
+    const src = s.kind === "music" ? null : shown && shown.kind !== "kit" ? audioUrl(shown.id) : s.currentUrl;
+    list.push({ key: s.key, time: s.kind === "music" ? 0 : momentOf(s), offset: s.kind === "music" ? 0 : offsets.value[s.key] ?? 0, dur, label: s.label, name, src, music: s.kind === "music", selected: cur?.key === s.key, picked: !!pid });
     byLane.set(lane, list);
   }
   // Overlapping slots in one kind go to an extra line ("whoosh 2"), so nothing hides another.
@@ -217,7 +219,9 @@ const lanes = computed(() => {
   return out;
 });
 const emitLanes = defineModel<typeof lanes.value>("lanes", { default: () => [] });
-watch(lanes, (v) => (emitLanes.value = v), { immediate: true });
+// Not immediate: lanes read helpers defined further down (audioUrl); onMounted sends the first value.
+watch(lanes, (v) => (emitLanes.value = v));
+onMounted(() => (emitLanes.value = lanes.value));
 /** A sound dragged from the list onto a slot: that moment gets it (picked) and plays. */
 async function dropOn(key: string, id: string) {
   const i = slots.value.findIndex((s) => s.key === key);

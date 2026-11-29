@@ -222,7 +222,7 @@ const snapping = defineModel<boolean>("snapping", { default: true });
 
 const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [] } = defineProps<{
   /** Sound mode: one lane per kind, a slot per trigger moment (drag sounds in, drag slots for offset). */
-  soundLanes?: { name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; selected?: boolean; picked?: boolean }[] }[];
+  soundLanes?: { name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; src?: string | null; selected?: boolean; picked?: boolean; music?: boolean }[] }[];
   settings: CompositionSettings;
   /** Sound picker: a pin per sound moment along the bottom of the ruler (click selects it). */
   soundPins?: { key: string; time: number; label: string; selected?: boolean; picked?: boolean }[];
@@ -591,6 +591,18 @@ function onSlotDrop(e: DragEvent, key: string) {
   if (id) emit("drop-sound", key, id);
 }
 const slotOffset = (slot: { key: string; offset: number }) => (slotDrag.value?.key === slot.key ? slotDrag.value.offset : slot.offset);
+/** Sound mode: every sound moment is a real timeline row (music first, then by time), drawn like an audio layer. */
+const soundRows = computed(() =>
+  soundLanes
+    .flatMap((l) => l.slots.map((s) => ({ ...s, kind: l.name.replace(/ \d+$/, "") })))
+    .sort((a, b) => Number(!!b.music) - Number(!!a.music) || a.time - b.time || a.key.localeCompare(b.key)),
+);
+type SoundRow = (typeof soundRows.value)[number];
+/** A stand-in audio layer so the row reuses the layer bar + waveform helpers. */
+function rowLayer(r: SoundRow): LayerInstance {
+  const t = Math.max(0, r.time + slotOffset(r));
+  return { id: `moment:${r.key}`, type: "audio", name: r.label, enabled: true, timing: { in: t, out: t + Math.max(0.05, r.dur) }, values: { src: r.src ?? "" } } as unknown as LayerInstance;
+}
 
 const LAYER_ROW_H = 28;
 const PROP_ROW_H = 24;
@@ -2854,41 +2866,6 @@ function selectAllLayers() {
         </div>
       </div>
 
-      <!-- Sound lanes (sound mode): a slot per trigger moment. Drop a sound on a slot, drag a slot for its offset. -->
-      <div v-if="soundLanes.length" class="flex shrink-0 border-b border-[var(--s-frame)] bg-[var(--s-inset)]">
-        <div class="shrink-0 border-r border-[var(--s-frame)] bg-[var(--s-tile)]" :style="{ width: `${labelWidth}px` }">
-          <div v-for="lane in soundLanes" :key="`ln-${lane.name}`" class="flex h-[22px] items-center gap-[6px] px-[8px] text-[var(--s-dim)] capitalize">
-            <StudioIcon name="audio" /><span class="text-[var(--s-txt)]">{{ lane.name }}</span><span class="s-num">{{ lane.slots.length }}</span>
-          </div>
-        </div>
-        <div class="relative min-w-0 flex-1 overflow-hidden">
-          <div class="relative" :style="{ width: `${timelineWidth}px`, transform: `translateX(${-hScroll}px)` }">
-            <div v-for="lane in soundLanes" :key="`lr-${lane.name}`" class="relative h-[22px] border-b border-black/20">
-              <div
-                v-for="slot in lane.slots"
-                :key="slot.key"
-                class="absolute top-[2px] flex h-[18px] cursor-grab items-center gap-[4px] overflow-hidden rounded-[2px] px-[4px] text-[11px] whitespace-nowrap select-none active:cursor-grabbing"
-                :class="[
-                  slot.selected ? 'bg-[var(--s-accent)] text-black' : slot.picked ? 'bg-[var(--s-fill)] text-[var(--s-fill-txt)]' : 'bg-[var(--s-tile)] text-[var(--s-txt)] ring-1 ring-[var(--s-edge)] ring-inset',
-                  slotDropKey === slot.key && 'ring-2 ring-[var(--s-accent)]',
-                ]"
-                :style="{ left: `${timeToX(Math.max(0, slot.time + slotOffset(slot)))}px`, width: `${Math.max(16, timeToX(slot.dur))}px` }"
-                :title="`${slot.label}${slot.name ? ` · ${slot.name}` : ''}${slotOffset(slot) ? ` · offset ${Math.round(slotOffset(slot) * 1000)} ms` : ''}`"
-                @pointerdown="onSlotPointerDown($event, slot)"
-                @dragover.prevent="slotDropKey = slot.key"
-                @dragleave="slotDropKey === slot.key && (slotDropKey = null)"
-                @drop.prevent="onSlotDrop($event, slot.key)"
-              >
-                <span v-if="!slot.name" class="opacity-60">+</span>
-                <span class="truncate">{{ slot.name ?? slot.label }}</span>
-                <span v-if="slotOffset(slot)" class="s-num shrink-0 opacity-70">{{ slotOffset(slot) > 0 ? "+" : "" }}{{ Math.round(slotOffset(slot) * 1000) }}</span>
-              </div>
-            </div>
-            <div class="pointer-events-none absolute inset-y-0 z-10 w-px bg-[var(--s-playhead,#f5a623)]" :style="{ left: `${playheadX}px` }" />
-          </div>
-        </div>
-      </div>
-
       <!-- Body row -->
       <div class="flex min-h-0 min-w-0 flex-1">
         <!-- Labels: fixed width, no scrollbar, follows vertical scroll -->
@@ -2907,6 +2884,23 @@ function selectAllLayers() {
             :style="{ top: `${compDropY}px` }"
           />
           <div ref="layerListRef" class="min-h-full" @click.self="clearSelection">
+            <!-- Sound mode: one row per sound moment (same row as a layer; click = select, drop a sound on it). -->
+            <div
+              v-for="r in soundRows"
+              :key="`sl-${r.key}`"
+              class="flex w-full cursor-default items-center gap-0.5 border-b border-[var(--s-frame)] px-1 select-none"
+              :class="r.selected ? 'bg-[var(--s-raise)]' : 'bg-[var(--s-tile)]'"
+              :style="{ height: `${LAYER_ROW_H}px` }"
+              @click="emit('select-sound-slot', r.key)"
+              @dragover.prevent="slotDropKey = r.key"
+              @dragleave="slotDropKey === r.key && (slotDropKey = null)"
+              @drop.prevent="onSlotDrop($event, r.key)"
+            >
+              <span class="w-[60px] shrink-0" />
+              <span class="flex size-5 shrink-0 items-center justify-center text-[var(--s-dim)]"><StudioIcon name="audio" /></span>
+              <span class="min-w-0 flex-1 truncate px-1" :class="r.selected ? 'text-[var(--s-bright)]' : 'text-[var(--s-txt)]'">{{ r.label }}</span>
+              <span class="w-28 shrink-0 truncate px-1.5 text-[var(--s-dim)] capitalize">{{ r.kind }}</span>
+            </div>
             <div
               v-for="(layer, i) in layers"
               :key="layer.id"
@@ -3306,6 +3300,36 @@ function selectAllLayers() {
             @pointerdown="onTracksMarqueePointerDown"
           >
             <div class="min-h-full">
+              <div
+                v-for="r in soundRows"
+                :key="`st-${r.key}`"
+                class="relative border-b border-[var(--s-frame)] bg-[var(--s-inset)]"
+                :class="slotDropKey === r.key && 'ring-1 ring-inset ring-[var(--s-accent)]'"
+                :style="{ height: `${LAYER_ROW_H}px` }"
+                @dragover.prevent="slotDropKey = r.key"
+                @dragleave="slotDropKey === r.key && (slotDropKey = null)"
+                @drop.prevent="onSlotDrop($event, r.key)"
+              >
+                <div
+                  class="absolute inset-y-0 cursor-default rounded-none transition-colors"
+                  :class="r.selected ? 'bg-[var(--s-fill)] ring-1 ring-inset ring-[var(--s-select)]' : r.picked ? 'bg-[var(--s-raise)] ring-1 ring-inset ring-[var(--s-accent)]/60' : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
+                  :style="layerBarStyle(rowLayer(r))"
+                  :title="`${r.label}${r.name ? ` · ${r.name}` : ''}${slotOffset(r) ? ` · ${slotOffset(r) > 0 ? '+' : ''}${Math.round(slotOffset(r) * 1000)} ms` : ''}${r.music ? '' : ' · drag = offset'}`"
+                  @pointerdown.stop.prevent="!r.music && onSlotPointerDown($event, r)"
+                  @click.stop="r.music && emit('select-sound-slot', r.key)"
+                >
+                  <svg
+                    v-if="waveformPath(rowLayer(r))"
+                    class="pointer-events-none absolute inset-x-0 top-[3px] bottom-[3px] h-[calc(100%-6px)] w-full"
+                    :viewBox="`0 -1 ${waveformPath(rowLayer(r))!.seconds} 2`"
+                    preserveAspectRatio="none"
+                    aria-hidden="true"
+                  >
+                    <path :d="waveformPath(rowLayer(r))!.d" fill="rgb(255 255 255 / 0.45)" />
+                  </svg>
+                  <span class="pointer-events-none absolute inset-y-0 left-[4px] flex max-w-full items-center truncate pr-[4px] text-[11px] text-[var(--s-bright)]">{{ r.name }}{{ slotOffset(r) ? `  ${slotOffset(r) > 0 ? "+" : ""}${Math.round(slotOffset(r) * 1000)}` : "" }}</span>
+                </div>
+              </div>
               <div
                 v-for="layer in layers"
                 v-show="layerMatchesSearch(layer)"
