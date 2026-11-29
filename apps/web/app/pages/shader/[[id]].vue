@@ -1573,10 +1573,14 @@ function onSoloSelectedTrack() {
   onUpdateTrack(t, { solo: !cur?.solo }, true);
 }
 /** Track header: mute / solo (solo exclusive unless ⌘) / rename. */
+let trackRecordTimer: ReturnType<typeof setTimeout> | null = null;
 function onUpdateTrack(id: string, patch: Record<string, unknown>, exclusiveSolo = false) {
   const list = (settings.value.audioTracks ?? []).map((t) => (t.id === id ? { ...t, ...patch } : exclusiveSolo && patch.solo ? { ...t, solo: false } : t));
   settings.value = { ...settings.value, audioTracks: list };
-  history.record();
+  // A volume drag sends many updates: one undo step when it settles.
+  if (trackRecordTimer) clearTimeout(trackRecordTimer);
+  if ("volume" in patch) trackRecordTimer = setTimeout(() => history.record(), 400);
+  else history.record();
 }
 
 /** Auto-stop point for ↑/↓ listening (null: play on, like Space). */
@@ -2251,6 +2255,12 @@ function duplicateLayer(
     values,
     ...(source.name ? { name: source.name } : {}),
   };
+  // A clip on a track (scoring): ⌘D puts the copy right after it on the same track, like Ableton.
+  if (source.track) {
+    const a = source.timing?.in ?? 0;
+    const b = source.timing?.out ?? settings.value.duration;
+    Object.assign(clone, { track: source.track, timing: { in: b, out: b + (b - a) } });
+  }
   const idx = layers.value.findIndex((l) => l.id === id);
   layers.value.splice(idx, 0, clone);
 

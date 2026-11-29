@@ -608,6 +608,27 @@ const audioTracks = computed(() => settings.audioTracks ?? []);
 const audioTrackIds = computed(() => new Set(audioTracks.value.map((t) => t.id)));
 const clipsOn = (trackId: string) => layers.value.filter((l) => l.type === "audio" && l.track === trackId);
 const trackDropKey = ref<string | null>(null);
+/** Track volume: drag the dB value left/right (⇧ fine), double-click resets to 0. */
+function onTrackVolumeDown(t: { id: string; volume?: number }, e: PointerEvent) {
+  e.preventDefault();
+  e.stopPropagation();
+  const x0 = e.clientX;
+  const v0 = t.volume ?? 0;
+  const move = (ev: PointerEvent) => {
+    const v = Math.max(-48, Math.min(12, v0 + (ev.clientX - x0) * (ev.shiftKey ? 0.05 : 0.25)));
+    emit("update-track", t.id, { volume: Math.round(v * 10) / 10 });
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
+function renameTrack(t: { id: string; name: string }) {
+  const name = window.prompt("Track name:", t.name)?.trim();
+  if (name && name !== t.name) emit("update-track", t.id, { name });
+}
 /** Clip fades like Ableton: drag the handle at a top corner; the fade shape is drawn on the clip. */
 const fadeOf = (clip: LayerInstance, k: "fadeIn" | "fadeOut") => (typeof clip.values[k] === "number" ? (clip.values[k] as number) : 0);
 function onFadeHandleDown(clip: LayerInstance, k: "fadeIn" | "fadeOut", e: PointerEvent) {
@@ -2988,8 +3009,14 @@ function selectAllLayers() {
                   <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Solo (⌘-click adds)" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
                 </span>
                 <span class="h-[60%] w-[3px] shrink-0 rounded-full" :style="{ background: t.color ?? 'var(--s-accent)' }" />
-                <span class="min-w-0 flex-1 truncate px-1 text-[var(--s-bright)]">{{ t.name }}</span>
-                <span class="s-num shrink-0 px-1 text-[var(--s-dim)]">{{ clipsOn(t.id).length }}</span>
+                <span class="min-w-0 flex-1 truncate px-1 text-[var(--s-bright)]" title="Double-click to rename" @dblclick.stop="renameTrack(t)">{{ t.name }}</span>
+                <span
+                  class="s-num w-[52px] shrink-0 cursor-ew-resize rounded-[2px] bg-[var(--s-inset)] px-[4px] text-right text-[var(--s-txt)]"
+                  title="Track volume: drag (⇧ fine), double-click = 0 dB"
+                  @pointerdown="onTrackVolumeDown(t, $event)"
+                  @dblclick.stop="emit('update-track', t.id, { volume: 0 })"
+                >{{ (t.volume ?? 0) > 0 ? "+" : "" }}{{ (t.volume ?? 0).toFixed(1) }}</span>
+                <span class="s-num w-[16px] shrink-0 text-right text-[var(--s-dim)]">{{ clipsOn(t.id).length }}</span>
               </div>
               <!-- The scene's own sounds (the agent's): one row, mute to score over silence. -->
               <div class="flex w-full items-center gap-[4px] border-b border-[var(--s-frame)] bg-[var(--s-tile)] px-1 text-[var(--s-dim)] select-none" :style="{ height: '24px' }">
