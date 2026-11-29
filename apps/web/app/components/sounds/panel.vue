@@ -64,7 +64,11 @@ function rebuildPicks() {
   const next: Record<string, string> = {};
   if (musicPick.value) next.music = musicPick.value;
   const p = pack.value;
-  if (p) for (const s of slots.value) if (s.role && p.roles[s.role]?.[0]) next[s.key] = p.roles[s.role]![0]!;
+  // Exact role, else the role's family ("whoosh.zip" → "whoosh"), like `shaderlab build`.
+  if (p) for (const s of slots.value) {
+    const ids = s.role ? p.roles[s.role] ?? p.roles[s.role.split(".")[0]!] : undefined;
+    if (ids?.[0]) next[s.key] = ids[0];
+  }
   picks.value = next;
 }
 async function loadPacks() {
@@ -451,6 +455,8 @@ function typeMenu() {
   if (!it) return;
   openMenu(`Type of ${it.name}`, TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] ?? t, hint: t === it.category ? "current" : undefined })), (t) => void setType(it, t));
 }
+/** Pack role per type (+ pack): set the type right (T or the Type dropdown) and the pack files it there. */
+const ROLE_FOR_TYPE: Record<string, string> = { music: "music.bed", drums: "drums.loop", ui: "ui.blip", click: "click", whoosh: "whoosh", impact: "impact", riser: "riser", sub: "sub", foley: "foley", texture: "texture", other: "other" };
 const NEW_PACK = "__new";
 const typeOptions = TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] ?? t }));
 const packOptions = computed(() => [...packs.value.map((p) => ({ value: p.id, label: p.name })), { value: NEW_PACK, label: "+ New pack…" }]);
@@ -464,17 +470,15 @@ async function intoPack(it: Item, pid: string) {
     packs.value = r.packs;
     id = r.created;
   }
+  // The type already says what it is: role from the type, added as one more variant.
   const target = packs.value.find((p) => p.id === id);
-  const cat = it.category;
-  const roles = [...ROLES].sort((a, b) => Number(b[1] === cat) - Number(a[1] === cat));
-  openMenu(`Role in ${target?.name ?? id}`, roles.map(([r, c]) => ({ value: r, label: r, hint: target?.roles[r]?.length ? "replace" : c === cat ? "fits" : undefined })), async (role) => {
-    const r = await $fetch<{ packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { pack: id, role, id: it.id } }).catch(() => null);
-    if (!r) return say("Couldn't save to the pack");
-    packs.value = r.packs;
-    rebuildPicks();
-    void syncSwaps();
-    say(`${it.name} → ${target?.name ?? id} · ${role}`);
-  });
+  const role = ROLE_FOR_TYPE[it.category] ?? it.category;
+  const r = await $fetch<{ packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { pack: id, role, id: it.id, add: true } }).catch(() => null);
+  if (!r) return say("Couldn't save to the pack");
+  packs.value = r.packs;
+  rebuildPicks();
+  void syncSwaps();
+  say(`${it.name} → ${target?.name ?? id} · ${role}`);
   await nextTick();
   rootRef.value?.focus();
 }

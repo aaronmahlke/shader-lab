@@ -5,7 +5,7 @@ import { join } from "node:path";
  */
 export default defineEventHandler(async (event) => {
   requireSoundsLocal();
-  const body = ((await readBody(event).catch(() => null)) ?? {}) as { create?: string; pack?: string; role?: string; id?: string | null; volume?: number; session?: string; use?: string | null };
+  const body = ((await readBody(event).catch(() => null)) ?? {}) as { create?: string; pack?: string; role?: string; id?: string | null; volume?: number; session?: string; use?: string | null; add?: boolean };
   // { session, use }: the film uses this pack on its next build (sound-picks.yaml `pack:`, first in use.sounds).
   if (body.session && "use" in body) {
     const session = readSession(body.session);
@@ -20,6 +20,6 @@ export default defineEventHandler(async (event) => {
   if (!body.pack || !body.role) throw createError({ statusCode: 400, statusMessage: "pack and role required" });
   const item = body.id ? await soundById(body.id) : null;
   if (body.id && !item) throw createError({ statusCode: 404, statusMessage: "Unknown sound" });
-  assignToPack(body.pack, body.role, item, body.volume);
+  assignToPack(body.pack, body.role, item, body.volume, !!body.add);
   return { packs: await listPacks() };
 });

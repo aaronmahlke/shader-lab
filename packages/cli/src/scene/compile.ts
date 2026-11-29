@@ -200,7 +200,8 @@ function resolveSound(ref: SoundRef, ctx: { project: Project; pack: Pack | null;
     ctx.problems.push({ path: ctx.path, message: "sound needs a role or a file" });
     return null;
   }
-  const entry = ctx.pack?.sounds?.[r.role];
+  // A pack built in the picker has family roles ("whoosh", "impact"): "whoosh.zip" falls back to "whoosh".
+  const entry = ctx.pack?.sounds?.[r.role] ?? ctx.pack?.sounds?.[r.role.split(".")[0]!];
   if (!entry) {
     ctx.problems.push({ path: ctx.path, message: ctx.pack ? `role "${r.role}" is not in pack ${ctx.pack.name}` : `role "${r.role}" needs a sound pack (use.sounds)` });
     return null;

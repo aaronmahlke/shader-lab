@@ -628,7 +628,7 @@ export function createPack(name: string): PackInfo {
 }
 
 /** Put a sound into a pack for a role (copies the file in; replaces the role's sound), or remove the role (item null). */
-export function assignToPack(packId: string, role: string, item: SoundItem | null, volume?: number) {
+export function assignToPack(packId: string, role: string, item: SoundItem | null, volume?: number, add = false) {
   const dir = join(PACKS_DIR, packId);
   if (!existsSync(join(dir, "pack.yaml"))) throw new Error(`no pack ${packId}`);
   const pack = readPack(dir);
@@ -638,8 +638,11 @@ export function assignToPack(packId: string, role: string, item: SoundItem | nul
     const file = basename(item.path).replace(/#/g, "s").replace(/[^\w.\-]+/g, "_");
     if (resolve(dirname(item.path)) !== resolve(dir) && !existsSync(join(dir, file))) copyFileSync(item.path, join(dir, file));
     const prev = pack.sounds[role];
-    const keepVol = Array.isArray(prev) ? prev[0]?.volume : undefined;
-    pack.sounds[role] = [{ file, ...(volume ?? keepVol) != null ? { volume: volume ?? keepVol } : {} }];
+    const list = typeof prev === "string" ? [{ file: prev }] : Array.isArray(prev) ? prev : [];
+    const keepVol = list[0]?.volume;
+    const entry = { file, ...((volume ?? keepVol) != null ? { volume: volume ?? keepVol } : {}) };
+    // add: one more variant of this role (a pack has several whooshes); else replace (a film moment's pick).
+    pack.sounds[role] = add ? (list.some((v) => v.file === file) ? list : [...list, entry]) : [entry];
   }
   writeFileDirect(join(dir, "pack.yaml"), stringify(pack));
 }
