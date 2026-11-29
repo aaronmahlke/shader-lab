@@ -90,9 +90,9 @@ import { audioBufferToWav, useVideoExport } from "~/composables/use-video-export
 import { collectCompEvents } from "~/utils/comp-events";
 import { measureLoudness } from "~/utils/audio-meter";
 import { applyMix, snapshotMix, type MixVersion } from "#shared/editor/mix-versions";
-import { effectiveRules, migrateTriggerLayers, ruleLayer, type SoundRule } from "#shared/editor/sound-rules";
+import { effectiveRules, isRuleLayerId, migrateTriggerLayers, ruleLayer, ruleLayerId, type SoundRule } from "#shared/editor/sound-rules";
 import { soundAnchors, triggerHits } from "~/utils/audio-triggers";
-import { decodeAudio } from "~/composables/use-audio-playback";
+import { audioContext, decodeAudio } from "~/composables/use-audio-playback";
 import type { AudioEffect } from "#shared/editor/audio-effects";
 import { seekTimelinePointers } from "~/utils/timeline-pointer";
 import { BUILT_IN_CURSORS, cursorAnchor } from "#shared/editor/cursors";
@@ -292,12 +292,16 @@ function toggleProjectPanel() {
 
 /** Preview: canvas alone, full window, playing. Esc or click to leave. */
 const previewing = ref(false);
+/** Embedded by the sound picker (/sounds): canvas only, the picker drives playback. */
+const auditionMode = "audition" in route.query;
+if (auditionMode) previewing.value = true;
 function startPreview() {
   previewing.value = true;
   playing.value = true;
   nextTick(() => viewport.fit());
 }
 function stopPreview() {
+  if (auditionMode) return;
   previewing.value = false;
   playing.value = false;
   nextTick(() => viewport.fit());
@@ -447,7 +451,7 @@ const artboardSize = computed(() => ({
   width: settings.value.width,
   height: settings.value.height,
 }));
-const viewport = useViewport(viewportRef, artboardSize);
+const viewport = useViewport(viewportRef, artboardSize, { fitPadding: auditionMode ? 0 : undefined });
 
 /** Canvas footer zoom dropdown: Fit + common steps (+ the current zoom when it's in between). */
 const zoomOptions = computed(() => {
@@ -565,12 +569,31 @@ watch(projectRules, () => projectRulesLoaded && void saveProjectRules(), { deep:
 
 provide("soundRules", { project: projectRules, projectId });
 
+/**
+ * Audition swaps (sound picker, `/sounds`): rule id or audio layer id → another src (+ timing for layers),
+ * in memory only. Kept out of the comp doc so nothing is saved and cached frames stay valid.
+ */
+type AuditionSwap = { src: string; timing?: { in?: number; out?: number }; startOffset?: number };
+const auditionSwaps = shallowRef<Record<string, AuditionSwap>>({});
 /** Rules in effect for this comp, as virtual audio layers ("rule:<id>"). */
 const ruleLayers = computed(() =>
-  effectiveRules(projectRules.value, (settings.value.soundRules as SoundRule[] | undefined) ?? []).map((r) => ruleLayer(r.rule)),
+  effectiveRules(projectRules.value, (settings.value.soundRules as SoundRule[] | undefined) ?? []).map((r) => {
+    const swap = auditionSwaps.value[r.rule.id];
+    return ruleLayer(swap ? ({ ...r.rule, src: swap.src, alternates: [] } as SoundRule) : r.rule);
+  }),
 );
 /** Everything that makes sound in this comp: timeline layers + rules. */
-const audioLayers = computed(() => (ruleLayers.value.length ? [...layers.value, ...ruleLayers.value] : layers.value));
+const audioLayers = computed(() => {
+  const swaps = auditionSwaps.value;
+  const own = Object.keys(swaps).length
+    ? layers.value.map((l) => {
+        const s = l.type === "audio" ? swaps[l.id] : undefined;
+        if (!s) return l;
+        return { ...l, ...(s.timing ? { timing: { ...l.timing, ...s.timing } } : {}), values: { ...l.values, src: s.src, ...(s.startOffset != null ? { startOffset: s.startOffset } : {}) } } as LayerInstance;
+      })
+    : layers.value;
+  return ruleLayers.value.length ? [...own, ...ruleLayers.value] : own;
+});
 
 const audioPlayback = useAudioPlayback({
   layers: audioLayers,
@@ -1142,7 +1165,151 @@ if (import.meta.client) {
         { version: 1, layers: layers.value, lfos: lfos.value, assignments: assignments.value, settings: settings.value, tracks: tracks.value },
         { resolveComposition, frame: settings.value },
       ),
+    /** Sound picker: hear a candidate in the film (in memory, never saved). */
+    get audition() {
+      return auditionApi;
+    },
   };
+}
+
+// --- Audition (the sound picker embeds this page with ?audition&nosave) ---
+
+const auditionState = reactive({ phase: "idle" as "idle" | "preparing" | "playing", progress: 0, from: 0, to: 0, time: 0 });
+let auditionToken = 0;
+let auditionRaf: number | null = null;
+let prefetchToken = 0;
+
+function auditionStop() {
+  auditionToken++;
+  if (auditionRaf !== null) cancelAnimationFrame(auditionRaf);
+  auditionRaf = null;
+  playing.value = false;
+  audioPlayback.stop();
+  auditionState.phase = "idle";
+}
+
+/**
+ * Play [from, to] at once, clocked by the audio: sound is continuous and exact, the picture shows cached
+ * frames (smooth) or live renders as fast as they come (never waits). `prefetch` caches a range ahead.
+ */
+async function auditionPlay(from: number, to: number) {
+  auditionStop();
+  const token = ++auditionToken;
+  prefetchToken++; // the live picture needs the renderer
+  const dur = settings.value.duration;
+  const fps = settings.value.fps;
+  from = Math.max(0, Math.min(from, dur - 0.05));
+  to = Math.max(from + 0.05, Math.min(to, dur));
+  Object.assign(auditionState, { phase: "preparing", progress: 0, from, to });
+  // Every sound in the range decoded before the clock starts (instant, no restart mid-way).
+  await Promise.all([...new Set(audioPlayback.entries.value.filter((e) => e.to > from && e.from < to).map((e) => e.src))].map((s) => decodeAudio(s)));
+  await Promise.all(Object.values(auditionSwaps.value).map((s) => decodeAudio(s.src)));
+  if (token !== auditionToken) return { ok: false, cancelled: true };
+  const ctx = audioContext();
+  if (ctx.state === "suspended") await ctx.resume().catch(() => {});
+  const t0 = ctx.currentTime;
+  auditionState.phase = "playing";
+  auditionState.progress = 1;
+  const step = () => {
+    if (token !== auditionToken) return;
+    const t = from + (ctx.currentTime - t0);
+    if (t >= to) return auditionStop();
+    audioPlayback.tick(t, true);
+    currentTime.value = Math.floor(t * fps + 1e-6) / fps;
+    auditionRaf = requestAnimationFrame(step);
+  };
+  step();
+  return { ok: true };
+}
+
+/** Cache a range's frames in the background (the picker asks for the current moment's range). */
+async function auditionPrefetch(from: number, to: number) {
+  const token = ++prefetchToken;
+  const fps = settings.value.fps;
+  const f0 = Math.max(0, Math.floor(from * fps));
+  const f1 = Math.min(frameCache.frameCount() - 1, Math.ceil(to * fps));
+  for (let f = f0; f <= f1; f++) {
+    if (token !== prefetchToken || auditionState.phase !== "idle") return { ok: false };
+    if (!frameCache.has(f)) await frameCache.ensure(f);
+    // Yield a task: a play / stop message must never wait behind the whole range.
+    await new Promise((r) => setTimeout(r, 0));
+  }
+  return { ok: true };
+}
+
+watch(currentTime, (t) => (auditionState.time = t));
+
+const auditionApi = {
+  play: auditionPlay,
+  stop: auditionStop,
+  prefetch: auditionPrefetch,
+  /** target: sound rule id or audio layer id. src null = back to the comp's own sound. */
+  swap: async (target: string, src: string | null, opts: { timing?: { in?: number; out?: number }; startOffset?: number } = {}) => {
+    const next = { ...auditionSwaps.value };
+    if (src) {
+      await decodeAudio(src);
+      next[target] = { src, ...opts };
+    } else delete next[target];
+    auditionSwaps.value = next;
+    return { ok: true, swaps: Object.keys(next).length };
+  },
+  clear: () => ((auditionSwaps.value = {}), { ok: true }),
+  /** Several calls in one message, in order (swaps + play: one round trip). */
+  batch: async (calls: [string, unknown[]][]) => {
+    const out: unknown[] = [];
+    for (const [fn, args] of calls) {
+      const f = (auditionApi as Record<string, unknown>)[fn];
+      if (fn !== "batch" && typeof f === "function") out.push(await f(...(args ?? [])));
+    }
+    return out;
+  },
+  state: () => ({ ...auditionState, duration: settings.value.duration, fps: settings.value.fps }),
+  /** When each rule / audio layer sounds (comp time of the sound's start), from the live trigger expansion. */
+  moments: () => {
+    const out: Record<string, number[]> = {};
+    for (const e of audioPlayback.entries.value) {
+      const id = isRuleLayerId(e.layer.id) ? e.layer.id.slice(ruleLayerId("").length) : e.layer.id;
+      (out[id] ??= []).push(Math.round(Math.max(e.start, e.from) * 1000) / 1000);
+    }
+    for (const k in out) out[k] = [...new Set(out[k])].sort((a, b) => a - b);
+    return out;
+  },
+};
+
+if (import.meta.client) {
+  // Same API over postMessage (the picker may embed us from the other loopback origin: own process).
+  window.addEventListener("message", async (e) => {
+    const msg = e.data as { __audition?: number; fn?: keyof typeof auditionApi; args?: unknown[] } | null;
+    if (!msg || typeof msg.__audition !== "number" || e.source !== window.parent || !msg.fn || !(msg.fn in auditionApi)) return;
+    let result: unknown;
+    try {
+      result = await (auditionApi[msg.fn] as (...a: unknown[]) => unknown)(...(msg.args ?? []));
+    } catch (err) {
+      result = { ok: false, error: String(err) };
+    }
+    window.parent.postMessage({ __auditionReply: msg.__audition, result: JSON.parse(JSON.stringify(result ?? null)) }, "*");
+  });
+  // State pushes (progress bar, playhead) + "ready" once the comp has loaded.
+  let lastPush = 0;
+  watch(
+    () => [auditionState.phase, auditionState.progress, auditionState.time] as const,
+    () => {
+      if (window.parent === window) return;
+      const now = performance.now();
+      if (auditionState.phase !== "idle" && now - lastPush < 50 && auditionState.progress < 1) return;
+      lastPush = now;
+      window.parent.postMessage({ __auditionState: { ...auditionState, duration: settings.value.duration } }, "*");
+    },
+  );
+  const readyTimer = window.setInterval(() => {
+    if (window.parent === window) return window.clearInterval(readyTimer);
+    const api = (window as unknown as { __shaderlab?: { ready?: () => boolean } }).__shaderlab;
+    if (api?.ready?.()) {
+      window.clearInterval(readyTimer);
+      if (auditionMode) viewport.fit();
+      window.parent.postMessage({ __auditionReady: true, duration: settings.value.duration, fps: settings.value.fps, width: settings.value.width, height: settings.value.height }, "*");
+    }
+  }, 250);
 }
 
 // --- RAM preview (frame cache) ---
@@ -1204,6 +1371,9 @@ watch(frameCache.showing, (s) => {
   if (s) componentCapture.pause();
   else componentCapture.resume();
 });
+// Embedded in the sound picker: no background caching (full-quality frames are long tasks that would delay
+// play / stop); audition playback renders live, clocked by the audio.
+if (auditionMode && import.meta.client) frameCache.suspend(true);
 // Draw the playhead's cached frame into the overlay.
 watch(
   () => [currentTime.value, frameCache.version.value, frameCache.showing.value] as const,

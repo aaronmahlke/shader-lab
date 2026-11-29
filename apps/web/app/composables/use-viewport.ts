@@ -24,7 +24,10 @@ const ZOOM_STEPS = [0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 export function useViewport(
   containerRef: Ref<HTMLElement | null>,
   artboardSize: Ref<ViewportSize>,
+  /** Space around the fitted artboard (px); 0 = edge to edge (embedded players). */
+  opts: { fitPadding?: number } = {},
 ) {
+  const fitPadding = opts.fitPadding ?? FIT_PADDING;
   const zoom = ref(1);
   const pan = ref({ x: 0, y: 0 });
   const panning = ref(false);
@@ -77,7 +80,7 @@ export function useViewport(
     const { width: aw, height: ah } = artboardSize.value;
     if (cw < 1 || ch < 1 || aw < 1 || ah < 1) return;
     const z = clampZoom(
-      Math.min((cw - FIT_PADDING * 2) / aw, (ch - FIT_PADDING * 2) / ah),
+      Math.min((cw - fitPadding * 2) / aw, (ch - fitPadding * 2) / ah),
     );
     zoom.value = z;
     pan.value = { x: (cw - aw * z) / 2, y: (ch - ah * z) / 2 };

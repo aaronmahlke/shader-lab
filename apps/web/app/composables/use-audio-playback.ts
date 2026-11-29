@@ -17,7 +17,8 @@ import { applyCompProps, evaluatePropertyTrack, type CompositionConfig, type Lay
  */
 
 let sharedCtx: AudioContext | null = null;
-function audioContext(): AudioContext {
+/** The editor's audio context (shared by playback and the sound picker's audition). */
+export function audioContext(): AudioContext {
   sharedCtx ??= new AudioContext({ latencyHint: "interactive" });
   return sharedCtx;
 }

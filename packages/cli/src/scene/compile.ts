@@ -204,9 +204,50 @@ function resolveSound(ref: SoundRef, ctx: { project: Project; pack: Pack | null;
 
 // ---------------------------------------------------------------- compile
 
+/**
+ * One sound moment of the film (the sound picker lists these). `target` is the sound rule id or audio layer id
+ * the moment compiles to; `key` is what `sound-picks.yaml` uses ("<shot>.<sound key>", "music.<at>.hit").
+ */
+export type Slot = {
+  key: string;
+  label: string;
+  shot?: string;
+  /** Comp time (s) of the moment; cues are only known at runtime (approx: shot start). */
+  time: number;
+  approx?: boolean;
+  /** Length of the moment when it's long (a riser): audition plays through it. */
+  span?: number;
+  role?: string;
+  target: string;
+  kind: "rule" | "layer";
+  /** Absolute path of the sound the scene uses now (before picks). */
+  file?: string;
+  /** Picked file (project-relative) from sound-picks.yaml, applied by this compile. */
+  picked?: string;
+  /** Where the pick came from (absolute path in the sound library). */
+  pickedSource?: string;
+};
+
+type Pick = { file: string; role?: string; source?: string };
+
+/** `<project>/sound-picks.yaml`: { scenes: { "<scene file>": { "<slot key>": { file, role?, source? } } } }. */
+export function readPicks(folder: string, sceneRel: string): Map<string, Pick> {
+  const f = join(folder, "sound-picks.yaml");
+  if (!existsSync(f)) return new Map();
+  try {
+    const doc = parse(readFileSync(f, "utf8")) as { scenes?: Record<string, Record<string, Pick | string>> };
+    const mine = doc?.scenes?.[sceneRel] ?? {};
+    return new Map(Object.entries(mine).map(([k, v]) => [k, typeof v === "string" ? { file: v } : v]));
+  } catch {
+    return new Map();
+  }
+}
+
 export type Compiled = {
   /** Non-blocking notes (cuts off the beat, music grid mismatch). */
   warnings: Problem[];
+  /** Every sound moment (sound picker), with picks from sound-picks.yaml applied. */
+  slots: Slot[];
   comp: Record<string, unknown>;
   compId: string;
   compName: string;
@@ -254,7 +295,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
   if (!scene?.film?.name) problems.push({ path: "film.name", message: "required" });
   if (!Array.isArray(scene?.shots) || !scene.shots.length) {
     problems.push({ path: "shots", message: "at least one shot is required" });
-    return { comp: {}, compId: "", compName: "", file: "", problems, warnings: [], outline: [] };
+    return { comp: {}, compId: "", compName: "", file: "", problems, warnings: [], outline: [], slots: [] };
   }
   const names = new Set<string>();
   scene.shots.forEach((s, i) => {
@@ -285,7 +326,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     placed = place(scene);
   } catch (e) {
     problems.push({ path: "shots", message: (e as Error).message });
-    return { comp: {}, compId: "", compName: "", file: "", problems, warnings, outline: [] };
+    return { comp: {}, compId: "", compName: "", file: "", problems, warnings, outline: [], slots: [] };
   }
   const { shots, duration } = placed;
   if (scene.film.bpm) {
@@ -308,6 +349,29 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
   const compId = sid("scene", project.id, scene.film.name);
   const { pack, dir: packDir } = loadPack(project, scene, problems);
   const sctx = (path: string) => ({ project, pack, packDir, problems, path, dry });
+
+  // Sound picks (shaderlab sounds): a picked file replaces that one moment's sound; level/anchor/dur stay.
+  const picks = readPicks(project.folder, relative(project.folder, sceneFile));
+  const slots: Slot[] = [];
+  const roleOf = (ref: SoundRef) => (typeof ref === "string" ? (ref.startsWith("file:") ? undefined : ref) : ref.role);
+  const fileOf = (ref: SoundRef): string | undefined => {
+    const r = typeof ref === "string" ? (ref.startsWith("file:") ? { file: ref.slice(5) } : { role: ref }) : ref;
+    const entry = r.role ? pack?.sounds?.[r.role] : undefined;
+    const file = r.file ?? (typeof entry === "string" ? entry : entry?.[0]?.file);
+    if (!file) return undefined;
+    return [packDir && join(packDir, file), resolve(project.folder, file)].find((x) => x && existsSync(x)) || undefined;
+  };
+  const withPick = (key: string, ref: SoundRef): SoundRef => {
+    const pk = picks.get(key);
+    if (!pk || !existsSync(resolve(project.folder, pk.file))) return ref;
+    const o = typeof ref === "string" ? {} : ref;
+    const role = roleOf(ref);
+    const entry = role ? pack?.sounds?.[role] : undefined;
+    const roleVol = typeof entry === "string" ? undefined : (entry?.[0] as { volume?: number } | undefined)?.volume;
+    return { file: pk.file, volume: o.volume ?? roleVol, anchor: o.anchor, offset: o.offset, dur: o.dur, fade: o.fade };
+  };
+  const addSlot = (s: Omit<Slot, "role" | "file" | "picked">, ref: SoundRef) =>
+    slots.push({ ...s, role: roleOf(ref) ?? (typeof ref === "string" ? ref.slice(5) : ref.file), file: fileOf(ref), picked: picks.get(s.key)?.file, pickedSource: picks.get(s.key)?.source });
 
   const layers: Record<string, unknown>[] = [];
   const tracks: Record<string, unknown>[] = [];
@@ -446,7 +510,8 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
   tracks.push({ layerId: rigId, paramName: "layerPositionY", enabled: true, keys: dedupe(panY) });
   if (scene.camera?.whoosh && scene.camera.whoosh !== "off") {
     const ref = scene.camera.whoosh === "auto" ? "whoosh.soft" : scene.camera.whoosh;
-    const r = resolveSound(ref, sctx("camera.whoosh"));
+    const r = resolveSound(withPick("camera.whoosh", ref), sctx("camera.whoosh"));
+    if (r) addSlot({ key: "camera.whoosh", label: "Camera · whoosh", time: 0, approx: true, target: sid(compId, "rule", "whoosh"), kind: "rule" }, ref);
     if (r) rules.push({ id: sid(compId, "rule", "whoosh"), label: `Whoosh · camera (${r.label})`, on: "motionPeak", target: camId, anchor: "peak", fit: true, src: r.src, alternates: r.alternates, volume: r.volume });
   }
 
@@ -490,9 +555,12 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
         tracks.push({ layerId: pid, paramName: "press", enabled: true, keys: [{ time: t0, value: 0, curve: EASES.linear }, { time: c, value: 1, curve: EASES.linear }, { time: c + 0.117, value: 0, curve: EASES.linear }] });
         tracks.push({ layerId: iid, paramName: "layerScale", enabled: true, keys: [{ time: c - 0.07, value: 25, curve: EASES.linear }, { time: c + 0.03, value: 22, curve: EASES.linear }, { time: c + 0.187, value: 25, curve: EASES.linear }] });
         for (const [on, role] of [["press", "click.press"], ["release", "click.release"]] as const) {
-          if (pack?.sounds?.[role]) {
-            const r = resolveSound(role, sctx(`shots[${s.index}].cursor`));
-            if (r) rules.push({ id: sid(compId, "rule", s.name, `cursor-${on}`), label: `${s.name} · cursor ${on}`, on, target: pid, src: r.src, alternates: r.alternates, volume: r.volume });
+          const key = `${s.name}.${role}`;
+          if (pack?.sounds?.[role] || picks.has(key)) {
+            const r = resolveSound(withPick(key, role), sctx(`shots[${s.index}].cursor`));
+            const id = sid(compId, "rule", s.name, `cursor-${on}`);
+            if (r) addSlot({ key, label: `${s.name} · cursor ${on}`, shot: s.name, time: c + (on === "release" ? 0.117 : 0), target: id, kind: "rule" }, role);
+            if (r) rules.push({ id, label: `${s.name} · cursor ${on}`, on, target: pid, src: r.src, alternates: r.alternates, volume: r.volume });
           }
         }
       }
@@ -502,8 +570,13 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     for (const [key, val] of Object.entries(s.sound ?? {})) {
       const list = Array.isArray(val) ? val : [val];
       list.forEach((ref, k) => {
-        const r = resolveSound(ref, sctx(`${p}.sound.${key}`));
+        const slotKey = `${s.name}.${key}${k ? `#${k}` : ""}`;
+        const r = resolveSound(withPick(slotKey, ref), sctx(`${p}.sound.${key}`));
         if (!r) return;
+        if (key === "on_enter" || key === "before_enter" || key.startsWith("cue.") || key === "press" || key === "release") {
+          const off = typeof ref === "object" && ref.offset != null ? ref.offset : key === "before_enter" ? -0.2 : 0;
+          addSlot({ key: slotKey, label: `${s.name} · ${key}${list.length > 1 ? ` ${k + 1}` : ""}`, shot: s.name, time: Math.max(0, s.start + off), approx: key.startsWith("cue.") || key === "press" || key === "release", target: sid(compId, "rule", s.name, key, String(k)), kind: "rule" }, ref);
+        }
         const base = { id: sid(compId, "rule", s.name, key, String(k)), label: `${s.name} · ${key} (${r.label})`, src: r.src, alternates: r.alternates, volume: r.volume, ...(r.offsetMs != null ? { offsetMs: r.offsetMs } : {}), ...(r.anchor ? { anchor: r.anchor } : {}) };
         if (key === "on_enter") rules.push({ ...base, on: "in", target: s.layerId });
         else if (key === "before_enter") rules.push({ ...base, on: "in", target: s.layerId, anchor: r.anchor ?? "end", offsetMs: r.offsetMs ?? -200 });
@@ -680,8 +753,12 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     }
     // Hits on section starts, risers ending on them (one-shot layers from the scene's sound pack).
     for (const sec of secs) {
-      for (const [h, role] of (Array.isArray(sec.hit) ? sec.hit : sec.hit ? [sec.hit] : []).entries()) {
+      const hits = Array.isArray(sec.hit) ? sec.hit : sec.hit ? [sec.hit] : [];
+      for (const [h, orig] of hits.entries()) {
+        const slotKey = `music.${sec.at}.hit${h ? `#${h}` : ""}`;
+        const role = withPick(slotKey, orig);
         const r = resolveSound(role, sctx(`${p}.sections[${sec.i}].hit`));
+        if (r) addSlot({ key: slotKey, label: `Hit · ${typeof orig === "string" ? orig : orig.role ?? orig.file ?? "hit"} @ ${sec.start.toFixed(2)}`, shot: String(sec.at), time: sec.start, target: sid(compId, "kit-hit", String(sec.i), String(h)), kind: "layer" }, orig);
         if (!r) continue;
         // anchor: peak puts the sound's loudest moment on the section start (impacts, whooshes); default: onset.
         const label = typeof role === "string" ? role : role.role ?? role.file ?? "hit";
@@ -697,11 +774,12 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
         layers.push({ id: sid(compId, "kit-hit", String(sec.i), String(h)), name: `Hit · ${label} @ ${sec.start.toFixed(2)}`, type: "audio", enabled: true, timing: { in: Math.max(0, at) }, values: { ...BASE, src: r.src, volume: r.volume, loop: false, startOffset: Math.max(0, -at) } });
       }
       if (sec.riser) {
-        const r = resolveSound(sec.riser, sctx(`${p}.sections[${sec.i}].riser`));
-        const entry = pack?.sounds?.[sec.riser];
-        const file = typeof entry === "string" ? entry : entry?.[0]?.file;
-        const abs = file ? [packDir && join(packDir, file), resolve(project.folder, file)].find((x) => x && existsSync(x)) : undefined;
+        const slotKey = `music.${sec.at}.riser`;
+        const ref = withPick(slotKey, sec.riser);
+        const r = resolveSound(ref, sctx(`${p}.sections[${sec.i}].riser`));
+        const abs = fileOf(ref);
         const len = abs ? fileDuration(abs) : 0;
+        if (r) addSlot({ key: slotKey, label: `Riser · ${sec.riser} → ${(sec.start - (sec.vacuum ?? 0)).toFixed(2)}`, shot: String(sec.at), time: Math.max(0, sec.start - (sec.vacuum ?? 0) - len), span: len || undefined, target: sid(compId, "kit-riser", String(sec.i)), kind: "layer" }, sec.riser);
         if (r && len) {
           // The riser ends where the vacuum (silence) starts, so the silence is real; 25 ms fade, no hard cut.
           const endAt = sec.start - (sec.vacuum ?? 0);
@@ -822,7 +900,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
       generatedFrom: relative(project.folder, sceneFile),
     },
   };
-  return { comp, compId, compName, file: `comps/scene-${slug(scene.film.name)}.json`, problems, warnings, outline };
+  return { comp, compId, compName, file: `comps/scene-${slug(scene.film.name)}.json`, problems, warnings, outline, slots };
 }
 
 /** Text card → a tiny generated component using the project's word reveal (or a built-in one). */
