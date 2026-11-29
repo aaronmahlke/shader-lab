@@ -1,7 +1,13 @@
 # Scene files
 
-A scene file (YAML) is the film: shots in order, camera, sound, music, background. You edit it; the CLI checks and
-compiles it into a regular comp the editor opens.
+A scene file (YAML) is the film: shots in order, camera, sound, music, background. **It is the document** (like a
+Godot `.tscn`): you edit it, Aaron edits it through the editor, and both end up in this file. The comp the editor
+shows is only its expansion.
+
+- **While the editor has the project open, just save the file**: the editor server re-expands it within ~2 s and the
+  editor reloads (problems show as a red bar in the editor). `build` still works and is needed without the editor.
+- **The editor writes back here on every save**: shot timing → `dur` / `overlap_next`, sound → `score:`, everything
+  else → `edits:` (overrides by element name). Read the file before editing it; never drop `edits:` or `score:`.
 
     shaderlab check   <project> scenes/film.yaml     # validate, nothing written
     shaderlab outline <project> scenes/film.yaml     # the shot list with times (show this to the user)
@@ -70,6 +76,29 @@ behind white UI, a near-white solid with only grain. Write in story.md why this 
 `{ role: foley.typing, dur: 1.6, fade: 0.1 }` stops a sound after 1.6 s with a fade (beds, foley that must end with
 its shot). `pitch: -2` transposes. Typing: put `key.stroke` on a component's keystroke cue (variants rotate).
 
+## Edits: the editor's overrides (Godot-style)
+
+What Aaron changes in the editor that has no field of its own is stored as overrides on the expanded elements,
+keyed by element (layer) name, and applied after every expansion:
+
+```yaml
+edits:
+  layers:
+    Camera:
+      values: { bloomIntensity: 0.4 }
+      keys:
+        zoom: [[0, 1, linear], [1.9833, 1.7, linear], [4, 1.3, smooth]]   # [time, value, ease]; null = keys removed
+    Merge box: { values: { layerPositionX: 120 } }
+    Grain: { removed: true }
+  added:                                   # layers made in the editor (full layer, `before:` = its place)
+    - { id: my-layer-1, name: My vignette, type: solid, enabled: true, values: { color: "#ff0000" }, before: Grain }
+  order: [Grain, Camera, …]                # only when he reordered layers
+  settings: { masterVolume: -1 }
+```
+Keep them: they are his decisions. Change one only when he asks (or to fix a conflict: an override on a shot you
+removed is reported as a warning by `check`/`build`). Overrides win over what the shot expands to, so if you change a
+shot's camera while `edits.layers.Camera.keys.zoom` exists, tell him his keyframes override it.
+
 ## Score: the sound as tracks and clips (single source)
 
 `score:` in the scene file IS the film's sound once it exists: the same tracks/clips the editor's Arrangement shows,
@@ -87,10 +116,13 @@ score:
       - { sound: assets/pad.wav, at: 0, dur: 20, automation: { volume: [[0, -70], [4, -11]], filter: [[0, 700], [8, 18000]] } }
 ```
 `at`: seconds, a shot name (`Merge box+0.5`) or `bar 9`. `anchor` + `offset`: the picture event the clip belongs to
-(written by the editor); with a known event time the clip follows picture timing changes. Clip fields: `dur`,
-`start` (trim), `fade_in`, `fade_out`, `volume`, `pan`, `pitch`, `reverse`, `loop`, `automation`.
-A scene without `score:` still uses shot `sound:` keys and `music:`; opening it in scoring mode bakes those into
-`score:` once (exact cue times), and from then on edit `score:`.
+(`"cue:running · Hero running"`, `"word · Claim #3"` = the 3rd word cue, `"in · Merge box"` = the shot's start); the
+editor records them. With a known event time (the editor reports them to `.cache/events/`) the clip starts at
+event + offset, so **sounds follow when you change shot timing**. Writing a clip yourself: `at` is enough; add
+`anchor`/`offset` only with labels you saw in the editor or `.cache/events/`. Clip fields: `dur`, `start` (trim),
+`fade_in`, `fade_out`, `volume`, `pan`, `pitch`, `reverse`, `loop`, `automation`.
+A scene without `score:` still uses shot `sound:` keys and `music:`; the first time the editor opens it, those are
+baked into `score:` (exact cue times). From then on edit `score:` (shot `sound:` keys are ignored).
 
 ## Music kits, arranged (build-up → drop → settle)
 

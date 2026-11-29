@@ -102,6 +102,9 @@ The loop:
    **GitHub / Slack screens come from the vendor kit** (`shaderlab vendor list` / `vendor build`), never hand-built.
 3. Write `scenes/film.yaml` (see `docs scene`): shots, camera track/framings, transitions, cursor, sounds (pack roles), music.
 4. `shaderlab check` → `shaderlab outline` (show the shot list to the user) → `shaderlab build`.
+   **The scene file is the document, shared with Aaron's editor** (`docs scene`): his edits land in it as `dur`,
+   `score:` and `edits:`. Read it before each change, keep `edits:`/`score:`, and with the editor open just save the
+   file (it re-expands and reloads by itself).
 5. `shaderlab render <project> "▶ <film>" -o draft-v1.mp4 --scale 0.5 --fps 30` (new name every time), then `shaderlab qa`.
    LOOK at the contact sheet and hint frames; `still` / `clip` (with sound) what you're unsure about.
 6. Show the user: video + outline with timestamps. Iterate. Final: `--scale 1 --fps 60`.
