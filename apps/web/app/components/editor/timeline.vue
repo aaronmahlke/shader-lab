@@ -174,6 +174,10 @@ type Emits = {
   "drop-sound": [key: string, soundId: string];
   "move-sound-slot": [key: string, offset: number];
   "solo-sound-slot": [key: string, add: boolean];
+  /** Scoring mode: a sound dropped on a track (or on the empty area: trackId null = new track) at a time. */
+  "drop-clip": [trackId: string | null, time: number, soundId: string];
+  /** Scoring mode: change a track (mute, solo, name…). */
+  "update-track": [id: string, patch: Record<string, unknown>, exclusiveSolo?: boolean];
   "toggle-stopwatch": [layerId: string, paramName: string];
   "toggle-keyframe": [layerId: string, paramName: string];
   "duplicate-layer": [id: string];
@@ -221,7 +225,9 @@ const playing = defineModel<boolean>("playing", { required: true });
 const pxPerSecond = defineModel<number>("pxPerSecond", { default: DEFAULT_PX_PER_SECOND });
 const snapping = defineModel<boolean>("snapping", { default: true });
 
-const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [] } = defineProps<{
+const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false } = defineProps<{
+  /** Scoring mode: Ableton-like audio tracks (settings.audioTracks) with their clips on top; visual layers hidden. */
+  scoring?: boolean;
   /** Sound mode: one lane per kind, a slot per trigger moment (drag sounds in, drag slots for offset). */
   soundLanes?: { name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; src?: string | null; selected?: boolean; picked?: boolean; music?: boolean; target?: string; soloed?: boolean }[] }[];
   settings: CompositionSettings;
@@ -592,6 +598,22 @@ function onSlotDrop(e: DragEvent, key: string) {
   if (id) emit("drop-sound", key, id);
 }
 const slotOffset = (slot: { key: string; offset: number }) => (slotDrag.value?.key === slot.key ? slotDrag.value.offset : slot.offset);
+// ---- scoring mode: Ableton-like tracks
+const audioTracks = computed(() => settings.audioTracks ?? []);
+const audioTrackIds = computed(() => new Set(audioTracks.value.map((t) => t.id)));
+const clipsOn = (trackId: string) => layers.value.filter((l) => l.type === "audio" && l.track === trackId);
+const trackDropKey = ref<string | null>(null);
+/** A sound dropped on a track row (or the "new track" row): the time is where it was dropped. */
+function onTrackDrop(e: DragEvent, trackId: string | null) {
+  trackDropKey.value = null;
+  const id = e.dataTransfer?.getData("application/x-sound-id");
+  if (!id) return;
+  const row = e.currentTarget as HTMLElement;
+  const x = e.clientX - row.getBoundingClientRect().left;
+  const time = Math.max(0, Math.min(settings.duration, Math.round((x / pxPerSecond.value) * settings.fps) / settings.fps));
+  emit("drop-clip", trackId, time, id);
+}
+
 /** Sound mode: every sound moment is a real timeline row (music first, then by time), drawn like an audio layer. */
 const soundRows = computed(() =>
   soundLanes
@@ -2123,7 +2145,9 @@ const searchInputRef = ref<HTMLInputElement | null>(null);
 /** Sound mode: only audio layers that aren't already a sound row (the music stems); no visual layers. */
 const soundRowTargets = computed(() => new Set(soundLanes.flatMap((l) => l.slots.map((s) => s.target).filter(Boolean))));
 function layerMatchesSearch(layer: LayerInstance): boolean {
-  if (soundLanes.length && (layer.type !== "audio" || soundRowTargets.value.has(layer.id))) return false;
+  if ((scoring || soundLanes.length) && (layer.type !== "audio" || soundRowTargets.value.has(layer.id))) return false;
+  // Clips on a track are drawn inside their track row.
+  if (scoring && layer.track && audioTrackIds.value.has(layer.track)) return false;
   const q = search.value.trim().toLowerCase();
   if (!q) return true;
   return layerLabel(layer).toLowerCase().includes(q) || layer.type.toLowerCase().includes(q);
@@ -2888,6 +2912,34 @@ function selectAllLayers() {
             :style="{ top: `${compDropY}px` }"
           />
           <div ref="layerListRef" class="min-h-full" @click.self="clearSelection">
+            <!-- Scoring mode: Ableton-like tracks (header: mute, solo, name), then "drop for a new track". -->
+            <template v-if="scoring">
+              <div
+                v-for="t in audioTracks"
+                :key="`th-${t.id}`"
+                class="flex w-full cursor-default items-center gap-[4px] border-b border-[var(--s-frame)] bg-[var(--s-tile)] px-1 select-none"
+                :style="{ height: `${t.height ?? 40}px` }"
+                @dragover.prevent="trackDropKey = t.id"
+                @dragleave="trackDropKey === t.id && (trackDropKey = null)"
+                @drop.prevent="onTrackDrop($event, t.id)"
+              >
+                <span class="flex w-[60px] shrink-0 items-center gap-[2px]">
+                  <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.muted ? 'bg-[#e8a33a] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Mute" @click.stop="emit('update-track', t.id, { muted: !t.muted })">M</button>
+                  <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Solo (⌘-click adds)" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
+                </span>
+                <span class="h-[60%] w-[3px] shrink-0 rounded-full" :style="{ background: t.color ?? 'var(--s-accent)' }" />
+                <span class="min-w-0 flex-1 truncate px-1 text-[var(--s-bright)]">{{ t.name }}</span>
+                <span class="s-num shrink-0 px-1 text-[var(--s-dim)]">{{ clipsOn(t.id).length }}</span>
+              </div>
+              <div
+                class="flex w-full items-center gap-[6px] border-b border-dashed border-[var(--s-frame)] px-[66px] text-[var(--s-dim)] select-none"
+                :class="trackDropKey === '__new' && 'bg-[var(--s-accent)]/15 text-[var(--s-bright)]'"
+                :style="{ height: '32px' }"
+                @dragover.prevent="trackDropKey = '__new'"
+                @dragleave="trackDropKey === '__new' && (trackDropKey = null)"
+                @drop.prevent="onTrackDrop($event, null)"
+              >+ Drop a sound here for a new track</div>
+            </template>
             <!-- Sound mode: one row per sound moment (same row as a layer; click = select, drop a sound on it). -->
             <div
               v-for="r in soundRows"
@@ -3313,6 +3365,43 @@ function selectAllLayers() {
             @pointerdown="onTracksMarqueePointerDown"
           >
             <div class="min-h-full">
+              <template v-if="scoring">
+                <div
+                  v-for="t in audioTracks"
+                  :key="`tt-${t.id}`"
+                  class="relative border-b border-[var(--s-frame)] bg-[var(--s-inset)]"
+                  :class="trackDropKey === t.id && 'ring-1 ring-inset ring-[var(--s-accent)]'"
+                  :style="{ height: `${t.height ?? 40}px` }"
+                  @dragover.prevent="trackDropKey = t.id"
+                  @dragleave="trackDropKey === t.id && (trackDropKey = null)"
+                  @drop.prevent="onTrackDrop($event, t.id)"
+                >
+                  <div
+                    v-for="clip in clipsOn(t.id)"
+                    :key="`clip-${clip.id}`"
+                    class="group/bar absolute inset-y-[2px] cursor-default overflow-hidden rounded-[2px] transition-colors"
+                    :class="selectedLayerIds.has(clip.id) ? 'bg-[var(--s-fill)] ring-1 ring-inset ring-[var(--s-select)]' : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
+                    :style="layerBarStyle(clip)"
+                    :title="`${clip.name ?? 'clip'} · ${layerInPoint(clip).toFixed(2)}s – ${layerOutPoint(clip).toFixed(2)}s`"
+                    @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'move', $event)"
+                  >
+                    <svg v-if="waveformPath(clip)" class="pointer-events-none absolute inset-x-0 top-[12px] bottom-[2px] h-[calc(100%-14px)] w-full" :viewBox="`0 -1 ${waveformPath(clip)!.seconds} 2`" preserveAspectRatio="none" aria-hidden="true">
+                      <path :d="waveformPath(clip)!.d" fill="rgb(255 255 255 / 0.5)" />
+                    </svg>
+                    <span class="pointer-events-none absolute top-0 left-[4px] max-w-full truncate pr-[4px] text-[10px] leading-[12px] text-[var(--s-bright)]">{{ clip.name }}</span>
+                    <div class="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'in', $event)" />
+                    <div class="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'out', $event)" />
+                  </div>
+                </div>
+                <div
+                  class="relative border-b border-dashed border-[var(--s-frame)]"
+                  :class="trackDropKey === '__new' && 'bg-[var(--s-accent)]/15'"
+                  :style="{ height: '32px' }"
+                  @dragover.prevent="trackDropKey = '__new'"
+                  @dragleave="trackDropKey === '__new' && (trackDropKey = null)"
+                  @drop.prevent="onTrackDrop($event, null)"
+                />
+              </template>
               <div
                 v-for="r in soundRows"
                 :key="`st-${r.key}`"

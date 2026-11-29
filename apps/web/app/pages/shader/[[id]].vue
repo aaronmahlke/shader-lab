@@ -1493,6 +1493,35 @@ function onSoundsResize(e: PointerEvent) {
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
 }
+// ---- scoring mode: Ableton-like tracks + clips (clips are audio layers with `track`; tracks in settings.audioTracks)
+const TRACK_COLORS = ["#e8a33a", "#4aa3ff", "#5bd16b", "#d85cf2", "#f25c5c", "#5cf2d8", "#f2d85c", "#9b8cff"];
+/** A library sound dropped on a track (or the empty row → a new track named after its type) at `time`. */
+async function onDropClip(trackId: string | null, time: number, soundId: string) {
+  const r = await $fetch<{ url: string; name: string; duration: number | null; category?: string }>("/api/sounds/import", { method: "POST", body: { projectId: projectId.value, id: soundId } }).catch(() => null);
+  if (!r) return;
+  const tracksNow = [...(settings.value.audioTracks ?? [])];
+  let tid = trackId;
+  if (!tid) {
+    tid = `trk-${Math.random().toString(36).slice(2, 8)}`;
+    const base = (r.category ?? "sound").replace(/^\w/, (c) => c.toUpperCase());
+    const n = tracksNow.filter((t) => t.name.startsWith(base)).length;
+    tracksNow.push({ id: tid, name: n ? `${base} ${n + 1}` : base, color: TRACK_COLORS[tracksNow.length % TRACK_COLORS.length] });
+    settings.value = { ...settings.value, audioTracks: tracksNow };
+  }
+  const dur = r.duration ?? 1;
+  const id = `clip-${Math.random().toString(36).slice(2, 10)}`;
+  layers.value = [...layers.value, { id, type: "audio", name: r.name, enabled: true, track: tid, timing: { in: time, out: Math.min(settings.value.duration, time + dur) }, values: { src: r.url, volume: 0 } } as LayerInstance];
+  selectedLayerId.value = id;
+  selectedLayerIds.value = new Set([id]);
+  history.record();
+}
+/** Track header: mute / solo (solo exclusive unless ⌘) / rename. */
+function onUpdateTrack(id: string, patch: Record<string, unknown>, exclusiveSolo = false) {
+  const list = (settings.value.audioTracks ?? []).map((t) => (t.id === id ? { ...t, ...patch } : exclusiveSolo && patch.solo ? { ...t, solo: false } : t));
+  settings.value = { ...settings.value, audioTracks: list };
+  history.record();
+}
+
 /** Auto-stop point for ↑/↓ listening (null: play on, like Space). */
 let soundsStopAt: number | null = null;
 watch(currentTime, (t) => {
@@ -3436,6 +3465,9 @@ registerKeyboard({
             :cached-ranges="cachedRanges"
             :sound-pins="[]"
             :sound-lanes="soundsOpen ? soundLanes : []"
+            :scoring="soundsOpen"
+            @drop-clip="onDropClip"
+            @update-track="onUpdateTrack"
             @select-sound-slot="(k: string) => soundsPanelRef?.selectByKey(k)"
             @drop-sound="(k: string, id: string) => soundsPanelRef?.dropOn(k, id)"
             @move-sound-slot="(k: string, off: number) => soundsPanelRef?.moveSlot(k, off)"

@@ -89,6 +89,24 @@ export type LayerInstance = {
   motionBlur?: boolean;
   /** Timeline track height in px (UI only; taller rows show waveforms bigger). */
   rowHeight?: number;
+  /** Audio clips: the Ableton-like track (comp settings.audioTracks id) this clip sits on; the track is its bus. */
+  track?: string;
+};
+
+/** An Ableton-like audio track: many clips (audio layers with `track`), one bus (volume, pan, mute, solo, fx). */
+export type AudioTrackDef = {
+  id: string;
+  name: string;
+  /** dB. */
+  volume?: number;
+  /** −1 … 1. */
+  pan?: number;
+  muted?: boolean;
+  solo?: boolean;
+  effects?: { id: string; type: string; enabled?: boolean; params: Record<string, number> }[];
+  color?: string;
+  /** Row height in px (UI). */
+  height?: number;
 };
 
 /** Where a virtual cloner copy sits in its cloner's layout. */

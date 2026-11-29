@@ -51,6 +51,8 @@ export type CompositionSettings = {
   comments?: { id: string; time: number; text: string; author?: string; createdAt: string; resolved?: boolean; layerId?: string }[];
   /** Comp props: settings of inner layers that precomp layers can set per instance. */
   props?: import("../compiler/comp-props").CompProp[];
+  /** Ableton-like audio tracks (scoring mode): clips are audio layers with `track`; each track is a bus. */
+  audioTracks?: import("./editor").AudioTrackDef[];
 };
 
 export const DEFAULT_COMPOSITION_SETTINGS: CompositionSettings = {

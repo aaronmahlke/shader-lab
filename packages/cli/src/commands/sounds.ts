@@ -128,10 +128,12 @@ export const soundsCommand = defineCommand({
         spawn(process.execPath, [join(REPO, "packages/cli/src/index.ts"), "render", folder, c.compName, "-o", join(folder, "renders", "picker-preview.mp4"), "--scale", "0.5", "--fps", "30"], { stdio: "ignore", detached: true }).unref();
       }
       // The picker lives in the editor (Sounds panel) for a built film; /sounds otherwise.
-      path = built ? `/shader/${c.compId}?nosave&sounds=1&session=${id}` : `/sounds?session=${id}`;
+      // Scoring edits (tracks, clips) save: no nosave. `build` keeps them (writeCompiled carries the score over).
+      path = built ? `/shader/${c.compId}?sounds=1&session=${id}` : `/sounds?session=${id}`;
     }
     const full = `${url}${path}`;
     log(`sound picker: ${full}`);
-    if (!args["no-open"]) spawn(process.platform === "darwin" ? "open" : "xdg-open", [full], { stdio: "ignore", detached: true }).unref();
+    // citty reads --no-open as open=false; accept both.
+    if (!args["no-open"] && (args as { open?: boolean }).open !== false) spawn(process.platform === "darwin" ? "open" : "xdg-open", [full], { stdio: "ignore", detached: true }).unref();
   },
 });

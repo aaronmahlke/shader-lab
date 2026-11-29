@@ -975,7 +975,24 @@ function cardComponent(project: Project, text: string, scene: Scene, dry: boolea
 }
 
 export function writeCompiled(project: Project, c: Compiled) {
-  writeFileSync(join(project.folder, c.file), JSON.stringify(c.comp, null, 2));
+  // The score Aaron made in scoring mode (tracks + their clips + mixer of those tracks) survives every rebuild:
+  // carry settings.audioTracks and every layer with a `track` over from the comp on disk.
+  const out = join(project.folder, c.file);
+  if (existsSync(out)) {
+    try {
+      const prev = JSON.parse(readFileSync(out, "utf8")) as { layers?: { track?: string; id: string }[]; tracks?: { layerId: string }[]; settings?: { audioTracks?: unknown[] } };
+      const audioTracks = prev.settings?.audioTracks;
+      const clips = (prev.layers ?? []).filter((l) => l.track);
+      if (audioTracks?.length || clips.length) {
+        const comp = c.comp as { layers: unknown[]; tracks: unknown[]; settings: Record<string, unknown> };
+        const clipIds = new Set(clips.map((l) => l.id));
+        comp.layers = [...comp.layers, ...clips];
+        comp.tracks = [...comp.tracks, ...(prev.tracks ?? []).filter((t) => clipIds.has(t.layerId) || t.layerId.startsWith("track:"))];
+        if (audioTracks?.length) comp.settings.audioTracks = audioTracks;
+      }
+    } catch {}
+  }
+  writeFileSync(out, JSON.stringify(c.comp, null, 2));
   const f = join(project.folder, "shaderlab.json");
   const manifest = JSON.parse(readFileSync(f, "utf8")) as { compositions: Record<string, unknown>[] };
   const now = new Date().toISOString();

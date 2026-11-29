@@ -171,6 +171,9 @@ export function collectAudio(
     const to = Math.min(win[1], b);
     if (layer.type === "audio" && typeof layer.values.src === "string" && layer.values.src) {
       const key = `${prefix}${layer.id}`;
+      // A clip on an Ableton-like track: the track is its bus (volume, pan, mute, solo, effects).
+      const trackDef = layer.track ? env?.settings?.audioTracks?.find((t) => t.id === layer.track) : undefined;
+      const clipHosts = trackDef ? [...hosts, trackHost(trackDef, prefix, tracks, offset)] : hosts;
       if (layer.trigger && env && resolve) {
         // One voice per picture event (press, motion peak, cue…), anchored.
         events ??= compEventsFor({ layers, tracks, settings: env.settings }, { prefix, resolveComposition: resolve, frame: env.frame });
@@ -184,7 +187,7 @@ export function collectAudio(
           const hitFrom = Math.max(win[0], start);
           if (hitTo > hitFrom) {
             out.push({
-              key: `${key}#${i}`, strip: key, layer, tracks, offset, from: hitFrom, to: hitTo, hosts, start,
+              key: `${key}#${i}`, strip: key, layer, tracks, offset, from: hitFrom, to: hitTo, hosts: clipHosts, start,
               src: h.src, rate: h.rate, gainDb: h.gainDb, fadeOutAt: h.fadeOutAt != null ? offset + h.fadeOutAt : undefined,
             });
           }
@@ -201,7 +204,7 @@ export function collectAudio(
         if (num("fadeIn") > 0) fades.inEnd = a + num("fadeIn");
         if (num("fadeOut") > 0 && Number.isFinite(to)) Object.assign(fades, { outStart: to - num("fadeOut"), outEnd: to });
         out.push({
-          key, strip: key, layer, tracks, offset, from: Math.max(from, a), to, hosts, start, src: v.src as string, rate, gainDb: 0,
+          key, strip: key, layer, tracks, offset, from: Math.max(from, a), to, hosts: clipHosts, start, src: v.src as string, rate, gainDb: 0,
           fades, loop: v.loop === true ? [num("loopStart"), num("loopEnd")] : undefined, reverse: v.reverse === true,
         });
       }
@@ -219,6 +222,16 @@ export function collectAudio(
     );
   }
   return out;
+}
+
+/** A track's bus as a host (the same strip shape a precomp bus has). */
+function trackHost(t: NonNullable<CompositionConfig["settings"]["audioTracks"]>[number], prefix: string, tracks: readonly PropertyTrack[], offset: number): AudioHost {
+  const layer = {
+    id: `track:${t.id}`, type: "composition", name: t.name, enabled: true,
+    values: { audioVolume: t.volume ?? 0, audioPan: t.pan ?? 0 },
+    audioEffects: t.effects, audioMuted: t.muted, audioSolo: t.solo,
+  } as unknown as LayerInstance;
+  return { key: `${prefix}track:${t.id}`, layer, tracks, offset };
 }
 
 /** A param at time `t` on the layer's own comp clock (keys or static value). */

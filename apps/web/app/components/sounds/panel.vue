@@ -858,8 +858,8 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
           :favorite="favorites.has(it.id)"
           :peaks="peaks.get(it.id)"
           :progress="i === cursor ? currentProgress : null"
-          draggable="true"
-          @dragstart="(e: DragEvent) => { e.dataTransfer?.setData('application/x-sound-id', it.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; }"
+          :draggable="it.kind !== 'kit'"
+          @dragstart="(e: DragEvent) => { if (it.kind === 'kit') return e.preventDefault(); e.dataTransfer?.setData('application/x-sound-id', it.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; }"
           @click="cursor = i; browsing = true; listen(true); rootRef?.focus()"
           @dblclick="pick()"
         >
