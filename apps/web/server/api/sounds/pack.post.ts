@@ -13,6 +13,13 @@ export default defineEventHandler(async (event) => {
     setFilmPack(session.project, body.use ? join(PACKS_DIR, body.use) : null);
     return { ok: true };
   }
+  // Save the film's sound design as a pack: { session, saveAs: name }.
+  if (body.session && (body as { saveAs?: string }).saveAs) {
+    const session = readSession(body.session);
+    if (!session) throw createError({ statusCode: 404, statusMessage: "Unknown session" });
+    const p = saveDesignAsPack(session, (body as { saveAs: string }).saveAs);
+    return { created: p.id, packs: await listPacks() };
+  }
   if (body.create) {
     const p = createPack(body.create);
     return { created: p.id, packs: await listPacks() };

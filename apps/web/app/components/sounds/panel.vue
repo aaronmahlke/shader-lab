@@ -59,43 +59,51 @@ type Pack = { id: string; name: string; dir: string; roles: Record<string, strin
 /** Same sample stem as the server's (a pack's copy and the row match by file, not by id). */
 const stemOf = (path: string) => (path.split("/").pop() ?? path).replace(/\.[^.]+$/, "").replace(/#/g, "s").replace(/[^\w.\-]+/g, "_").replace(/^\d+-/, "").replace(/_\d{4}_\d{4}-\d\d-\d\d_\d+_?$/, "").toLowerCase();
 const packs = ref<Pack[]>([]);
-const packId = ref<string | null>(null);
-const pack = computed(() => packs.value.find((p) => p.id === packId.value) ?? null);
+/** "Start from pack": choosing one loads it into the design (then the select resets). */
+const startFrom = ref<string | null>(null);
 const musicPick = ref<string | null>(null);
+/** The film's sound design: moment → picked sound (sound-picks.yaml). */
+const filmPicks = ref<Record<string, string>>({});
 function rebuildPicks() {
-  const next: Record<string, string> = {};
-  if (musicPick.value) next.music = musicPick.value;
-  const p = pack.value;
-  // Exact role, else the role's family ("whoosh.zip" → "whoosh"), like `shaderlab build`.
-  if (p) for (const s of slots.value) {
-    const ids = s.role ? p.roles[s.role] ?? p.roles[s.role.split(".")[0]!] : undefined;
-    if (ids?.[0]) next[s.key] = ids[0];
-  }
-  picks.value = next;
+  picks.value = { ...filmPicks.value, ...(musicPick.value ? { music: musicPick.value } : {}) };
 }
 async function loadPacks() {
   packs.value = (await $fetch<{ packs: Pack[] }>("/api/sounds/packs")).packs;
-  if (!packs.value.some((p) => p.id === packId.value)) packId.value = packs.value[0]?.id ?? null;
 }
-watch([pack, () => session.value], () => (rebuildPicks(), void syncSwaps()));
-watch(packId, (v) => {
-  if (!v) return;
-  localStorage.setItem("sounds.pack", v);
-  // The film uses this pack on its next `shaderlab build`.
-  void $fetch("/api/sounds/pack", { method: "POST", body: { session: sessionId, use: v } }).catch(() => {});
-});
-function switchPack(d: number) {
-  if (!packs.value.length) return;
-  const i = packs.value.findIndex((p) => p.id === packId.value);
-  packId.value = packs.value[(i + d + packs.value.length) % packs.value.length]!.id;
-  say(`Pack: ${pack.value?.name}`);
+watch(startFrom, (v) => v && void applyPack(v));
+/** Load a pack into the design: every moment whose role the pack has (exact, else its family) gets its sound. */
+async function applyPack(id: string) {
+  const p = packs.value.find((x) => x.id === id);
+  startFrom.value = null;
+  if (!p) return;
+  const bulk: Record<string, string> = {};
+  for (const s of slots.value) {
+    if (s.kind === "music") continue;
+    const ids = s.role ? p.roles[s.role] ?? p.roles[s.role.split(".")[0]!] : undefined;
+    if (ids?.length) bulk[s.key] = ids[(Object.keys(bulk).length) % ids.length]!;
+  }
+  filmPicks.value = { ...filmPicks.value, ...bulk };
+  rebuildPicks();
+  await syncSwaps();
+  await $fetch("/api/sounds/pick", { method: "POST", body: { session: sessionId, bulk } }).catch(() => say("Couldn't save"));
+  say(`Started from ${p.name}: ${Object.keys(bulk).length} moments`);
+}
+/** Save the whole design (every picked moment + music) as a pack. */
+async function saveAsPack() {
+  const n = Object.keys(picks.value).length;
+  if (!n) return say("Pick some sounds first (Enter)");
+  const name = window.prompt(`Save this sound design (${n} picks) as a pack. Name:`)?.trim();
+  if (!name) return;
+  const r = await $fetch<{ created: string; packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { session: sessionId, saveAs: name } }).catch(() => null);
+  if (!r) return say("Couldn't save the pack");
+  packs.value = r.packs;
+  say(`Saved as pack: ${name}`);
 }
 async function newPack() {
-  const name = window.prompt("New sound pack name (e.g. Botanica):")?.trim();
+  const name = window.prompt("New empty sound pack name (e.g. Botanica):")?.trim();
   if (!name) return;
   const r = await $fetch<{ created: string; packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { create: name } });
   packs.value = r.packs;
-  packId.value = r.created;
   say(`New pack: ${name}`);
 }
 
@@ -109,7 +117,7 @@ onMounted(async () => {
     favorites.value = new Set(lib.favorites);
     rejected.value = new Set(lib.rejected ?? []);
     session.value = ses;
-    packId.value = localStorage.getItem("sounds.pack");
+    for (const sl of ses.slots) if (sl.pickedId) filmPicks.value[sl.key] = sl.pickedId;
     await loadPacks();
     if (ses.music) {
       const m = await $fetch<{ kits: (Item & { dir: string })[]; loops: Item[] }>(`/api/sounds/music?stems=${ses.music.layers.map((l) => l.stem).join(",")}`);
@@ -382,24 +390,16 @@ async function pick(off = false) {
   const s = slot.value;
   const it = current.value;
   if (!s || (!it && !off) || (off && !picks.value[s.key])) return;
-  if (s.kind !== "music") {
-    if (!pack.value) return say("No pack yet: N makes one");
-    if (!s.role) return say("This moment has no role, so it can't go into a pack");
-    try {
-      const r = await $fetch<{ packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { pack: pack.value.id, role: s.role, id: off ? null : it!.id } });
-      packs.value = r.packs;
-      rebuildPicks();
-      await syncSwaps();
-      say(off ? `Removed ${s.role} from ${pack.value.name}` : `${s.role} → ${pack.value.name}`);
-    } catch {
-      say("Couldn't save to the pack");
-    }
-    return;
-  }
   try {
     const body = s.kind === "music" && it?.kind === "kit" && !off ? { session: sessionId, slot: "music", kit: it.id } : { session: sessionId, slot: s.key, id: off ? null : it!.id };
     await $fetch("/api/sounds/pick", { method: "POST", body });
-    musicPick.value = off ? null : it!.id;
+    if (s.kind === "music") musicPick.value = off ? null : it!.id;
+    else {
+      const next = { ...filmPicks.value };
+      if (off) delete next[s.key];
+      else next[s.key] = it!.id;
+      filmPicks.value = next;
+    }
     rebuildPicks();
     await syncSwaps();
     say(off ? `Unpicked · ${s.label}` : `Picked for ${s.label}`);
@@ -596,9 +596,7 @@ function onKey(e: KeyboardEvent): boolean {
   if (l === "x") return void reject(), true;
   if (l === "b") return packMenu(), true;
   if (l === "t") return typeMenu(), true;
-  if (k === "[") return switchPack(-1), true;
-  if (k === "]") return switchPack(1), true;
-  if (l === "n") return void newPack(), true;
+  if (l === "n") return void saveAsPack(), true;
   if (l === "u") return void reject(true), true;
   if (l === "h") return (showRejected.value = !showRejected.value), say(showRejected.value ? "Showing bad sounds" : "Hiding bad sounds"), true;
   if (l === "g") return (family.value = family.value ? null : current.value?.family ?? null), true;
@@ -659,9 +657,9 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
       <span class="text-[var(--s-bright)]">Sounds</span>
       <span class="size-[6px] rounded-full" :class="focused ? 'bg-[var(--s-accent)]' : 'bg-[var(--s-off)]'" :title="focused ? 'Keys go to the sounds panel' : 'Click the panel to use its keys'" />
       <span class="flex-1" />
-      <span class="text-[var(--s-dim)]">Pack</span>
-      <div class="w-[120px]"><StudioSelect v-model="packId" :options="packs.map((p) => ({ value: p.id, label: p.name }))" placeholder="none" /></div>
-      <StudioButton title="New pack (N)" @click="newPack">+</StudioButton>
+      <span class="s-num text-[var(--s-dim)]">{{ Object.keys(picks).length }} picked</span>
+      <div class="w-[150px]"><StudioSelect v-model="startFrom" :options="packs.map((p) => ({ value: p.id, label: p.name }))" placeholder="Start from pack…" /></div>
+      <StudioButton title="Save this sound design as a pack (N)" @click="saveAsPack">Save as pack</StudioButton>
       <StudioSegmented :model-value="dry ? 'dry' : 'film'" :options="[{ value: 'film', label: 'In film' }, { value: 'dry', label: 'Dry' }]" @update:model-value="dry = $event === 'dry'" />
       <StudioButton variant="ghost" square aria-label="Close" @click="emit('close')"><StudioIcon name="close" /></StudioButton>
     </div>
@@ -762,7 +760,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         <span class="flex items-center gap-[3px]"><SoundsKbd>X</SoundsKbd> bad</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>B</SoundsKbd> to pack</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>T</SoundsKbd> type</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>[ ]</SoundsKbd> pack</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>N</SoundsKbd> save as pack</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>S</SoundsKbd> {{ solo ? "solo" : "solo off" }}</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>G</SoundsKbd> family</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>O</SoundsKbd> scene's</span>

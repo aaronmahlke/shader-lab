@@ -3,6 +3,18 @@ export default defineEventHandler(async (event) => {
   requireSoundsLocal();
   const body = ((await readBody(event).catch(() => null)) ?? {}) as { session?: string; slot?: string; id?: string | null; kit?: string };
   const session = readSession(body.session ?? "");
+  // { session, bulk: { slotKey: id | null } }: "start from pack" sets many moments at once.
+  const bulk = (body as { bulk?: Record<string, string | null> }).bulk;
+  if (session && bulk) {
+    for (const [key, id] of Object.entries(bulk)) {
+      if (key === "music") continue;
+      const it = id ? await soundById(id) : null;
+      try {
+        writePick(session, key, it);
+      } catch {}
+    }
+    return { ok: true };
+  }
   if (!session || !body.slot) throw createError({ statusCode: 400, statusMessage: "session and slot required" });
   if (body.slot === "music") {
     const kitId = (body as { kit?: string }).kit;

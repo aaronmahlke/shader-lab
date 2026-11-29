@@ -688,3 +688,41 @@ async function hasRubberband(): Promise<boolean> {
   }
   return rubberbandOk;
 }
+
+/**
+ * "Save as pack": the film's whole sound design (every picked moment + the music) becomes a pack. Roles come from
+ * the moments ("whoosh.zip", "click.press"…); the same role picked twice keeps both as variants.
+ */
+export function saveDesignAsPack(session: SoundSession, name: string): PackInfo {
+  const p = createPack(name);
+  const dir = p.dir;
+  const pack = readPack(dir);
+  pack.sounds ??= {};
+  const f = join(session.project, "sound-picks.yaml");
+  const doc = existsSync(f) ? ((parse(readFileSync(f, "utf8")) as PicksDoc & { scenes?: Record<string, Record<string, unknown>> }) ?? {}) : {};
+  const mine = (doc.scenes?.[session.scene] ?? {}) as Record<string, { file?: string; role?: string; source?: string; kit?: string; bpm?: number }>;
+  const copyIn = (src: string) => {
+    const file = safeName(basename(src));
+    if (!existsSync(join(dir, file))) copyFileSync(src, join(dir, file));
+    return file;
+  };
+  for (const [key, pick] of Object.entries(mine)) {
+    if (key === "music") {
+      if (pick.kit) (pack as Record<string, unknown>).kit = pick.kit; // a music kit (folder)
+      else if (pick.file) {
+        const src = pick.source && existsSync(pick.source) ? pick.source : join(session.project, pick.file);
+        pack.sounds["music.bed"] = [{ file: copyIn(src), ...(pick.bpm ? { bpm: pick.bpm } : {}) }];
+      }
+      continue;
+    }
+    if (!pick.role || !pick.file) continue;
+    const src = pick.source && existsSync(pick.source) ? pick.source : join(session.project, pick.file);
+    if (!existsSync(src)) continue;
+    const file = copyIn(src);
+    const prev = pack.sounds[pick.role];
+    const list = typeof prev === "string" ? [{ file: prev }] : Array.isArray(prev) ? prev : [];
+    if (!list.some((v) => v.file === file)) pack.sounds[pick.role] = [...list, { file }];
+  }
+  writeFileDirect(join(dir, "pack.yaml"), stringify(pack));
+  return p;
+}

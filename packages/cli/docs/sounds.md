@@ -62,3 +62,11 @@ Moment keys in `sound-picks.yaml`:
 - `<shot>.click.press` and `<shot>.click.release` for cursor clicks
 - `music.<section at>.hit` and `music.<section at>.riser` for music
 - `camera.whoosh`
+
+## Sound designs → packs (how Aaron builds packs)
+
+Building packs in the abstract is hard; in context it's easy. So: design a film's sound moment by moment (Enter =
+this sound for this moment, Music first), and when it works together, **Save as pack** (N): the whole design (every
+picked moment under its role + the music bed or kit) becomes a pack in `library/sfx/<name>`. **Start from pack…**
+loads a pack into a design to vary it. Agents pick finished, proven packs. Row dropdowns: Type (T) and + pack (B,
+files the sound by its type, adds variants; ✓ packs remove it again).
