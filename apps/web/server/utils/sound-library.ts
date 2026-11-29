@@ -81,6 +81,8 @@ export function guessCategory(text: string, role?: string): string {
     if (r.startsWith("room") || r.startsWith("tick") || r.startsWith("texture")) return "texture";
   }
   const t = text.toLowerCase().replace(/[_\-.]+/g, " ");
+  // Whole songs/beds first: a songstarter's tags/name mention "ui", "loop", "synth"… and landed in ui/drums.
+  if (/\bsongstarter\b|\bmelodic stack\b|\bsong starter\b/.test(t) && !/\bdrum\b/.test(t)) return "music";
   for (const [cat, re] of CATEGORY_RULES) if (re.test(t)) return cat;
   return "other";
 }
