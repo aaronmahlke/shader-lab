@@ -15,6 +15,8 @@ type MusicInfo = { layers: { id: string; stem: string }[]; kit: string | null; d
 type Session = { id: string; duration?: number; projectName: string; scene: string; compId: string | null; slots: Slot[]; music?: MusicInfo | null; musicPick?: { kit?: string; file?: string; source?: string } | null };
 export type SoundsEditorApi = {
   swap: (target: string, src: string | null, opts?: { timing?: { in?: number; out?: number }; startOffset?: number; offsetMs?: number }) => Promise<unknown>;
+  /** Play the normal timeline from `from`, stopping by itself at `to`. */
+  playTimeline: (from: number, to: number) => void;
   /** The timeline's own play/pause from the playhead (stops any audition first). */
   togglePlay: () => void;
   /** Play a region once (triggered moments). */
@@ -408,12 +410,9 @@ async function listen(restart = false) {
   await syncSwaps();
   if (current.value?.id !== it.id || slot.value !== s) return;
   const [from, to] = rangeOf(s);
-  // A triggered moment plays ONCE around its trigger (a loop made no sense); the music loops its arc.
-  if (s.kind !== "music") return void editor.play(from, to);
-  const st = editor.state;
-  const looping = st.phase !== "idle" && st.loop && Math.abs(st.from - from) < 1e-3;
-  if (!looping || restart) editor.loop(from, to);
-  else if (st.phase === "paused") editor.resume();
+  // One way of listening: the normal timeline plays around the moment (playhead visible) and stops by itself.
+  void restart;
+  editor.playTimeline(from, to);
 }
 
 let moveTimer: ReturnType<typeof setTimeout> | null = null;

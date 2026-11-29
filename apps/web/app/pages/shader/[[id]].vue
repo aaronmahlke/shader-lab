@@ -1493,13 +1493,34 @@ function onSoundsResize(e: PointerEvent) {
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
 }
+/** Auto-stop point for ↑/↓ listening (null: play on, like Space). */
+let soundsStopAt: number | null = null;
+watch(currentTime, (t) => {
+  if (soundsStopAt != null && playing.value && t >= soundsStopAt) {
+    soundsStopAt = null;
+    playing.value = false;
+  }
+});
+watch(playing, (p) => !p && (soundsStopAt = null));
 const soundsEditor = {
   swap: auditionApi.swap,
-  // Space: the timeline plays/pauses from the playhead; a running audition just gives way to it.
+  // Space: the timeline plays/pauses from the playhead (and keeps playing: no auto-stop).
   togglePlay: () => {
+    soundsStopAt = null;
     if (playing.value) return void (playing.value = false);
     if (auditionState.phase !== "idle") auditionStop();
     playing.value = true;
+  },
+  /** ↑/↓: the normal timeline plays from `from` and stops by itself at `to` (one way of listening). */
+  playTimeline: (from: number, to: number) => {
+    if (auditionState.phase !== "idle") auditionStop();
+    playing.value = false;
+    currentTime.value = Math.max(0, from);
+    // After the pause has flushed (its watcher clears the stop point), set the stop point and play.
+    void nextTick(() => {
+      soundsStopAt = to;
+      playing.value = true;
+    });
   },
   /** Play a region once (a triggered moment: no loop). */
   play: (from: number, to: number) => void auditionPlay(from, to, { loop: false }),
