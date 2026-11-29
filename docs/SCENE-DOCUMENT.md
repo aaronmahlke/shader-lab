@@ -1,6 +1,6 @@
 # The scene file is the editor's document (Godot-style)
 
-Status: plan (2026-11-29). Replaces the compile-then-edit-a-copy model.
+Status: built (2026-11-30, branch feat/agent-cli). Replaces the compile-then-edit-a-copy model.
 
 ## Problem
 Today the editor edits a generated copy (the comp JSON); `shaderlab build` regenerates it from the scene YAML and
@@ -33,3 +33,24 @@ rest didn't. That was a patch, not the fix.
 6. Sound in the normal timeline = the same score tracks (collapsed); the Sounds button only opens the browser +
    big Arrangement. `build` bakes a missing `score:` at load (no separate "sounds tab" world).
 7. Remove the comp-as-document paths (autosave of the comp, writeCompiled carry-over hacks, sound-picks.yaml).
+
+## Built (how it works now)
+- **Save → scene file** (`server/utils/scene-sync.ts`, on every comp save): shot timing → `shots[i].dur` /
+  `overlap_next`; sound → `score:`; everything else → `edits:` (diff against the expansion the save was based on,
+  `.cache/baseline/<scene>@<build>.json`). Only those nodes are touched; comments stay. Opening changes nothing
+  (except once: old anchors get numbered).
+- **Scene file → editor** (`server/utils/scene-build.ts`): the editor's disk poll makes the server re-expand a scene
+  whose file is newer than its comp (agent edits, direct fields); the editor reloads. Problems: red bar, last good comp.
+- **Late saves** (made from an older expansion) are merged into the scene file and re-expanded, never written over a
+  rebuild (`sceneBuild` stamp).
+- **Sound follows picture**: clips anchor to unique event labels (`word · Claim #3`, fallback `in · <shot>`); the
+  editor reports event times (`.cache/events/`), a change re-expands; anchors change only when the clip moved.
+- **One sound view**: the agent's sounds are baked into `score:` on first open (any view); the timeline shows the
+  same tracks below the layers; the Sounds button = browser + big Arrangement.
+- Tests used: open → unchanged; edit (values, keyframes, new layer) → in `edits:` → survives build; reopen stable;
+  agent changes `dur` with the editor open → editor shows it; drag a shot end → `dur` + `overlap_next`; agent makes a
+  shot longer → later sounds move with it; clip moved right after opening → new anchor, survives build.
+
+## Not yet
+- Camera keys / card text as direct fields (today camera keyframe edits are `edits:` overrides).
+- Shot order from the editor; undo across a reload; cloud mode (the watch/re-expansion is local-only).

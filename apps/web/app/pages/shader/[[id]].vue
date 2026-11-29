@@ -1568,6 +1568,8 @@ watch(
   () => (soundsOpen.value || sceneFile.value ? layers.value.filter((l) => l.track).map((l) => `${l.id}@${l.timing?.in ?? 0}`).join("|") + `#${scoreMarkers.value.length}` : ""),
   () => {
     if (!soundsOpen.value && !sceneFile.value) return;
+    // Where every clip was when loaded (before waiting for anything): a later move is the user's.
+    for (const l of layers.value) if (l.track && !anchorSeenIn.has(l.id)) anchorSeenIn.set(l.id, l.timing?.in ?? 0);
     // Wait for the film (components emit the cue events), else clips anchor to a partial event list.
     if (import.meta.server || !scoreMarkers.value.length || !(window as unknown as { __shaderlab?: { ready?: () => boolean } }).__shaderlab?.ready?.()) return;
     let changed = false;
@@ -1590,6 +1592,7 @@ watch(
     });
     if (changed) layers.value = next;
   },
+  { immediate: true },
 );
 
 // ---- scoring mode: Ableton-like tracks + clips (clips are audio layers with `track`; tracks in settings.audioTracks)
