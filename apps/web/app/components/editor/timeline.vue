@@ -173,7 +173,7 @@ type Emits = {
   "select-sound-slot": [key: string];
   "drop-sound": [key: string, soundId: string];
   "move-sound-slot": [key: string, offset: number];
-  "solo-sound-slot": [key: string];
+  "solo-sound-slot": [key: string, add: boolean];
   "toggle-stopwatch": [layerId: string, paramName: string];
   "toggle-keyframe": [layerId: string, paramName: string];
   "duplicate-layer": [id: string];
@@ -2906,8 +2906,8 @@ function selectAllLayers() {
                   type="button"
                   class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold"
                   :class="r.soloed ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'"
-                  :title="r.soloed ? 'Unsolo (S)' : 'Solo (S)'"
-                  @click.stop="emit('solo-sound-slot', r.key)"
+                  :title="r.soloed ? 'Unsolo (S)' : 'Solo (S) · ⌘-click to add'"
+                  @click.stop="emit('solo-sound-slot', r.key, $event.metaKey || $event.ctrlKey)"
                 >S</button>
               </span>
               <span class="flex size-5 shrink-0 items-center justify-center text-[var(--s-dim)]"><StudioIcon name="audio" /></span>

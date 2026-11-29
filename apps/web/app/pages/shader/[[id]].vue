@@ -1389,7 +1389,7 @@ const soundsOpen = ref("sounds" in route.query && !!soundsSession.value);
 const soundPins = ref<{ key: string; time: number; label: string; selected?: boolean; picked?: boolean }[]>([]);
 /** Sound lanes for the timeline (from the Sounds panel): one lane per kind, a slot per moment. */
 const soundLanes = ref<{ name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; src?: string | null; music?: boolean; selected?: boolean; picked?: boolean; target?: string; soloed?: boolean }[] }[]>([]);
-const soundsPanelRef = ref<{ selectByKey: (k: string) => void; selectByTarget: (t: string) => void; dropOn: (k: string, id: string) => void; moveSlot: (k: string, off: number) => void; toggleSolo: (k?: string) => void } | null>(null);
+const soundsPanelRef = ref<{ selectByKey: (k: string) => void; selectByTarget: (t: string) => void; dropOn: (k: string, id: string) => void; moveSlot: (k: string, off: number) => void; toggleSolo: (k?: string, add?: boolean) => void } | null>(null);
 const soundsNote = ref<string | null>(null);
 /** Stop the audition without touching the transport (you pressed play or scrubbed). */
 function auditionHalt() {
@@ -3439,7 +3439,7 @@ registerKeyboard({
             @select-sound-slot="(k: string) => soundsPanelRef?.selectByKey(k)"
             @drop-sound="(k: string, id: string) => soundsPanelRef?.dropOn(k, id)"
             @move-sound-slot="(k: string, off: number) => soundsPanelRef?.moveSlot(k, off)"
-            @solo-sound-slot="(k: string) => soundsPanelRef?.toggleSolo(k)"
+            @solo-sound-slot="(k: string, add: boolean) => soundsPanelRef?.toggleSolo(k, add)"
             :loop-region="soundsOpen && auditionState.phase !== 'idle' && auditionState.loop ? [auditionState.from, auditionState.to] : null"
             @select-sound-pin="(k: string) => soundsPanelRef?.selectByKey(k)"
             @select-modulator="(id: string) => (selectedLfoId = id)"

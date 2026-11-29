@@ -460,16 +460,17 @@ watch(slotIndex, (i, prev) => {
 });
 watch(dry, () => void syncSwaps().then(() => (dry.value ? editor.stop() : listen(true))));
 /** S: solo the current moment inside the film (loop + picture keep running, only its sound is heard). */
-/** Solo like Ableton: any number of tracks (moments, or Music = all stems); S toggles the selected one. */
+/** Solo like Ableton: exclusive (soloing one unsolos the rest); ⌘/Ctrl-click adds more. Music = all stems. */
 const soloed = ref(new Set<string>());
 const solo = computed(() => soloed.value.size > 0);
-function toggleSolo(key?: string) {
+function toggleSolo(key?: string, add = false) {
   const k = key ?? slot.value?.key;
   if (!k) return;
-  const next = new Set(soloed.value);
-  if (next.has(k)) next.delete(k);
-  else next.add(k);
-  soloed.value = next;
+  if (soloed.value.has(k)) {
+    const next = new Set(soloed.value);
+    next.delete(k);
+    soloed.value = next;
+  } else soloed.value = add ? new Set([...soloed.value, k]) : new Set([k]);
 }
 function soloTargets(): string[] | null {
   if (!soloed.value.size) return null;
