@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse } from "yaml";
 import type { CameraKey, MeshPoint, Music, MusicArrangement, MusicSection, Pack, Scene, ScoreTrack, Shot, ShotCamera, SoundRef } from "./types";
@@ -970,6 +970,8 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
       loudnessTarget: scene.film.loudness ?? -14,
       intentionalHolds: shots.filter((s) => s.hold === "intentional").map((s) => [s.start, s.end]),
       generatedFrom: relative(project.folder, sceneFile),
+      /** Which expansion this is: the editor server ignores saves based on an older one (they'd undo a rebuild). */
+      sceneBuild: Date.now(),
     },
   };
   // The scene file is the editor's document: apply its `edits:` (the editor's overrides) on the expansion.
@@ -1003,7 +1005,15 @@ export function writeCompiled(project: Project, c: Compiled) {
   if (gen) {
     const dir = join(project.folder, ".cache", "baseline");
     mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, `${gen.replace(/[\\/]/g, "_")}.json`), JSON.stringify(c.baseline));
+    const stem = gen.replace(/[\\/]/g, "_");
+    writeFileSync(join(dir, `${stem}.json`), JSON.stringify(c.baseline));
+    // Recent expansions by build stamp: a save based on an older one is diffed against that one (nothing lost).
+    const build = (c.comp.settings as { sceneBuild?: number }).sceneBuild;
+    if (build) {
+      writeFileSync(join(dir, `${stem}@${build}.json`), JSON.stringify(c.baseline));
+      const old = readdirSync(dir).filter((f) => f.startsWith(`${stem}@`)).sort().reverse().slice(5);
+      for (const f of old) rmSync(join(dir, f), { force: true });
+    }
   }
   writeFileSync(out, JSON.stringify(c.comp, null, 2));
   const f = join(project.folder, "shaderlab.json");
@@ -1045,14 +1055,13 @@ function compileScore(
     while (usedIds.has(id)) id = `${id}-${ti}`;
     usedIds.add(id);
     tracksOut.push({ id, name: t.track, color: t.color ?? COLORS[ti % COLORS.length], ...(t.volume != null ? { volume: t.volume } : {}), ...(t.pan != null ? { pan: t.pan } : {}), ...(t.muted ? { muted: true } : {}), ...(t.solo ? { solo: true } : {}) });
-    (t.clips ?? []).forEach((c, ci) => {
+    (t.clips ?? []).forEach((c0, ci) => {
+      const ev0 = c0.anchor ? resolveAnchor(c0.anchor, typeof c0.at === "number" ? c0.at - (c0.offset ?? 0) : null, ctx.events) : null;
+      const c = ev0 && ev0.label !== c0.anchor ? { ...c0, anchor: ev0.label } : c0;
       const cp = `${p}.clips[${ci}]`;
       // Start: the anchored event (picture timing may have changed) + offset, else `at`.
       let start: number | null = null;
-      if (c.anchor) {
-        const ev = ctx.events.find((e) => e.label === c.anchor);
-        if (ev) start = ev.time + (c.offset ?? 0);
-      }
+      if (ev0) start = ev0.time + (c.offset ?? 0);
       if (start == null) start = timeOf(c.at, ctx.shots, ctx.duration);
       if (start == null) return void ctx.problems.push({ path: `${cp}.at`, message: `unknown time/shot "${c.at}"` });
       const src = ctx.dry ? `file:${c.sound}` : soundFile(ctx.project, null, c.sound, ctx.problems, `${cp}.sound`);
@@ -1094,4 +1103,18 @@ function soundLength(abs: string): number {
   } catch {}
   lengthCache.set(abs, n);
   return n;
+}
+
+/**
+ * The event a clip is anchored to. Labels are unique ("word · Claim #3"); older scene files used one label for every
+ * repeat ("word · Claim"): those resolve to the repeat nearest the time the clip was placed at.
+ */
+function resolveAnchor(label: string, placedAt: number | null, events: { label: string; time: number }[]): { label: string; time: number } | null {
+  const exact = events.find((e) => e.label === label) ?? null;
+  if (/ #\d+$/.test(label) || placedAt == null) return exact;
+  const repeats = events.filter((e) => e.label === label || e.label.startsWith(`${label} #`));
+  if (repeats.length <= 1) return exact;
+  if (exact && Math.abs(exact.time - placedAt) <= 0.05) return exact;
+  const near = repeats.reduce<{ label: string; time: number } | null>((b, e) => (!b || Math.abs(e.time - placedAt) < Math.abs(b.time - placedAt) ? e : b), null);
+  return near && Math.abs(near.time - placedAt) <= 0.05 ? near : exact;
 }

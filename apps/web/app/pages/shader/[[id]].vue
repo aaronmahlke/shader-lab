@@ -187,6 +187,8 @@ const currentTime = ref(0);
 const playing = ref(false);
 /** Set once the comp is loaded; the score at that moment is the baseline for writing back (not written). */
 const scoreLoaded = ref(false);
+/** The scene file this comp is generated from (the document; the server writes edits back into it). */
+const sceneFile = computed(() => (settings.value as { generatedFrom?: string }).generatedFrom ?? null);
 const selectedKeyframes = ref<KeyframeSelection[]>([]);
 
 const selectedLayerId = ref<string | null>(null);
@@ -1525,24 +1527,62 @@ const scoreMarkers = computed<ScoreMarker[]>(() => {
   }
   // One marker per moment and kind.
   const seen = new Set<string>();
-  return out.filter((m) => {
+  const kept = out.filter((m) => {
     const k = `${m.kind}@${Math.round(m.time * 100)}`;
     return seen.has(k) ? false : (seen.add(k), true);
   });
+  // Unique labels (a clip anchors to exactly one event): repeats get " #2", " #3"… in time order.
+  const count = new Map<string, number>();
+  return kept
+    .sort((a, b) => a.time - b.time)
+    .map((m) => {
+      const n = (count.get(m.label) ?? 0) + 1;
+      count.set(m.label, n);
+      return n === 1 ? m : { ...m, label: `${m.label} #${n}` };
+    });
 });
-/** Every clip records the event it belongs to (nearest marker to its start within 150 ms). */
+/**
+ * Every clip records the event it belongs to (nearest marker to its start within 150 ms), so it follows the picture.
+ * Only clips that moved (or are new) get a new anchor: when the picture moves, the anchor must survive until the
+ * scene is re-expanded with the new event times (the clip then moves with its event).
+ */
+const anchorSeenIn = new Map<string, number>();
+/** Camera events are a weak anchor for a sound (they move when the camera is re-keyed); the shot's own events first. */
+const ANCHOR_WEAK = new Set(["cut", "move", "peak", "camera"]);
+function anchorFor(t: number): ScoreMarker | null {
+  const near = scoreMarkers.value.filter((m) => Math.abs(m.time - t) <= 0.15);
+  const strong = near.filter((m) => !ANCHOR_WEAK.has(m.kind) && !/· Camera/.test(m.label));
+  const pick = (list: ScoreMarker[]) => list.reduce<ScoreMarker | null>((b, m) => (!b || Math.abs(m.time - t) < Math.abs(b.time - t) ? m : b), null);
+  const hit = pick(strong) ?? pick(near);
+  if (hit) return hit;
+  // No event at the clip: the shot it plays in (or the next one, up to 0.6 s before its cut: anticipation).
+  const shotKinds = new Set(["component", "composition"]);
+  const ins = scoreMarkers.value
+    .filter((m) => m.label.startsWith("in · ") && shotKinds.has(layers.value.find((l) => l.name === m.label.slice(5).replace(/ #\d+$/, ""))?.type ?? ""))
+    .sort((a, b) => a.time - b.time);
+  const next = ins.find((m) => m.time > t && m.time - t <= 0.6);
+  if (next) return next;
+  return [...ins].reverse().find((m) => m.time <= t) ?? null;
+}
 watch(
-  () => (soundsOpen.value ? layers.value.filter((l) => l.track).map((l) => `${l.id}@${l.timing?.in ?? 0}`).join("|") + `#${scoreMarkers.value.length}` : ""),
+  () => (soundsOpen.value || sceneFile.value ? layers.value.filter((l) => l.track).map((l) => `${l.id}@${l.timing?.in ?? 0}`).join("|") + `#${scoreMarkers.value.length}` : ""),
   () => {
-    if (!soundsOpen.value) return;
+    if (!soundsOpen.value && !sceneFile.value) return;
+    // Wait for the film (components emit the cue events), else clips anchor to a partial event list.
+    if (import.meta.server || !scoreMarkers.value.length || !(window as unknown as { __shaderlab?: { ready?: () => boolean } }).__shaderlab?.ready?.()) return;
     let changed = false;
     const next = layers.value.map((l) => {
       if (!l.track) return l;
       const t = l.timing?.in ?? 0;
+      const seen = anchorSeenIn.get(l.id);
+      anchorSeenIn.set(l.id, t);
+      // Anchored clips that didn't move keep their anchor (also the first time we see them: loaded from the scene file).
+      if (l.score && (seen === undefined || Math.abs(seen - t) < 2e-3)) return l;
+      // Moved with its event (the scene was re-expanded): same anchor, same offset.
+      if (l.score && scoreMarkers.value.some((m) => m.label === l.score!.label && Math.abs(t - m.time - l.score!.offset) < 2e-3)) return l;
       // Beds (music, long textures) don't belong to one picture event.
       if ((l.timing?.out ?? settings.value.duration) - t > 4) return l.score ? (((changed = true), { ...l, score: undefined }) as LayerInstance) : l;
-      let best: ScoreMarker | null = null;
-      for (const m of scoreMarkers.value) if (Math.abs(m.time - t) <= 0.15 && (!best || Math.abs(m.time - t) < Math.abs(best.time - t))) best = m;
+      const best = anchorFor(t);
       const score = best ? { kind: best.kind, label: best.label, time: Math.round(best.time * 1000) / 1000, offset: Math.round((t - best.time) * 1000) / 1000 } : undefined;
       if (JSON.stringify(score) === JSON.stringify(l.score)) return l;
       changed = true;
@@ -1576,14 +1616,15 @@ async function onDropClip(trackId: string | null, time: number, soundId: string)
 }
 // ---- single source: the scene file is the document. The server writes every save of this comp back into it
 // (score: + edits:, see server/utils/scene-sync.ts); here only the scene file name and the event times.
-const sceneFile = computed(() => (settings.value as { generatedFrom?: string }).generatedFrom ?? null);
 
 // The events the editor sees → the compiler (anchored clips follow the picture). Debounced, only when they change.
 let eventsSent = "";
 watch(
   () => (sceneFile.value && scoreLoaded.value ? JSON.stringify(scoreMarkers.value.map((m) => ({ label: m.label, time: Math.round(m.time * 1000) / 1000 }))) : ""),
-  (json) => {
+  function post(json: string) {
     if (!json || json === eventsSent || !projectId.value || !sceneFile.value) return;
+    // Only the full list (components mounted), else a partial list would move anchored clips.
+    if (!(window as unknown as { __shaderlab?: { ready?: () => boolean } }).__shaderlab?.ready?.()) return void setTimeout(() => post(json), 500);
     eventsSent = json;
     void $fetch("/api/scene/events", { method: "POST", body: { projectId: projectId.value, scene: sceneFile.value, events: JSON.parse(json) } }).catch(() => {});
   },
@@ -1927,11 +1968,27 @@ function useMixVersion(idOrName: string): boolean {
 /** Last known file time per comp; our own saves update it so they don't count as external. */
 const compMtimes = new Map<string, number>();
 let ownSaveAt = 0;
+let sceneRebuiltSeen = 0;
+const pageOpenedAt = Date.now();
+/** Problems in the scene file (the server couldn't re-expand it): shown in the editor. */
+const sceneError = ref<string | null>(null);
 watch(shaderData, () => (ownSaveAt = Date.now()), { deep: true });
 async function pollDisk() {
   if (!projectId.value || document.hidden) return;
-  const res = await $fetch<{ comps: Record<string, number> }>(`/api/local/project-mtimes/${projectId.value}`).catch(() => null);
+  const res = await $fetch<{ comps: Record<string, number>; rebuilt?: Record<string, number>; sceneErrors?: Record<string, string> }>(`/api/local/project-mtimes/${projectId.value}`).catch(() => null);
   if (!res) return;
+  // Rebuilt from its scene file (an agent edited it, or a field like a shot's dur changed): always reload.
+  const rb = shaderId.value ? res.rebuilt?.[shaderId.value] : undefined;
+  if (rb && rb > sceneRebuiltSeen) {
+    const first = sceneRebuiltSeen === 0 && rb < pageOpenedAt;
+    sceneRebuiltSeen = rb;
+    if (!first) ownSaveAt = 0;
+  }
+  const err = shaderId.value ? res.sceneErrors?.[shaderId.value] ?? null : null;
+  if (err !== sceneError.value) {
+    sceneError.value = err;
+    if (err) console.warn("[scene] the scene file has problems; the comp wasn't rebuilt:\n" + err);
+  }
   for (const [id, mtime] of Object.entries(res.comps)) {
     const known = compMtimes.get(id);
     compMtimes.set(id, mtime);
@@ -1954,6 +2011,7 @@ async function pollDisk() {
       normalizeComposition({ version: 1, layers: layers.value, lfos: doc.data.lfos, assignments: doc.data.assignments, settings: settings.value, tracks: tracks.value });
       lfos.value = doc.data.lfos.map((lfo) => normalizeLfo(lfo));
       assignments.value = doc.data.assignments;
+      anchorSeenIn.clear(); // loaded from disk: every clip's anchor is as the scene file says
       ownSaveAt = Date.now(); // the reload itself triggers an autosave of the same data
     } else {
       void refetchNestedComp(id);
@@ -3540,6 +3598,8 @@ registerKeyboard({
 
           <EditorComponentStageHost ref="stageHostRef" :layers="stagedComponentLayers" />
         </ClientOnly>
+        <!-- The scene file (the document) has problems: the comp shows its last good version. -->
+        <div v-if="sceneError" class="absolute top-2 left-2 z-40 max-w-[60%] rounded-[var(--s-r)] bg-[#5a1d1d] px-2 py-1 text-[11px] whitespace-pre-wrap text-[#ffd6d6]" :title="sceneError">Scene file: {{ sceneError.split("\n")[0] }}</div>
         </main>
 
 

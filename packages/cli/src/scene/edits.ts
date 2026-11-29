@@ -32,7 +32,7 @@ export type SceneEdits = {
 };
 
 /** Settings that are the compiler's (or the score's) business, never overrides. */
-const SETTINGS_OWNED = new Set(["generatedFrom", "audioTracks", "soundRules", "soundSlots", "scenePack"]);
+const SETTINGS_OWNED = new Set(["generatedFrom", "sceneBuild", "audioTracks", "soundRules", "soundSlots", "scenePack"]);
 /** Layer fields never stored as overrides. */
 const LAYER_SKIP = new Set(["id", "values"]);
 
