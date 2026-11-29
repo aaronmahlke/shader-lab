@@ -172,16 +172,20 @@ function selectSlot(i: number) {
   if (!slots.value.length) return;
   slotIndex.value = (i + slots.value.length) % slots.value.length;
 }
+/** Selected from the timeline: just select (no playback, the bar keeps its sound) until ↑/↓ or Space. */
+let quietSelect = false;
+/** ↑/↓ since the moment was selected: only then the bar shows the candidate being auditioned. */
+const browsing = ref(false);
 function selectByKey(key: string) {
   const i = slots.value.findIndex((s) => s.key === key);
-  if (i >= 0) selectSlot(i);
+  if (i >= 0 && i !== slotIndex.value) (quietSelect = true), selectSlot(i);
   rootRef.value?.focus();
   focused.value = true;
 }
 function selectByTarget(target: string) {
   const isMusic = session.value?.music?.layers.some((l) => l.id === target);
   const i = isMusic ? 0 : slots.value.findIndex((s) => s.target === target);
-  if (i >= 0 && i !== slotIndex.value) selectSlot(i);
+  if (i >= 0 && i !== slotIndex.value) (quietSelect = true), selectSlot(i);
 }
 defineExpose({ selectByKey, selectByTarget, dropOn, moveSlot });
 
@@ -195,7 +199,8 @@ const lanes = computed(() => {
   for (const s of slots.value) {
     const lane = s.kind === "music" ? "music" : s.category || "other";
     const pid = picks.value[s.key];
-    const shown = cur?.key === s.key && current.value ? current.value : pid ? byId.value.get(pid) : null;
+    // The bar shows the pick (or the scene's sound); the candidate only while you audition with ↑/↓.
+    const shown = cur?.key === s.key && browsing.value && current.value ? current.value : pid ? byId.value.get(pid) : null;
     const dur = s.kind === "music" ? (session.value?.duration ?? 20) : Math.min(4, shown?.duration ?? s.span ?? 0.5);
     const name = shown?.name ?? (s.kind === "music" ? `kit ${s.file?.split("/").pop() ?? ""}` : s.file?.split("/").pop()?.replace(/\.[^.]+$/, "").replace(/_/g, " ") ?? null);
     const list = byLane.get(lane) ?? [];
@@ -411,6 +416,7 @@ let moveTimer: ReturnType<typeof setTimeout> | null = null;
 function move(d: number, repeat: boolean) {
   const n = list.value.length;
   if (!n) return;
+  browsing.value = true;
   cursor.value = Math.max(0, Math.min(n - 1, cursor.value + d));
   scrollToCursor();
   if (moveTimer) clearTimeout(moveTimer);
@@ -430,7 +436,10 @@ watch(slotIndex, (i, prev) => {
     cursor.value = at >= 0 ? at : Math.min(memory.get(s.key) ?? 0, Math.max(0, list.value.length - 1));
     scrollToCursor();
     moments.value = editor.moments();
-    void listen(true);
+    browsing.value = false;
+    const quiet = quietSelect;
+    quietSelect = false;
+    if (!quiet) void listen(true);
   });
 });
 watch(dry, () => void syncSwaps().then(() => (dry.value ? editor.stop() : listen(true))));
@@ -811,7 +820,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
           :progress="i === cursor ? currentProgress : null"
           draggable="true"
           @dragstart="(e: DragEvent) => { e.dataTransfer?.setData('application/x-sound-id', it.id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy'; }"
-          @click="cursor = i; listen(true); rootRef?.focus()"
+          @click="cursor = i; browsing = true; listen(true); rootRef?.focus()"
           @dblclick="pick()"
         >
           <template v-if="it.kind !== 'kit'" #actions>
