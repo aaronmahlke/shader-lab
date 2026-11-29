@@ -437,6 +437,7 @@ const ROLES: [string, string][] = [
   ["riser", "riser"], ["reverse.impact", "riser"], ["hit.drop", "impact"], ["impact.big", "impact"], ["impact.light", "impact"], ["sub", "sub"],
   ["foley.page", "foley"], ["foley.cards", "foley"], ["foley.pen", "foley"], ["foley.typing", "foley"],
   ["perc.loop", "drums"], ["drums.loop", "drums"], ["perc.hit", "drums"], ["room.tone", "texture"], ["texture", "texture"],
+  ["music.bed", "music"], ["music.pad", "music"], ["music.melody", "music"], ["music.bass", "music"], ["music.drums", "music"], ["music.perc", "music"],
 ];
 async function setType(it: Item, t: string) {
   if (!t || t === it.category) return;
