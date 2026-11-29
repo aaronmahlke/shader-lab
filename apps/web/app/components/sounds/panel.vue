@@ -431,8 +431,13 @@ watch(slotIndex, (i, prev) => {
     const s = slot.value;
     if (!s) return;
     if (s.kind === "layer") editor.selectLayer(s.target);
+    // The list jumps to the sound that's IN this moment: the pick, else the scene's own sound (same file).
     const pid = picks.value[s.key];
-    const at = pid ? list.value.findIndex((x) => x.id === pid) : -1;
+    let at = pid ? list.value.findIndex((x) => x.id === pid) : -1;
+    if (at < 0 && s.file) {
+      const st = stemOf(s.file);
+      at = list.value.findIndex((x) => !!x.path && stemOf(x.path) === st);
+    }
     cursor.value = at >= 0 ? at : Math.min(memory.get(s.key) ?? 0, Math.max(0, list.value.length - 1));
     scrollToCursor();
     moments.value = editor.moments();
