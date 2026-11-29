@@ -401,6 +401,81 @@ async function pick(off = false) {
     say("Couldn't save the pick");
   }
 }
+// ---------------------------------------------------------------- quick menu (B: into a pack, T: type)
+type MenuOpt = { value: string; label: string; hint?: string };
+const menu = ref<{ title: string; options: MenuOpt[]; cursor: number; filter: string; onPick: (v: string) => void } | null>(null);
+const menuList = computed(() => {
+  const m = menu.value;
+  if (!m) return [];
+  const q = m.filter.toLowerCase();
+  return q ? m.options.filter((o) => `${o.label} ${o.hint ?? ""}`.toLowerCase().includes(q)) : m.options;
+});
+function openMenu(title: string, options: MenuOpt[], onPick: (v: string) => void) {
+  menu.value = { title, options, cursor: 0, filter: "", onPick };
+}
+function menuKey(e: KeyboardEvent): boolean {
+  const m = menu.value;
+  if (!m) return false;
+  const n = menuList.value.length;
+  if (e.key === "Escape") menu.value = null;
+  else if (e.key === "ArrowDown") m.cursor = n ? (m.cursor + 1) % n : 0;
+  else if (e.key === "ArrowUp") m.cursor = n ? (m.cursor - 1 + n) % n : 0;
+  else if (e.key === "Enter") {
+    const o = menuList.value[m.cursor];
+    menu.value = null;
+    if (o) m.onPick(o.value);
+  } else if (e.key === "Backspace") (m.filter = m.filter.slice(0, -1)), (m.cursor = 0);
+  else if (e.key.length === 1 && !e.metaKey && !e.ctrlKey) (m.filter += e.key), (m.cursor = 0);
+  return true;
+}
+const TYPES = ["whoosh", "impact", "riser", "sub", "click", "ui", "foley", "texture", "drums", "music", "other"];
+const TYPE_LABEL: Record<string, string> = { drums: "drums / perc loop", ui: "ui / blip", music: "music bed" };
+const ROLES: [string, string][] = [
+  ["click.press", "click"], ["click.release", "click"], ["key.stroke", "click"], ["key.enter", "click"],
+  ["ui.blip", "ui"], ["glitch.ui", "ui"], ["logo.mark", "ui"], ["tick", "ui"],
+  ["whoosh.zip", "whoosh"], ["whoosh.cloth", "whoosh"], ["whoosh.soft", "whoosh"], ["whoosh.core", "whoosh"],
+  ["riser", "riser"], ["reverse.impact", "riser"], ["hit.drop", "impact"], ["impact.big", "impact"], ["impact.light", "impact"], ["sub", "sub"],
+  ["foley.page", "foley"], ["foley.cards", "foley"], ["foley.pen", "foley"], ["foley.typing", "foley"],
+  ["perc.loop", "drums"], ["drums.loop", "drums"], ["perc.hit", "drums"], ["room.tone", "texture"], ["texture", "texture"],
+];
+/** T: set what this sound is (the list files it there from now on). */
+function typeMenu() {
+  const it = current.value;
+  if (!it) return;
+  openMenu(`Type of ${it.name}`, TYPES.map((t) => ({ value: t, label: TYPE_LABEL[t] ?? t, hint: t === it.category ? "current" : undefined })), async (t) => {
+    await $fetch("/api/sounds/favorites", { method: "POST", body: { id: it.id, setCategory: t } }).catch(() => say("Couldn't save"));
+    items.value = items.value.map((x) => (x.id === it.id ? { ...x, category: t } : x));
+    say(`${it.name} → ${TYPE_LABEL[t] ?? t}`);
+  });
+}
+/** B: put this sound into any pack (or a new one) under a role, independent of the current moment. */
+function packMenu() {
+  const it = current.value;
+  if (!it) return;
+  const NEW = "\u0000new";
+  openMenu(`Into which pack? ${it.name}`, [...packs.value.map((p) => ({ value: p.id, label: p.name, hint: `${Object.keys(p.roles).length} sounds` })), { value: NEW, label: "+ New pack…" }], async (pid) => {
+    let id = pid;
+    if (pid === NEW) {
+      const name = window.prompt("New sound pack name:")?.trim();
+      if (!name) return;
+      const r = await $fetch<{ created: string; packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { create: name } });
+      packs.value = r.packs;
+      id = r.created;
+    }
+    const target = packs.value.find((p) => p.id === id);
+    const cat = it.category;
+    const roles = [...ROLES].sort((a, b) => Number(b[1] === cat) - Number(a[1] === cat));
+    openMenu(`Role in ${target?.name ?? id}`, roles.map(([r, c]) => ({ value: r, label: r, hint: target?.roles[r]?.length ? "replace" : c === cat ? "fits" : undefined })), async (role) => {
+      const r = await $fetch<{ packs: Pack[] }>("/api/sounds/pack", { method: "POST", body: { pack: id, role, id: it.id } }).catch(() => null);
+      if (!r) return say("Couldn't save to the pack");
+      packs.value = r.packs;
+      rebuildPicks();
+      void syncSwaps();
+      say(`${it.name} → ${target?.name ?? id} · ${role}`);
+    });
+  });
+}
+
 /** X: mark the current sound bad (it disappears, the next one plays). U brings the last one back. */
 async function reject(undo = false) {
   const id = undo ? lastRejected : current.value?.id;
@@ -441,6 +516,7 @@ const momentsRef = ref<HTMLElement | null>(null);
 watch(slotIndex, (i) => nextTick(() => momentsRef.value?.querySelector(`[data-moment="${i}"]`)?.scrollIntoView({ block: "nearest" })));
 const focused = ref(false);
 function onKey(e: KeyboardEvent): boolean {
+  if (menu.value) return menuKey(e);
   if (e.metaKey || e.ctrlKey || (e.altKey && e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return false;
   const typing = document.activeElement instanceof HTMLInputElement;
   const k = e.key;
@@ -481,6 +557,8 @@ function onKey(e: KeyboardEvent): boolean {
   const l = k.toLowerCase();
   if (l === "f") return void toggleFavorite(), true;
   if (l === "x") return void reject(), true;
+  if (l === "b") return packMenu(), true;
+  if (l === "t") return typeMenu(), true;
   if (k === "[") return switchPack(-1), true;
   if (k === "]") return switchPack(1), true;
   if (l === "n") return void newPack(), true;
@@ -507,7 +585,7 @@ useEditorKeyboard().register({ id: "sounds-panel", priority: 1000, when: () => f
 useEditorKeyboard().register({
   id: "sounds-panel:moments",
   priority: 1001,
-  when: (e) => !focused.value && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.metaKey && !e.ctrlKey && !e.shiftKey,
+  when: (e) => !menu.value && !focused.value && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.metaKey && !e.ctrlKey && !e.shiftKey,
   handle: (e) => {
     if (e.altKey) editor.stepFrames(e.key === "ArrowRight" ? 1 : -1);
     else selectSlot(slotIndex.value + (e.key === "ArrowRight" ? 1 : -1));
@@ -535,7 +613,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
   <div
     ref="rootRef"
     tabindex="0"
-    class="flex h-full min-h-0 flex-col outline-none"
+    class="relative flex h-full min-h-0 flex-col outline-none"
     @focusin="focused = true"
     @focusout="(e) => !rootRef?.contains(e.relatedTarget as Node) && (focused = false)"
   >
@@ -633,6 +711,8 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         <span class="flex items-center gap-[3px]"><SoundsKbd>Space</SoundsKbd> pause</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>D</SoundsKbd> {{ dry ? "dry" : "in film" }}</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>X</SoundsKbd> bad</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>B</SoundsKbd> to pack</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>T</SoundsKbd> type</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>[ ]</SoundsKbd> pack</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>S</SoundsKbd> {{ solo ? "solo" : "solo off" }}</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>G</SoundsKbd> family</span>
@@ -640,7 +720,29 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         <span v-if="flash" class="ml-auto text-[var(--s-accent)]">{{ flash }}</span>
       </div>
     </template>
-  </div>
+      <div v-if="menu" class="absolute inset-x-[6px] top-[64px] z-20 flex max-h-[70%] flex-col overflow-hidden rounded-[4px] bg-[var(--s-band)] shadow-[0_8px_24px_rgba(0,0,0,0.5)] ring-1 ring-black/40">
+      <div class="flex h-[var(--s-row)] shrink-0 items-center gap-[6px] px-[8px]">
+        <span class="truncate text-[var(--s-bright)]">{{ menu.title }}</span>
+        <span class="flex-1" />
+        <span class="text-[var(--s-dim)]">{{ menu.filter ? `“${menu.filter}”` : "type to filter" }} · ↵ · esc</span>
+      </div>
+      <div class="min-h-0 overflow-y-auto pb-[4px]">
+        <div
+          v-for="(o, i) in menuList"
+          :key="o.value"
+          class="flex h-[22px] cursor-pointer items-center gap-[8px] px-[8px]"
+          :class="i === menu.cursor ? 'bg-[var(--s-accent)] text-black' : 'hover:bg-white/5'"
+          @mouseenter="menu.cursor = i"
+          @click="menu.cursor = i; menuKey(new KeyboardEvent('keydown', { key: 'Enter' }))"
+        >
+          <span class="truncate">{{ o.label }}</span>
+          <span class="flex-1" />
+          <span v-if="o.hint" :class="i === menu.cursor ? 'text-black/60' : 'text-[var(--s-dim)]'">{{ o.hint }}</span>
+        </div>
+        <div v-if="!menuList.length" class="px-[8px] py-[4px] text-[var(--s-dim)]">nothing matches</div>
+      </div>
+    </div>
+</div>
 </template>
 
 <style scoped>

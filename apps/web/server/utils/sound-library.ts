@@ -258,6 +258,9 @@ export async function soundIndex(fresh = false): Promise<SoundItem[]> {
       if (!have || rank[it.source] < rank[have.source]) best.set(stem, it);
     }
     const items = [...best.values()];
+    // Aaron's own type per sound (T in the picker) beats the guess.
+    const overrides = readFavorites().categories ?? {};
+    for (const it of items) if (overrides[it.id]) it.category = overrides[it.id]!;
     // "Used by you": the same sample in another source counts too.
     const usedStems = new Map<string, string[]>();
     for (const u of used) {
@@ -354,12 +357,12 @@ export async function soundPeaks(it: SoundItem): Promise<Peaks | null> {
 
 const FAVORITES = join(SOUND_LIBRARY, "favorites.json");
 /** rejected: sounds Aaron marked bad (X): hidden in the picker, avoided by agents (paths kept for them). */
-type Favorites = { favorites: string[]; picks: Record<string, string>; rejected: string[]; paths?: Record<string, string>; rejectedPaths?: string[] };
+type Favorites = { favorites: string[]; picks: Record<string, string>; rejected: string[]; categories?: Record<string, string>; paths?: Record<string, string>; rejectedPaths?: string[] };
 
 export function readFavorites(): Favorites {
   try {
     const d = JSON.parse(readFileSync(FAVORITES, "utf8"));
-    return { favorites: d.favorites ?? [], picks: d.picks ?? {}, rejected: d.rejected ?? [], paths: d.paths ?? {}, rejectedPaths: d.rejectedPaths ?? [] };
+    return { favorites: d.favorites ?? [], picks: d.picks ?? {}, rejected: d.rejected ?? [], categories: d.categories ?? {}, paths: d.paths ?? {}, rejectedPaths: d.rejectedPaths ?? [] };
   } catch {
     return { favorites: [], picks: {}, rejected: [], paths: {}, rejectedPaths: [] };
   }

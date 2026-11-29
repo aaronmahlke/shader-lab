@@ -1,7 +1,15 @@
 /** Toggle a favorite ({ id, on }) or set a no-film pick ({ category, id | null }). Saved to library/favorites.json. */
 export default defineEventHandler(async (event) => {
   requireSoundsLocal();
-  const body = ((await readBody(event).catch(() => null)) ?? {}) as { id?: string | null; on?: boolean; category?: string; reject?: boolean };
+  const body = ((await readBody(event).catch(() => null)) ?? {}) as { id?: string | null; on?: boolean; category?: string; reject?: boolean; setCategory?: string };
+  if (body.id && body.setCategory) {
+    // T: Aaron's type for this sound (drums, whoosh…), used by the list from now on.
+    const fav = readFavorites();
+    fav.categories = { ...(fav.categories ?? {}), [body.id]: body.setCategory };
+    writeFavorites(fav);
+    await soundIndex(true);
+    return { categories: fav.categories };
+  }
   const fav = readFavorites();
   const item = body.id ? await soundById(body.id) : null;
   if (body.id && !item) throw createError({ statusCode: 404, statusMessage: "Unknown sound" });
