@@ -178,6 +178,7 @@ type Emits = {
   "drop-clip": [trackId: string | null, time: number, soundId: string];
   /** Scoring mode: change a track (mute, solo, name…). */
   "update-track": [id: string, patch: Record<string, unknown>, exclusiveSolo?: boolean];
+  "toggle-scene-sounds": [];
   "toggle-stopwatch": [layerId: string, paramName: string];
   "toggle-keyframe": [layerId: string, paramName: string];
   "duplicate-layer": [id: string];
@@ -225,9 +226,11 @@ const playing = defineModel<boolean>("playing", { required: true });
 const pxPerSecond = defineModel<number>("pxPerSecond", { default: DEFAULT_PX_PER_SECOND });
 const snapping = defineModel<boolean>("snapping", { default: true });
 
-const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false, eventMarkers = [] } = defineProps<{
+const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false, eventMarkers = [], sceneSoundsMuted = false } = defineProps<{
   /** Scoring mode: Ableton-like audio tracks (settings.audioTracks) with their clips on top; visual layers hidden. */
   scoring?: boolean;
+  /** Scoring mode: the scene's own sounds (the agent's rules) are muted. */
+  sceneSoundsMuted?: boolean;
   /** Scoring mode: picture events (cuts, clicks, cues, moves, words) shown in the ruler; clips snap to them. */
   eventMarkers?: { time: number; kind: string; label: string }[];
   /** Sound mode: one lane per kind, a slot per trigger moment (drag sounds in, drag slots for offset). */
@@ -2988,6 +2991,13 @@ function selectAllLayers() {
                 <span class="min-w-0 flex-1 truncate px-1 text-[var(--s-bright)]">{{ t.name }}</span>
                 <span class="s-num shrink-0 px-1 text-[var(--s-dim)]">{{ clipsOn(t.id).length }}</span>
               </div>
+              <!-- The scene's own sounds (the agent's): one row, mute to score over silence. -->
+              <div class="flex w-full items-center gap-[4px] border-b border-[var(--s-frame)] bg-[var(--s-tile)] px-1 text-[var(--s-dim)] select-none" :style="{ height: '24px' }">
+                <span class="flex w-[60px] shrink-0 items-center">
+                  <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="sceneSoundsMuted ? 'bg-[#e8a33a] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Mute the scene's own sounds" @click.stop="emit('toggle-scene-sounds')">M</button>
+                </span>
+                <span class="min-w-0 flex-1 truncate px-1">Scene sounds (agent){{ sceneSoundsMuted ? " · muted" : "" }}</span>
+              </div>
               <div
                 class="flex w-full items-center gap-[6px] border-b border-dashed border-[var(--s-frame)] px-[66px] text-[var(--s-dim)] select-none"
                 :class="trackDropKey === '__new' && 'bg-[var(--s-accent)]/15 text-[var(--s-bright)]'"
@@ -3459,6 +3469,7 @@ function selectAllLayers() {
                     <div class="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'out', $event)" />
                   </div>
                 </div>
+                <div class="relative border-b border-[var(--s-frame)] bg-[var(--s-inset)]" :class="sceneSoundsMuted && 'opacity-40'" :style="{ height: '24px' }" />
                 <div
                   class="relative border-b border-dashed border-[var(--s-frame)]"
                   :class="trackDropKey === '__new' && 'bg-[var(--s-accent)]/15'"

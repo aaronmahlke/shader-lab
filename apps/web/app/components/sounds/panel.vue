@@ -41,7 +41,7 @@ const { sessionId, editor, draft = null } = defineProps<{
   /** The rendered draft the stage shows while the panel is open (null: live stage). */
   draft?: { renderedAt: string; stale: boolean } | null;
 }>();
-const emit = defineEmits<{ close: [] }>();
+const emit = defineEmits<{ close: []; place: [id: string]; solo: [] }>();
 
 const items = ref<Item[]>([]);
 const favorites = ref(new Set<string>());
@@ -275,11 +275,14 @@ const SOURCES = [
   { value: "splice" as const, label: "Splice" },
 ];
 const RANK: Record<string, number> = { used: 1, library: 2, splice: 3, inbox: 0 };
+/** Scoring (free placement): browse by category chips; no moments/slots. */
+const CATS = ["all", "whoosh", "impact", "riser", "sub", "click", "ui", "foley", "texture", "drums", "music", "other"] as const;
+const category = ref<(typeof CATS)[number]>("all");
 const list = computed<Item[]>(() => {
   const tokens = query.value.toLowerCase().split(/\s+/).filter(Boolean);
-  const cat = slot.value?.category ?? "other";
+  const cat = category.value;
   const fav = favorites.value;
-  const music = slot.value?.kind === "music";
+  const music = false;
   return (music ? musicItems.value : items.value)
     .filter((i) => {
       if (favOnly.value && !fav.has(i.id)) return false;
@@ -288,7 +291,7 @@ const list = computed<Item[]>(() => {
       const hay = tokens.length ? `${i.name} ${i.family} ${i.category} ${i.role ?? ""} ${i.tags.join(" ")}`.toLowerCase() : "";
       if (!tokens.every((t) => hay.includes(t))) return false;
       if (family.value) return i.family === family.value;
-      return music || tokens.length > 0 || allCategories.value || i.category === cat;
+      return music || tokens.length > 0 || cat === "all" || i.category === cat;
     })
     .sort((a, b) => (music ? Number(b.kind === "kit") - Number(a.kind === "kit") : 0) || Number(fav.has(b.id)) - Number(fav.has(a.id)) || Number(!!b.used) - Number(!!a.used) || (RANK[a.source] ?? 9) - (RANK[b.source] ?? 9) || a.family.localeCompare(b.family) || a.name.localeCompare(b.name));
 });
@@ -398,6 +401,13 @@ async function syncSwaps() {
 
 /** Loop the current moment with the candidate in it (restart when its sound already passed). */
 async function listen(restart = false) {
+  // Scoring: the browser previews the sound by itself (like Ableton's browser); placing it is Enter or a drag.
+  {
+    const it = current.value;
+    if (!it || it.kind === "kit") return void player.stop();
+    void restart;
+    return void player.play(it.id);
+  }
   const s = slot.value;
   const it = current.value;
   if (!s || !it) return;
@@ -670,8 +680,9 @@ function onKey(e: KeyboardEvent): boolean {
     case "ArrowRight":
     case "ArrowLeft":
       if (e.shiftKey) return false;
+      // In the browser: ←/→ switch the category.
       if (e.altKey) editor.stepFrames(k === "ArrowRight" ? 1 : -1);
-      else selectSlot(slotIndex.value + (k === "ArrowRight" ? 1 : -1));
+      else category.value = CATS[(CATS.indexOf(category.value) + (k === "ArrowRight" ? 1 : -1) + CATS.length) % CATS.length]!;
       return true;
     case " ": {
       // Space = the timeline's play/pause from the playhead (with every pick + the candidate swapped in).
@@ -679,7 +690,7 @@ function onKey(e: KeyboardEvent): boolean {
       void syncSwaps().then(() => editor.togglePlay());
       return true;
     }
-    case "Enter": void pick(); return true;
+    case "Enter": if (current.value && current.value.kind !== "kit") emit("place", current.value.id); return true;
     case "Backspace":
     case "Delete": void pick(true); return true;
     case "Escape":
@@ -703,7 +714,7 @@ function onKey(e: KeyboardEvent): boolean {
   if (l === "g") return (family.value = family.value ? null : current.value?.family ?? null), true;
   if (l === "a") return (allCategories.value = !allCategories.value), true;
   if (l === "d") return (dry.value = !dry.value), true;
-  if (l === "s") return toggleSolo(), true;
+  if (l === "s") return emit("solo"), true;
   if (l === "c") return void listen(true), true;
   if (l === "o") {
     const s = slot.value;
@@ -721,10 +732,10 @@ useEditorKeyboard().register({ id: "sounds-panel", priority: 1000, when: () => f
 useEditorKeyboard().register({
   id: "sounds-panel:moments",
   priority: 1001,
-  when: (e) => !menu.value && !focused.value && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.metaKey && !e.ctrlKey && !e.shiftKey,
+  when: (e) => !menu.value && !focused.value && e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.metaKey && !e.ctrlKey && !e.shiftKey,
   handle: (e) => {
-    if (e.altKey) editor.stepFrames(e.key === "ArrowRight" ? 1 : -1);
-    else selectSlot(slotIndex.value + (e.key === "ArrowRight" ? 1 : -1));
+    // Scoring: ←/→ are the timeline's again; ⌥←/→ still steps a frame.
+    editor.stepFrames(e.key === "ArrowRight" ? 1 : -1);
     return true;
   },
 });
@@ -734,7 +745,7 @@ useEditorKeyboard().register({
   id: "sounds-panel:solo",
   priority: 1001,
   when: (e) => !menu.value && !focused.value && !e.metaKey && !e.ctrlKey && !e.altKey && e.key.toLowerCase() === "s",
-  handle: () => (toggleSolo(), true),
+  handle: () => (emit("solo"), true),
 });
 useEditorKeyboard().register({
   id: "sounds-panel:list",
@@ -742,7 +753,7 @@ useEditorKeyboard().register({
   when: (e) => !menu.value && !focused.value && !e.metaKey && !e.ctrlKey && !e.altKey && ["ArrowUp", "ArrowDown", "Enter"].includes(e.key),
   handle: (e) => {
     player.unlock();
-    if (e.key === "Enter") void pick();
+    if (e.key === "Enter") current.value && current.value.kind !== "kit" && emit("place", current.value.id);
     else move(e.key === "ArrowDown" ? 1 : -1, e.repeat);
     return true;
   },
@@ -777,10 +788,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
       <span class="text-[var(--s-bright)]">Sounds</span>
       <span class="size-[6px] rounded-full" :class="focused ? 'bg-[var(--s-accent)]' : 'bg-[var(--s-off)]'" :title="focused ? 'Keys go to the sounds panel' : 'Click the panel to use its keys'" />
       <span class="flex-1" />
-      <span class="s-num text-[var(--s-dim)]">{{ Object.keys(picks).length }} picked</span>
-      <div class="w-[150px]"><StudioSelect v-model="startFrom" :options="packs.map((p) => ({ value: p.id, label: p.name }))" placeholder="Start from pack…" /></div>
-      <StudioButton title="Save this sound design as a pack (N)" @click="saveAsPack">Save as pack</StudioButton>
-      <StudioSegmented :model-value="dry ? 'dry' : 'film'" :options="[{ value: 'film', label: 'In film' }, { value: 'dry', label: 'Dry' }]" @update:model-value="dry = $event === 'dry'" />
+      <span class="text-[var(--s-dim)]">drag onto the timeline · ⏎ at the playhead</span>
       <StudioButton variant="ghost" square aria-label="Close" @click="emit('close')"><StudioIcon name="close" /></StudioButton>
     </div>
 
@@ -788,7 +796,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
     <template v-else>
       <div class="flex min-h-0 flex-1" :class="wide ? 'flex-row' : 'flex-col'">
       <!-- moments + the current moment: a left column when the panel is wide, on top when narrow -->
-      <div class="flex shrink-0 flex-col border-[var(--s-frame)]" :class="wide ? 'w-[300px] border-r-2' : 'border-b-2'">
+      <div v-if="false" class="flex shrink-0 flex-col border-[var(--s-frame)]" :class="wide ? 'w-[300px] border-r-2' : 'border-b-2'">
       <div class="flex flex-col border-b-2 border-[var(--s-frame)]" :class="wide ? 'min-h-0 flex-1' : 'shrink-0'">
         <button type="button" class="flex h-[17px] cursor-default items-center gap-[5px] bg-[var(--s-tile)] px-[6px] text-[11px] text-[var(--s-dim)]" @click="momentsOpen = !momentsOpen">
           <svg width="7" height="7" viewBox="0 0 7 7" :class="!momentsOpen && '-rotate-90'" aria-hidden="true"><path d="M0 1.5h7L3.5 6z" fill="currentColor" /></svg>
@@ -840,8 +848,18 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         <StudioSegmented v-model="source" :options="SOURCES" />
         <StudioButton :active="favOnly" square aria-label="Favorites only" @click="favOnly = !favOnly">★</StudioButton>
       </div>
+      <div class="flex shrink-0 flex-wrap items-center gap-[3px] px-[6px] pb-[4px]">
+        <button
+          v-for="c in CATS"
+          :key="c"
+          type="button"
+          class="h-[18px] cursor-default rounded-[3px] px-[6px] text-[11px] capitalize"
+          :class="category === c ? 'bg-[var(--s-accent)] text-black' : 'bg-[var(--s-inset)] text-[var(--s-txt)] hover:bg-[var(--s-inset-hover)]'"
+          @click="category = c; rootRef?.focus()"
+        >{{ c }}</button>
+      </div>
       <div class="flex h-[17px] shrink-0 items-center gap-[6px] bg-[var(--s-tile)] px-[6px] text-[11px] text-[var(--s-dim)]">
-        <span class="capitalize text-[var(--s-txt)]">{{ family ?? (query ? "Search" : allCategories ? "Everything" : slot?.category ?? "") }}</span>
+        <span class="capitalize text-[var(--s-txt)]">{{ family ?? (query ? "Search" : category) }}</span>
         <span class="s-num">{{ list.length }}</span>
         <span class="flex-1" />
         <StudioButton v-if="family" variant="ghost" class="!h-[15px]" @click="family = null">G · clear ×</StudioButton>
@@ -874,18 +892,16 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
       <!-- hints -->
       <div class="flex shrink-0 flex-wrap items-center gap-x-[9px] gap-y-[2px] border-t-2 border-[var(--s-frame)] px-[6px] py-[3px] text-[var(--s-dim)]">
         <span class="flex items-center gap-[3px]"><SoundsKbd>↑↓</SoundsKbd> listen</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>←→</SoundsKbd> moment</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>⌥←→</SoundsKbd> frame</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>⏎</SoundsKbd> pick</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>←→</SoundsKbd> category</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>⏎</SoundsKbd> at playhead</span>
+        <span class="flex items-center gap-[3px]">drag → timeline</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>Space</SoundsKbd> play</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>D</SoundsKbd> {{ dry ? "dry" : "in film" }}</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>F</SoundsKbd> fav</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>X</SoundsKbd> bad</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>B</SoundsKbd> to pack</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>T</SoundsKbd> type</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>N</SoundsKbd> save as pack</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>S</SoundsKbd> {{ solo ? "solo" : "solo off" }}</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>B</SoundsKbd> to pack</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>G</SoundsKbd> family</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>O</SoundsKbd> scene's</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>/</SoundsKbd> search</span>
         <span v-if="flash" class="ml-auto text-[var(--s-accent)]">{{ flash }}</span>
       </div>
     </template>

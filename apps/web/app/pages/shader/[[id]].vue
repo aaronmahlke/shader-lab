@@ -579,12 +579,15 @@ const auditionSwaps = shallowRef<Record<string, AuditionSwap>>({});
 const swapTokens = new Map<string, number>();
 /** Sound picker solo: only these targets (rule ids / audio layer ids) are heard; null = everything. In memory only. */
 const auditionSolo = shallowRef<Set<string> | null>(null);
+/** Scoring: mute the scene's own sounds (the agent's rules) to score over silence. In memory only. */
+const sceneSoundsMuted = ref(false);
 /** Rules in effect for this comp, as virtual audio layers ("rule:<id>"). */
 const ruleLayers = computed(() =>
   effectiveRules(projectRules.value, (settings.value.soundRules as SoundRule[] | undefined) ?? []).map((r) => {
     const swap = auditionSwaps.value[r.rule.id];
     // src "" = keep the rule's own sound (an offset-only swap from the sound lanes).
-    return ruleLayer(swap ? ({ ...r.rule, src: swap.src || r.rule.src, alternates: swap.src ? [] : r.rule.alternates, ...(swap.offsetMs ? { offsetMs: (r.rule.offsetMs ?? 0) + swap.offsetMs } : {}) } as SoundRule) : r.rule);
+    const rule = swap ? ({ ...r.rule, src: swap.src || r.rule.src, alternates: swap.src ? [] : r.rule.alternates, ...(swap.offsetMs ? { offsetMs: (r.rule.offsetMs ?? 0) + swap.offsetMs } : {}) } as SoundRule) : r.rule;
+    return ruleLayer(sceneSoundsMuted.value ? ({ ...rule, muted: true } as SoundRule) : rule);
   }),
 );
 /** Everything that makes sound in this comp: timeline layers + rules. */
@@ -1561,6 +1564,13 @@ async function onDropClip(trackId: string | null, time: number, soundId: string)
   selectedLayerId.value = id;
   selectedLayerIds.value = new Set([id]);
   history.record();
+}
+/** S: solo the selected clip's track (exclusive). */
+function onSoloSelectedTrack() {
+  const t = selectedLayer.value?.track;
+  if (!t) return;
+  const cur = settings.value.audioTracks?.find((x) => x.id === t);
+  onUpdateTrack(t, { solo: !cur?.solo }, true);
 }
 /** Track header: mute / solo (solo exclusive unless ⌘) / rename. */
 function onUpdateTrack(id: string, patch: Record<string, unknown>, exclusiveSolo = false) {
@@ -3414,7 +3424,7 @@ registerKeyboard({
         >
           <!-- Drag the left edge to resize (remembered). -->
           <div class="absolute inset-y-0 left-0 z-30 w-[5px] cursor-col-resize hover:bg-[var(--s-accent)]/40" title="Drag to resize" @pointerdown="onSoundsResize" @dblclick="soundsWidth = 720" />
-          <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" v-model:lanes="soundLanes" :session-id="soundsSession" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
+          <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" v-model:lanes="soundLanes" @place="(id: string) => onDropClip(selectedLayer?.track ?? null, currentTime, id)" @solo="onSoloSelectedTrack" :session-id="soundsSession" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
         </aside>
 
         <aside
@@ -3511,7 +3521,9 @@ registerKeyboard({
             :used-range="usedRange"
             :cached-ranges="cachedRanges"
             :sound-pins="[]"
-            :sound-lanes="soundsOpen ? soundLanes : []"
+            :sound-lanes="[]"
+            :scene-sounds-muted="sceneSoundsMuted"
+            @toggle-scene-sounds="sceneSoundsMuted = !sceneSoundsMuted"
             :scoring="soundsOpen"
             :event-markers="scoreMarkers"
             @drop-clip="onDropClip"
