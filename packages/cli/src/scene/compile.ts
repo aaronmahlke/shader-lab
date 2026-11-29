@@ -4,6 +4,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse } from "yaml";
 import type { CameraKey, MeshPoint, Music, MusicArrangement, MusicSection, Pack, Scene, ScoreTrack, Shot, ShotCamera, SoundRef } from "./types";
 import { execFileSync } from "node:child_process";
+import { applyEdits } from "./edits";
 import { bpmFromName, conformAudio } from "./conform";
 import { ANALYZER_VERSION, analyzeMusic, type MusicAnalysis } from "../music/analyze";
 
@@ -281,6 +282,8 @@ export type Compiled = {
   /** Every sound moment (sound picker), with picks from sound-picks.yaml applied. */
   slots: Slot[];
   comp: Record<string, unknown>;
+  /** The pure expansion (before `edits:`): what the editor server diffs a save against. */
+  baseline: Record<string, unknown>;
   compId: string;
   compName: string;
   file: string;
@@ -327,7 +330,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
   if (!scene?.film?.name) problems.push({ path: "film.name", message: "required" });
   if (!Array.isArray(scene?.shots) || !scene.shots.length) {
     problems.push({ path: "shots", message: "at least one shot is required" });
-    return { comp: {}, compId: "", compName: "", file: "", problems, warnings: [], outline: [], slots: [] };
+    return { comp: {}, baseline: {}, compId: "", compName: "", file: "", problems, warnings: [], outline: [], slots: [] };
   }
   const names = new Set<string>();
   scene.shots.forEach((s, i) => {
@@ -358,7 +361,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     placed = place(scene);
   } catch (e) {
     problems.push({ path: "shots", message: (e as Error).message });
-    return { comp: {}, compId: "", compName: "", file: "", problems, warnings, outline: [], slots: [] };
+    return { comp: {}, baseline: {}, compId: "", compName: "", file: "", problems, warnings, outline: [], slots: [] };
   }
   const { shots, duration } = placed;
   if (scene.film.bpm) {
@@ -969,7 +972,11 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
       generatedFrom: relative(project.folder, sceneFile),
     },
   };
-  return { comp, compId, compName, file: `comps/scene-${slug(scene.film.name)}.json`, problems, warnings, outline, slots };
+  // The scene file is the editor's document: apply its `edits:` (the editor's overrides) on the expansion.
+  const baseline = JSON.parse(JSON.stringify(comp)) as Record<string, unknown>;
+  const missing = applyEdits(comp as unknown as Parameters<typeof applyEdits>[0], scene.edits);
+  for (const m of missing) warnings.push({ path: `edits.layers.${m}`, message: `no element "${m}" anymore (renamed or removed in the scene): override not applied` });
+  return { comp, baseline, compId, compName, file: `comps/scene-${slug(scene.film.name)}.json`, problems, warnings, outline, slots };
 }
 
 /** Text card → a tiny generated component using the project's word reveal (or a built-in one). */
@@ -990,24 +997,13 @@ function cardComponent(project: Project, text: string, scene: Scene, dry: boolea
 }
 
 export function writeCompiled(project: Project, c: Compiled) {
-  // The score Aaron made in scoring mode (tracks + their clips + mixer of those tracks) survives every rebuild:
-  // carry settings.audioTracks and every layer with a `track` over from the comp on disk.
   const out = join(project.folder, c.file);
-  // With `score:` in the scene, the sound comes from there (single source): nothing to carry over.
-  const fromScore = !!(c.comp.settings as { audioTracks?: unknown[] } | undefined)?.audioTracks;
-  if (!fromScore && existsSync(out)) {
-    try {
-      const prev = JSON.parse(readFileSync(out, "utf8")) as { layers?: { track?: string; id: string }[]; tracks?: { layerId: string }[]; settings?: { audioTracks?: unknown[] } };
-      const audioTracks = prev.settings?.audioTracks;
-      const clips = (prev.layers ?? []).filter((l) => l.track);
-      if (audioTracks?.length || clips.length) {
-        const comp = c.comp as { layers: unknown[]; tracks: unknown[]; settings: Record<string, unknown> };
-        const clipIds = new Set(clips.map((l) => l.id));
-        comp.layers = [...comp.layers, ...clips];
-        comp.tracks = [...comp.tracks, ...(prev.tracks ?? []).filter((t) => clipIds.has(t.layerId) || t.layerId.startsWith("track:"))];
-        if (audioTracks?.length) comp.settings.audioTracks = audioTracks;
-      }
-    } catch {}
+  // The expansion before `edits:`; the editor server diffs every save against it (→ `edits:` in the scene file).
+  const gen = (c.comp.settings as { generatedFrom?: string } | undefined)?.generatedFrom;
+  if (gen) {
+    const dir = join(project.folder, ".cache", "baseline");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `${gen.replace(/[\\/]/g, "_")}.json`), JSON.stringify(c.baseline));
   }
   writeFileSync(out, JSON.stringify(c.comp, null, 2));
   const f = join(project.folder, "shaderlab.json");

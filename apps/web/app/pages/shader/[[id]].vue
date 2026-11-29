@@ -1034,6 +1034,8 @@ async function renderComp(opts: { scale?: number; fps?: number; format?: "auto" 
 if (import.meta.client) {
   (window as unknown as { __shaderlab?: unknown }).__shaderlab = {
     render: renderComp,
+    /** The live document (reactive: changes behave like editor edits, autosave included). For tests and agents. */
+    doc: () => ({ layers: layers.value, tracks: tracks.value, settings: settings.value, lfos: lfos.value, assignments: assignments.value, record: () => history.record() }),
     /** Comp basics for the CLI (frame ranges for parallel workers). */
     info: () => ({
       duration: settings.value.duration, fps: settings.value.fps, width: settings.value.width, height: settings.value.height,
@@ -1571,77 +1573,10 @@ async function onDropClip(trackId: string | null, time: number, soundId: string)
   selectedLayerIds.value = new Set([id]);
   history.record();
 }
-// ---- single source: the editor writes the score (tracks → clips) back into the scene file
-const round = (n: number, d = 3) => Math.round(n * 10 ** d) / 10 ** d;
-/** "/api/media/local/<projectId>/<path>" → "assets/<path>" (the project's own media), else as is. */
-function soundPath(src: string): string {
-  const m = /^\/api\/media\/local\/[^/]+\/(.+)$/.exec(src);
-  return m ? `assets/${decodeURIComponent(m[1]!)}` : src;
-}
-function serializeScore() {
-  return (settings.value.audioTracks ?? []).map((t) => ({
-    track: t.name,
-    id: t.id,
-    ...(t.color ? { color: t.color } : {}),
-    ...(t.volume ? { volume: round(t.volume, 1) } : {}),
-    ...(t.pan ? { pan: round(t.pan, 2) } : {}),
-    ...(t.muted ? { muted: true } : {}),
-    ...(t.solo ? { solo: true } : {}),
-    clips: layers.value
-      .filter((l) => l.type === "audio" && l.track === t.id)
-      .sort((a, b) => (a.timing?.in ?? 0) - (b.timing?.in ?? 0))
-      .map((l) => {
-        const v = l.values as Record<string, unknown>;
-        const n = (k: string) => (typeof v[k] === "number" ? (v[k] as number) : 0);
-        const a = l.timing?.in ?? 0, b = l.timing?.out ?? settings.value.duration;
-        const auto = (param: string) => tracks.value.find((tr) => tr.layerId === l.id && tr.paramName === param)?.keys.map((k) => [round(k.time - a), round(k.value, 2)] as [number, number]);
-        const filterFx = (l.audioEffects ?? []).find((fx) => fx.type === "filter");
-        const vol = auto("volume"), flt = filterFx ? auto(`fx:${filterFx.id}:freq`) : undefined;
-        return {
-          id: l.id,
-          sound: soundPath(String(v.src ?? "")),
-          ...(l.name ? { name: l.name } : {}),
-          at: round(a),
-          ...(l.score ? { anchor: l.score.label, offset: round(l.score.offset) } : {}),
-          dur: round(b - a),
-          ...(n("startOffset") ? { start: round(n("startOffset"), 4) } : {}),
-          ...(n("fadeIn") ? { fade_in: round(n("fadeIn")) } : {}),
-          ...(n("fadeOut") ? { fade_out: round(n("fadeOut")) } : {}),
-          ...(n("volume") ? { volume: round(n("volume"), 1) } : {}),
-          ...(n("pan") ? { pan: round(n("pan"), 2) } : {}),
-          ...(n("pitch") ? { pitch: round(n("pitch"), 2) } : {}),
-          ...(v.reverse === true ? { reverse: true } : {}),
-          ...(v.loop === true ? { loop: true } : {}),
-          ...(vol?.length || flt?.length ? { automation: { ...(vol?.length ? { volume: vol } : {}), ...(flt?.length ? { filter: flt } : {}) } } : {}),
-        };
-      }),
-  }));
-}
-let scoreSent = "";
-let scoreBaselineTaken = false;
-let scoreTimer: ReturnType<typeof setTimeout> | null = null;
+// ---- single source: the scene file is the document. The server writes every save of this comp back into it
+// (score: + edits:, see server/utils/scene-sync.ts); here only the scene file name and the event times.
 const sceneFile = computed(() => (settings.value as { generatedFrom?: string }).generatedFrom ?? null);
-watch(
-  () => [scoreLoaded.value, sceneFile.value && settings.value.audioTracks ? JSON.stringify(serializeScore()) : ""] as const,
-  ([, json]) => {
-    if (import.meta.server || !projectId.value || !sceneFile.value) return;
-    // The first value after loading is what the scene file already has (baseline, also "no score yet").
-    if (!scoreBaselineTaken) {
-      if (!scoreLoaded.value) return;
-      scoreBaselineTaken = true;
-      scoreSent = json;
-      return;
-    }
-    if (!json || json === scoreSent) return;
-    if (scoreTimer) clearTimeout(scoreTimer);
-    scoreTimer = setTimeout(() => {
-      scoreSent = json;
-      void $fetch("/api/scene/score", { method: "POST", body: { projectId: projectId.value, scene: sceneFile.value, score: JSON.parse(json) } }).catch((e) => console.warn("[score] couldn't write the scene file", e));
-    }, 600);
-  },
-  // Immediate: if the comp is already loaded, take the baseline now (else the first edit would become it).
-  { immediate: true },
-);
+
 // The events the editor sees → the compiler (anchored clips follow the picture). Debounced, only when they change.
 let eventsSent = "";
 watch(

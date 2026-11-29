@@ -309,7 +309,15 @@ export function createFileStore(): ProjectStore {
       const comp = found.comp;
       if (input.name !== undefined) comp.name = input.name;
       if (input.sortIndex !== undefined) comp.sortIndex = input.sortIndex;
-      if (input.data !== undefined) await writeJsonAtomic(join(found.folder, comp.file), input.data);
+      if (input.data !== undefined) {
+        await writeJsonAtomic(join(found.folder, comp.file), input.data);
+        // A comp made from a scene file: the scene file is the document, write the editor's changes into it.
+        try {
+          syncSceneFile(found.folder, input.data);
+        } catch (e) {
+          console.warn("[scene] couldn't write the editor's changes into the scene file", e);
+        }
+      }
       comp.updatedAt = new Date().toISOString();
       await save(found.folder, found.manifest);
       return readComp(found.folder, found.manifest.id, comp);
