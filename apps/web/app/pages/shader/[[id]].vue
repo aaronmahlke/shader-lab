@@ -576,6 +576,8 @@ provide("soundRules", { project: projectRules, projectId });
  */
 type AuditionSwap = { src: string; timing?: { in?: number; out?: number }; startOffset?: number; mute?: boolean };
 const auditionSwaps = shallowRef<Record<string, AuditionSwap>>({});
+/** Sound picker solo: only these targets (rule ids / audio layer ids) are heard; null = everything. In memory only. */
+const auditionSolo = shallowRef<Set<string> | null>(null);
 /** Rules in effect for this comp, as virtual audio layers ("rule:<id>"). */
 const ruleLayers = computed(() =>
   effectiveRules(projectRules.value, (settings.value.soundRules as SoundRule[] | undefined) ?? []).map((r) => {
@@ -594,7 +596,11 @@ const audioLayers = computed(() => {
         return { ...l, ...(s.timing ? { timing: { ...l.timing, ...s.timing } } : {}), values: { ...l.values, src: s.src, ...(s.startOffset != null ? { startOffset: s.startOffset } : {}) } } as LayerInstance;
       })
     : layers.value;
-  return ruleLayers.value.length ? [...own, ...ruleLayers.value] : own;
+  const all = ruleLayers.value.length ? [...own, ...ruleLayers.value] : own;
+  const solo = auditionSolo.value;
+  if (!solo) return all;
+  const prefix = ruleLayerId("");
+  return all.map((l) => (l.type !== "audio" || solo.has(l.id) || (l.id.startsWith(prefix) && solo.has(l.id.slice(prefix.length))) ? l : ({ ...l, audioMuted: true } as LayerInstance)));
 });
 
 const audioPlayback = useAudioPlayback({
@@ -1300,7 +1306,9 @@ const auditionApi = {
     auditionSwaps.value = next;
     return { ok: true, swaps: Object.keys(next).length };
   },
-  clear: () => ((auditionSwaps.value = {}), { ok: true }),
+  clear: () => ((auditionSwaps.value = {}), (auditionSolo.value = null), { ok: true }),
+  /** Hear only these targets (rule ids / audio layer ids); null = everything. */
+  solo: (targets: string[] | null) => ((auditionSolo.value = targets?.length ? new Set(targets) : null), { ok: true }),
   /**
    * Stems for the sound picker: the film's sound split per moment (one stem per target: rule or audio layer)
    * plus "rest" (everything else), offline, master effects off (the picker applies its own master), stored
@@ -1457,6 +1465,7 @@ onBeforeUnmount(() => draftRaf !== null && cancelAnimationFrame(draftRaf));
 
 const soundsEditor = {
   swap: auditionApi.swap,
+  solo: auditionApi.solo,
   loop: (from: number, to: number) => {
     void auditionPlay(from, to, { loop: true });
     // No draft video: cache the loop region (smooth picture from the second time round).

@@ -15,6 +15,8 @@ type MusicInfo = { layers: { id: string; stem: string }[]; kit: string | null; d
 type Session = { id: string; projectName: string; scene: string; compId: string | null; slots: Slot[]; music?: MusicInfo | null; musicPick?: { kit?: string; file?: string; source?: string } | null };
 export type SoundsEditorApi = {
   swap: (target: string, src: string | null, opts?: { timing?: { in?: number; out?: number }; startOffset?: number }) => Promise<unknown>;
+  /** Hear only these targets in the film (null = everything). */
+  solo: (targets: string[] | null) => unknown;
   loop: (from: number, to: number) => void;
   pause: () => void;
   resume: () => void;
@@ -209,6 +211,8 @@ function swapOptions(s: Slot, id: string) {
   const inAt = endAt - len;
   return { timing: { in: Math.max(0, inAt), out: endAt + 0.005 }, startOffset: Math.max(0, -inAt) };
 }
+/** The film's music layers (all arranged stems). */
+const musicLayerIds = () => session.value?.music?.layers.map((l) => l.id) ?? [];
 /** Swaps for the film's music: a kit maps stem by role (missing = muted); a loop goes on one layer, the rest muted. */
 function musicSwaps(id: string, out: Map<string, { src: string | null; opts: Record<string, unknown>; sig: string }>) {
   const m = session.value?.music;
@@ -297,6 +301,16 @@ watch(slotIndex, (i, prev) => {
   });
 });
 watch(dry, () => void syncSwaps().then(() => (dry.value ? editor.stop() : listen(true))));
+/** S: solo the current moment inside the film (loop + picture keep running, only its sound is heard). */
+const solo = ref(false);
+function soloTargets(): string[] | null {
+  const s = slot.value;
+  if (!solo.value || !s) return null;
+  if (s.kind === "music") return musicLayerIds();
+  return [s.target];
+}
+watch([solo, slot], () => editor.solo(soloTargets()));
+onBeforeUnmount(() => editor.solo(null));
 
 // ---------------------------------------------------------------- picks + favorites
 
@@ -390,6 +404,7 @@ function onKey(e: KeyboardEvent): boolean {
   if (l === "g") return (family.value = family.value ? null : current.value?.family ?? null), true;
   if (l === "a") return (allCategories.value = !allCategories.value), true;
   if (l === "d") return (dry.value = !dry.value), true;
+  if (l === "s") return (solo.value = !solo.value), true;
   if (l === "c") return void listen(true), true;
   if (l === "o") {
     const s = slot.value;
@@ -529,6 +544,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         <span class="flex items-center gap-[3px]"><SoundsKbd>⏎</SoundsKbd> pick</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>Space</SoundsKbd> pause</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>D</SoundsKbd> {{ dry ? "dry" : "in film" }}</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>S</SoundsKbd> {{ solo ? "solo" : "solo off" }}</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>G</SoundsKbd> family</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>O</SoundsKbd> scene's</span>
         <span v-if="flash" class="ml-auto text-[var(--s-accent)]">{{ flash }}</span>
