@@ -168,6 +168,7 @@ function deleteComment(id: string) {
 }
 
 type Emits = {
+  "select-sound-pin": [key: string];
   "toggle-stopwatch": [layerId: string, paramName: string];
   "toggle-keyframe": [layerId: string, paramName: string];
   "duplicate-layer": [id: string];
@@ -215,8 +216,12 @@ const playing = defineModel<boolean>("playing", { required: true });
 const pxPerSecond = defineModel<number>("pxPerSecond", { default: DEFAULT_PX_PER_SECOND });
 const snapping = defineModel<boolean>("snapping", { default: true });
 
-const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [] } = defineProps<{
+const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null } = defineProps<{
   settings: CompositionSettings;
+  /** Sound picker: a pin per sound moment along the bottom of the ruler (click selects it). */
+  soundPins?: { key: string; time: number; label: string; selected?: boolean; picked?: boolean }[];
+  /** Sound picker: the region the audition loops. */
+  loopRegion?: [number, number] | null;
   /** Drilled into a nested comp: the range (comp time) the parent shows. */
   usedRange?: { start: number; end: number } | null;
   /** RAM-preview frames already rendered, as [startSec, endSec] spans (green bar). */
@@ -2735,6 +2740,24 @@ function selectAllLayers() {
               :key="`cache-${i}`"
               class="pointer-events-none absolute bottom-0 z-[6] h-[2px] bg-[#5bd16b]"
               :style="{ left: `${timeToX(a)}px`, width: `${Math.max(1, timeToX(b) - timeToX(a))}px` }"
+            />
+            <!-- Sound picker: the audition loop + one pin per sound moment (bottom of the ruler). -->
+            <div
+              v-if="loopRegion"
+              class="pointer-events-none absolute inset-y-0 z-[5] bg-[var(--s-fill)]/35"
+              :style="{ left: `${timeToX(loopRegion[0])}px`, width: `${Math.max(1, timeToX(loopRegion[1]) - timeToX(loopRegion[0]))}px` }"
+            />
+            <button
+              v-for="pin in soundPins"
+              :key="`sound-${pin.key}`"
+              type="button"
+              class="absolute bottom-[2px] z-[8] h-[9px] -translate-x-1/2 cursor-default rounded-[1px]"
+              :class="pin.selected ? 'w-[5px] bg-[var(--s-accent)]' : pin.picked ? 'w-[3px] bg-[var(--s-bright)]' : 'w-[3px] bg-[var(--s-dim)] hover:bg-[var(--s-txt)]'"
+              :style="{ left: `${timeToX(pin.time)}px` }"
+              :title="pin.label"
+              :aria-label="pin.label"
+              @pointerdown.stop
+              @click.stop="emit('select-sound-pin', pin.key)"
             />
             <!-- Markers + comments: pins along the top of the ruler. -->
             <button

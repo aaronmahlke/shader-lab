@@ -1181,6 +1181,7 @@ let prefetchToken = 0;
 /** Context time where comp time `from` plays (the audio clock drives the picture). */
 let auditionT0 = 0;
 let auditionPausedAt = 0;
+let auditionLastSet = -1;
 
 function auditionStop() {
   auditionToken++;
@@ -1205,7 +1206,7 @@ function auditionRun(token: number) {
       t = auditionState.from;
     }
     audioPlayback.tick(t, true);
-    currentTime.value = Math.floor(t * fps + 1e-6) / fps;
+    currentTime.value = auditionLastSet = Math.floor(t * fps + 1e-6) / fps;
     auditionRaf = requestAnimationFrame(step);
   };
   step();
@@ -1218,7 +1219,6 @@ function auditionRun(token: number) {
 async function auditionPlay(from: number, to: number, opts: { loop?: boolean } = {}) {
   auditionStop();
   const token = ++auditionToken;
-  prefetchToken++;
   const dur = settings.value.duration;
   from = Math.max(0, Math.min(from, dur - 0.05));
   to = Math.max(from + 0.05, Math.min(to, dur));
@@ -1270,7 +1270,7 @@ async function auditionPrefetch(from: number, to: number) {
   const f0 = Math.max(0, Math.floor(from * fps));
   const f1 = Math.min(frameCache.frameCount() - 1, Math.ceil(to * fps));
   for (let f = f0; f <= f1; f++) {
-    if (token !== prefetchToken || auditionState.phase !== "idle") return { ok: false };
+    if (token !== prefetchToken) return { ok: false };
     if (!frameCache.has(f)) await frameCache.ensure(f);
     // Yield a task: a play / stop message must never wait behind the whole range.
     await new Promise((r) => setTimeout(r, 0));
@@ -1360,6 +1360,66 @@ const auditionApi = {
     return out;
   },
 };
+
+// --- Sounds panel (the sound picker inside the editor) ---
+
+const soundsSession = ref<string | null>(typeof route.query.session === "string" ? route.query.session : null);
+const soundsOpen = ref("sounds" in route.query && !!soundsSession.value);
+const soundPins = ref<{ key: string; time: number; label: string; selected?: boolean; picked?: boolean }[]>([]);
+const soundsPanelRef = ref<{ selectByKey: (k: string) => void; selectByTarget: (t: string) => void } | null>(null);
+const soundsNote = ref<string | null>(null);
+/** Stop the audition without touching the transport (you pressed play or scrubbed). */
+function auditionHalt() {
+  if (auditionState.phase === "idle") return;
+  auditionToken++;
+  if (auditionRaf !== null) cancelAnimationFrame(auditionRaf);
+  auditionRaf = null;
+  auditionState.phase = "idle";
+}
+watch(playing, (p) => p && auditionHalt());
+watch(currentTime, (t) => {
+  if (auditionState.phase === "playing" && Math.abs(t - auditionLastSet) > 1e-6) {
+    auditionHalt();
+    audioPlayback.stop();
+  }
+});
+async function toggleSounds() {
+  if (soundsOpen.value) {
+    soundsOpen.value = false;
+    auditionStop();
+    auditionSwaps.value = {};
+    return;
+  }
+  if (!soundsSession.value && shaderId.value) {
+    const r = await $fetch<{ id: string } | null>(`/api/sounds/session-for/${shaderId.value}`).catch(() => null);
+    soundsSession.value = r?.id ?? null;
+  }
+  if (!soundsSession.value) {
+    soundsNote.value = "Open with: shaderlab sounds <project> <scene>";
+    setTimeout(() => (soundsNote.value = null), 4000);
+    return;
+  }
+  soundsOpen.value = true;
+}
+const soundsEditor = {
+  swap: auditionApi.swap,
+  loop: (from: number, to: number) => {
+    void auditionPlay(from, to, { loop: true });
+    // RAM preview of the loop region: smooth picture from the second time round.
+    void auditionPrefetch(from, to);
+  },
+  pause: auditionPause,
+  resume: auditionResume,
+  stop: auditionStop,
+  state: auditionState,
+  moments: auditionApi.moments,
+  selectLayer: (id: string) => {
+    selectedLayerId.value = id;
+    selectedLayerIds.value = new Set([id]);
+  },
+};
+// Clicking an audio layer in the timeline selects its moment.
+watch(selectedLayerId, (id) => soundsOpen.value && id && soundsPanelRef.value?.selectByTarget(id));
 
 if (import.meta.client) {
   // Same API over postMessage (the picker may embed us from the other loopback origin: own process).
@@ -3096,6 +3156,16 @@ registerKeyboard({
               class="absolute inset-x-0 bottom-0 flex h-[20px] items-center justify-end gap-[2px] border-t-2 border-[var(--s-frame)] bg-[var(--s-tile)] px-[2px]"
             >
               <span v-if="playing && frameCache.buffering.value" class="mr-auto pl-[4px] text-[var(--s-dim)]">Rendering…</span>
+              <span v-if="soundsNote" class="mr-auto pl-[4px] text-[var(--s-accent)]">{{ soundsNote }}</span>
+              <StudioButton
+                variant="ghost"
+                :active="soundsOpen"
+                class="!h-[16px]"
+                title="Sounds: pick a sound for each sound moment (keyboard)"
+                @click="toggleSounds"
+              >
+                <StudioIcon name="audio" /> Sounds
+              </StudioButton>
               <StudioButton
                 variant="ghost"
                 :active="mixerOpen"
@@ -3121,6 +3191,13 @@ registerKeyboard({
           <EditorComponentStageHost ref="stageHostRef" :layers="stagedComponentLayers" />
         </ClientOnly>
         </main>
+
+        <aside
+          v-if="soundsOpen && soundsSession && !previewing"
+          class="w-[400px] shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
+        >
+          <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" :session-id="soundsSession" :editor="soundsEditor" @close="toggleSounds" />
+        </aside>
 
         <aside
           v-show="!previewing"
@@ -3215,6 +3292,9 @@ registerKeyboard({
             :assignments="assignments"
             :used-range="usedRange"
             :cached-ranges="cachedRanges"
+            :sound-pins="soundsOpen ? soundPins : []"
+            :loop-region="soundsOpen && auditionState.phase !== 'idle' && auditionState.loop ? [auditionState.from, auditionState.to] : null"
+            @select-sound-pin="(k: string) => soundsPanelRef?.selectByKey(k)"
             @select-modulator="(id: string) => (selectedLfoId = id)"
             @toggle-stopwatch="toggleStopwatch"
             @toggle-keyframe="toggleKeyframeAtPlayhead"

@@ -113,7 +113,8 @@ export const soundsCommand = defineCommand({
         mkdirSync(join(folder, "renders"), { recursive: true });
         spawn(process.execPath, [join(REPO, "packages/cli/src/index.ts"), "render", folder, c.compName, "-o", join(folder, "renders", "picker-preview.mp4"), "--scale", "0.5", "--fps", "30"], { stdio: "ignore", detached: true }).unref();
       }
-      path = `/sounds?session=${id}`;
+      // The picker lives in the editor (Sounds panel) for a built film; /sounds otherwise.
+      path = built ? `/shader/${c.compId}?nosave&sounds=1&session=${id}` : `/sounds?session=${id}`;
     }
     const full = `${url}${path}`;
     log(`sound picker: ${full}`);

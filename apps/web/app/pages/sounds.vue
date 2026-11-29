@@ -55,6 +55,8 @@ async function loadAll() {
     categories.value = lib.categories;
     favorites.value = new Set(lib.favorites);
     browsePicks.value = lib.picks;
+    // Film sessions open in the editor (Sounds panel, real timeline).
+    if (ses?.compId) return void window.location.replace(`/shader/${ses.compId}?nosave&sounds=1&session=${ses.id}`);
     session.value = ses;
     if (ses) for (const s of ses.slots) if (s.pickedId) filmPicks.value[s.key] = s.pickedId;
   } catch (e) {
