@@ -537,9 +537,18 @@ export function kitRole(kit: MusicKit, stem: string): string | null {
 /** Time-stretch to the film tempo like the compiler (cached under the library cache). */
 export async function conformTo(abs: string, fromBpm: number | null, toBpm: number | null): Promise<string> {
   if (!fromBpm || !toBpm || Math.abs(fromBpm - toBpm) < 0.01) return abs;
-  const out = join(CACHE, "conformed", `${soundId(abs)}.${toBpm}bpm.wav`);
+  const rb = await hasRubberband();
+  const out = join(CACHE, "conformed", `${soundId(abs)}.${toBpm}bpm${rb ? ".rb3" : ""}.wav`);
   if (existsSync(out) && statSync(out).mtimeMs >= statSync(abs).mtimeMs) return out;
   mkdirSync(dirname(out), { recursive: true });
+  if (rb) {
+    // Rubber Band R3 (DAW-grade, like Ableton's Complex Pro); ffmpeg atempo smeared stretched loops.
+    const wav = `${out}.src.wav`;
+    await run("ffmpeg", ["-y", "-v", "error", "-i", abs, "-c:a", "pcm_s24le", wav]);
+    await run("rubberband", ["-q", "-3", "--tempo", (toBpm / fromBpm).toFixed(6), wav, out]);
+    await run("rm", ["-f", wav]);
+    return out;
+  }
   let t = toBpm / fromBpm;
   const chain: string[] = [];
   while (t < 0.5) (chain.push("atempo=0.5"), (t /= 0.5));
@@ -640,4 +649,16 @@ export function setFilmPack(project: string, dir: string | null) {
   if (dir) doc.pack = dir;
   else delete doc.pack;
   writeFileDirect(f, stringify(doc));
+}
+
+let rubberbandOk: boolean | null = null;
+async function hasRubberband(): Promise<boolean> {
+  if (rubberbandOk != null) return rubberbandOk;
+  try {
+    await run("rubberband", ["--version"]);
+    rubberbandOk = true;
+  } catch {
+    rubberbandOk = false;
+  }
+  return rubberbandOk;
 }

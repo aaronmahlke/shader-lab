@@ -96,7 +96,7 @@ default to a balanced mix (`levels: { drums: -8 }` to override). Sections should
 
 ## Tempo and key (warp + transpose)
 
-Music in another tempo is **time-stretched to film.bpm** (pitch kept) when its tempo is known: `bpm:` on the entry,
+Music in another tempo is **time-stretched to film.bpm** (pitch kept; Rubber Band R3 when installed: `brew install rubberband`, else ffmpeg atempo, which smears) when its tempo is known: `bpm:` on the entry,
 the pack entry's `bpm`, or a number in the file name ("_112_"). Stretched loops are snapped to whole bars so repeats
 don't drift. `stretch: false` keeps the original. `pitch: -2` transposes (semitones, length kept) on a music entry, a
 whole kit (`kit: … pitch: 1`) or a single sound (`{ role: hit.drop, pitch: 3 }`): tune pitched impacts/subs to the

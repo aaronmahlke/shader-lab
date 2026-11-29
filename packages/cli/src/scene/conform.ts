@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { rmSync } from "node:fs";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import { basename, extname, join } from "node:path";
 
@@ -14,11 +15,31 @@ export function conformAudio(abs: string, cacheDir: string, opts: { fromBpm?: nu
   const dur = opts.dur && opts.dur > 0 ? opts.dur : 0;
   const fade = dur ? Math.min(opts.fade ?? 0.08, dur) : 0;
   if (tempo === 1 && !st && !dur) return abs;
-  const tag = [tempo !== 1 ? `${opts.toBpm}bpm` : "", st ? `${st > 0 ? "+" : ""}${st}st` : "", dur ? `${dur}s` : "", dur ? `f${fade}` : ""].filter(Boolean).join(".");
+  const rb = (tempo !== 1 || st !== 0) && hasRubberband();
+  const tag = [tempo !== 1 ? `${opts.toBpm}bpm` : "", st ? `${st > 0 ? "+" : ""}${st}st` : "", dur ? `${dur}s` : "", dur ? `f${fade}` : "", rb ? "rb3" : ""].filter(Boolean).join(".");
   const out = join(cacheDir, `${basename(abs, extname(abs))}.${tag}.wav`);
   if (existsSync(out) && statSync(out).mtimeMs >= statSync(abs).mtimeMs) return out;
   mkdirSync(cacheDir, { recursive: true });
   const sr = Number(execFileSync("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=sample_rate", "-of", "csv=p=0", abs], { encoding: "utf8" }).trim()) || 44100;
+  if (rb) {
+    // Rubber Band R3 ("finer"): DAW-grade stretch/transpose (like Ableton's Complex Pro); ffmpeg atempo smears.
+    // Then ffmpeg only snaps loops to whole bars and trims/fades.
+    const wav = `${out}.src.wav`, mid = `${out}.rb.wav`;
+    execFileSync("ffmpeg", ["-y", "-v", "error", "-i", abs, "-c:a", "pcm_s24le", wav]);
+    execFileSync("rubberband", ["-q", "-3", ...(tempo !== 1 ? ["--tempo", tempo.toFixed(6)] : []), ...(st ? ["--pitch", String(st)] : []), wav, mid]);
+    const post: string[] = [];
+    if (tempo !== 1 && opts.toBpm) {
+      const len = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", abs], { encoding: "utf8" }).trim()) / tempo;
+      const bar = (60 / opts.toBpm) * 4;
+      const bars = Math.round(len / bar);
+      if (bars >= 1 && Math.abs(len - bars * bar) / (bars * bar) < 0.03) post.push("apad", `atrim=0:${(bars * bar).toFixed(6)}`);
+    }
+    if (dur) post.push(`atrim=0:${dur}`, `afade=t=out:st=${Math.max(0, dur - fade)}:d=${fade}`);
+    execFileSync("ffmpeg", ["-y", "-v", "error", "-i", mid, ...(post.length ? ["-af", post.join(",")] : []), "-ar", String(sr), "-c:a", "pcm_s24le", out]);
+    rmSync(wav, { force: true });
+    rmSync(mid, { force: true });
+    return out;
+  }
   // Pitch: resample to a new rate (shifts pitch AND speed), then atempo undoes the speed change. Tempo: atempo.
   const ratio = Math.pow(2, st / 12);
   const chain: string[] = [];
@@ -46,4 +67,17 @@ export function bpmFromName(file: string): number | undefined {
   const m = /(?:^|[_\s-])(\d{2,3})(?:\s?bpm)?(?=[_\s.-])/i.exec(basename(file));
   const n = m ? Number(m[1]) : NaN;
   return n >= 60 && n <= 200 ? n : undefined;
+}
+
+let rubberband: boolean | null = null;
+/** Rubber Band CLI available (brew install rubberband / apt-get install rubberband-cli)? Else ffmpeg atempo. */
+export function hasRubberband(): boolean {
+  if (rubberband != null) return rubberband;
+  try {
+    execFileSync("rubberband", ["--version"], { stdio: "ignore" });
+    rubberband = true;
+  } catch {
+    rubberband = false;
+  }
+  return rubberband;
 }
