@@ -334,9 +334,9 @@ function requestVisiblePeaks() {
 // ---------------------------------------------------------------- listening
 
 /** In film (the candidate inside the looping moment) or dry (alone). D toggles; remembered. */
+// Not remembered: a leftover "dry" made ↑/↓ play without the film. Always starts in the film; D for a quick dry listen.
 const dry = ref(false);
-onMounted(() => (dry.value = localStorage.getItem("sounds.dry") === "1"));
-watch(dry, (v) => localStorage.setItem("sounds.dry", v ? "1" : "0"));
+onMounted(() => localStorage.removeItem("sounds.dry"));
 const player = useSoundPlayer((id) => `/api/sounds/audio/${id}`);
 
 const audioUrl = (id: string) => `/api/sounds/audio/${id}`;
