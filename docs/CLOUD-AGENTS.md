@@ -270,3 +270,17 @@ Agent also can't hear audio (only numbers).
   was never mentioned. Now `shaderlab vendor list/build` + docs/skill rule.
 - All agents converged on the docs example background (one blue blob): docs now say design from the brand.
 - Splice spend: ≈ 47 of 50.
+
+## 19. Scoring mode (decision 2026-11-29)
+
+- The slot picker (moments → swap candidates) didn't fit how Aaron scores: he sees something, searches a sound,
+  tries it, keeps it, layers it. Free placement, not slots.
+- Decision: make the editor good for sound: a **Scoring mode** (a workspace toggle) that works like Ableton:
+  1. Scoring mode + smooth playback from buffering (pre-render the whole film into the frame cache on entry;
+     the draft video only fills gaps) + **tracks with many clips** (Ableton-like; not one layer per sound).
+  2. Sound browser docked; drag any sound onto a track or into empty space (new track).
+  3. Event markers (cuts, clicks, cues, words, camera, drop) in the ruler; clips snap to them; the snap is
+     recorded as "what the sound belongs to" → rules for agents (e.g. "click: 3 layers", "whoosh −80 ms").
+  4. Clip editing: move, trim, fades, volume, pitch, duplicate (⌘D), layering.
+  5. Track mixer: volume, mute, solo (exclusive, ⌘ adds), effects.
+- The picker's working parts (browser, favorites, X/T/packs, solo) carry over; slots go away.
