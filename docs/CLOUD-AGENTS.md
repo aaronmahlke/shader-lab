@@ -284,3 +284,16 @@ Agent also can't hear audio (only numbers).
   4. Clip editing: move, trim, fades, volume, pitch, duplicate (⌘D), layering.
   5. Track mixer: volume, mute, solo (exclusive, ⌘ adds), effects.
 - The picker's working parts (browser, favorites, X/T/packs, solo) carry over; slots go away.
+
+## 20. Foundation fix: the scene file is the single source, the editor writes back (2026-11-29)
+
+Found late: the editor only saved into the comp JSON; `build` regenerated the comp from the scene YAML and
+overwrote editor edits (one-way: agent → YAML → comp). That made agent and human two worlds. Fix:
+1. The scene file is the single source for picture and sound; the comp is always generated.
+2. Sound = `score:` in the scene file (tracks → clips), the same model the Arrangement shows.
+3. The editor writes every scoring change into the scene file (server endpoint edits only `score:`, YAML
+   comments/format kept).
+4. A scene without `score:` gets the agent's sounds baked into `score:` once (in the editor, where cue times are
+   known); then `score:` is the sound for both.
+5. Clips keep their event anchor (`anchor: "cue:running"`), so they follow picture timing changes.
+Next: picture edits (timing, camera, positions) write back the same way.
