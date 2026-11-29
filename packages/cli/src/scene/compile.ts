@@ -233,13 +233,25 @@ export type Slot = {
 type Pick = { file: string; role?: string; source?: string };
 
 /** `<project>/sound-picks.yaml`: { scenes: { "<scene file>": { "<slot key>": { file, role?, source? } } } }. */
+/** The music pick for a scene: { kit } (another kit for the first arrangement) or { file, bpm? } (one loop). */
+export function readMusicPick(folder: string, sceneRel: string): { kit?: string; file?: string; bpm?: number } | null {
+  const f = join(folder, "sound-picks.yaml");
+  if (!existsSync(f)) return null;
+  try {
+    const m = (parse(readFileSync(f, "utf8")) as { scenes?: Record<string, { music?: { kit?: string; file?: string; bpm?: number } }> })?.scenes?.[sceneRel]?.music;
+    return m && (m.kit || m.file) ? m : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readPicks(folder: string, sceneRel: string): Map<string, Pick> {
   const f = join(folder, "sound-picks.yaml");
   if (!existsSync(f)) return new Map();
   try {
     const doc = parse(readFileSync(f, "utf8")) as { scenes?: Record<string, Record<string, Pick | string>> };
     const mine = doc?.scenes?.[sceneRel] ?? {};
-    return new Map(Object.entries(mine).map(([k, v]) => [k, typeof v === "string" ? { file: v } : v]));
+    return new Map(Object.entries(mine).filter(([k]) => k !== "music").map(([k, v]) => [k, typeof v === "string" ? { file: v } : v]));
   } catch {
     return new Map();
   }
@@ -672,7 +684,14 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
       return 0;
     }
   };
+  const musicPick = readMusicPick(project.folder, relative(project.folder, sceneFile));
+  let musicPicked = false;
   function arrange(m: MusicArrangement, mi: number) {
+    // Picked music (shaderlab sounds): another kit, or one loop on the arrangement's first stem.
+    const pickHere = !musicPicked && musicPick ? musicPick : null;
+    if (pickHere) musicPicked = true;
+    if (pickHere?.kit) m = { ...m, kit: pickHere.kit };
+    const loopFile = pickHere?.file ? resolve(project.folder, pickHere.file) : null;
     const p = `music[${mi}] (kit ${m.kit})`;
     const kitDir = resolve(project.folder, m.kit);
     if (!existsSync(join(kitDir, "pack.yaml"))) return void problems.push({ path: `${p}.kit`, message: `no pack.yaml in ${m.kit}` });
@@ -706,10 +725,19 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     const used = [...new Set(secs.flatMap((sec) => sec.stems ?? []))];
     const anyFilter = secs.some((sec) => sec.filter != null);
     const hz = (v: number | "open" | undefined, fallback: number) => (v === "open" ? OPEN : typeof v === "number" ? v : fallback);
+    const loopStem = loopFile ? (["full", "pad", "chords"].find((x) => used.includes(x)) ?? used[0]) : null;
     for (const stem of used) {
-      const entry = kit.sounds?.[`music.${stem}`];
+      if (loopFile && stem !== loopStem) continue;
+      let entry = loopFile ? [{ file: loopFile, bpm: pickHere?.bpm }] : kit.sounds?.[`music.${stem}`];
+      if (!entry && pickHere?.kit) {
+        // A picked kit without this stem: a stand-in role, else the stem stays silent.
+        const FALLBACK: Record<string, string[]> = { chords: ["pad", "keys", "full"], pad: ["chords", "keys", "full"], keys: ["chords", "pad", "melody"], melody: ["keys", "topline"], drums: ["kick", "hats", "rhythm"], rhythm: ["perc", "drums"], perc: ["rhythm", "drums"], full: ["pad", "chords"] };
+        const alt = (FALLBACK[stem] ?? []).find((r) => kit.sounds?.[`music.${r}`]);
+        if (!alt) continue;
+        entry = kit.sounds![`music.${alt}`];
+      }
       const file = typeof entry === "string" ? entry : entry?.[0]?.file;
-      const stemBpm = (typeof entry === "string" ? undefined : entry?.[0]?.bpm) ?? kit.kit?.bpm ?? (file ? bpmFromName(file) : undefined);
+      const stemBpm = (typeof entry === "string" ? undefined : entry?.[0]?.bpm) ?? (loopFile ? bpmFromName(loopFile) : kit.kit?.bpm) ?? (file ? bpmFromName(file) : undefined);
       if (!file) {
         problems.push({ path: `${p}.sections`, message: `kit has no stem "${stem}" (has: ${Object.keys(kit.sounds ?? {}).filter((k) => k.startsWith("music.")).map((k) => k.slice(6)).join(", ")})` });
         continue;

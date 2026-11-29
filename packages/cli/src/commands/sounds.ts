@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { defineCommand } from "citty";
+import { parse } from "yaml";
 import { compileScene, loadProject } from "../scene/compile";
 import { log, REPO, sleep } from "../lib/util";
 
@@ -52,6 +53,18 @@ async function server(preferred?: string): Promise<string> {
     await sleep(150);
   }
   throw new Error("Shader Lab didn't start");
+}
+
+/** The film's music for the picker: stem layers, the kit, where the drop is (risers / hits), the tempo. */
+function musicInfo(sceneFile: string, c: ReturnType<typeof compileScene>) {
+  const layers = ((c.comp.layers ?? []) as { id: string; name: string; type: string }[])
+    .filter((l) => l.type === "audio" && l.name.startsWith("Music · "))
+    .map((l) => ({ id: l.id, stem: l.name.split(" · ").length >= 3 ? l.name.split(" · ").pop()! : "full" }));
+  if (!layers.length) return null;
+  const scene = parse(readFileSync(sceneFile, "utf8")) as { music?: { kit?: string }[] };
+  const drops = c.slots.filter((s) => s.key.startsWith("music.")).map((s) => s.time + (s.span ?? 0));
+  const duration = (c.comp.settings as { duration: number }).duration;
+  return { layers, kit: scene.music?.find((m) => m.kit)?.kit ?? null, drop: drops.length ? Math.min(...drops) : duration, bpm: (c.comp.settings as { bpm?: number }).bpm ?? null };
 }
 
 function hasRender(folder: string, compId: string): boolean {
@@ -105,6 +118,7 @@ export const soundsCommand = defineCommand({
         compId: built ? c.compId : null, compName: c.compName,
         duration: (c.comp.settings as { duration: number }).duration, slots: c.slots,
         shots: c.outline.map((o) => ({ name: o.name, start: o.start, end: o.end })),
+        music: musicInfo(file, c),
       }, null, 2));
       log(`${c.slots.length} sound moments in ${scene}`);
       // The picker's picture is the latest render of the film; none yet: render a draft in the background.

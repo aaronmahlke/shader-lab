@@ -6,12 +6,13 @@
  */
 import type { SoundRowItem } from "~/components/sounds/row.vue";
 
-type Item = SoundRowItem & { path: string; category: string; role?: string; pack?: string; usedIn?: string[] };
+type Item = SoundRowItem & { path: string; category: string; role?: string; pack?: string; usedIn?: string[]; kind?: "kit" | "loop"; map?: Record<string, string | null> };
 type Slot = {
   key: string; label: string; shot?: string; time: number; approx?: boolean; span?: number; role?: string;
-  target: string; kind: "rule" | "layer"; file?: string; category: string; pickedId: string | null; currentUrl: string | null; picked?: string;
+  target: string; kind: "rule" | "layer" | "music"; file?: string; category: string; pickedId: string | null; currentUrl: string | null; picked?: string;
 };
-type Session = { id: string; projectName: string; scene: string; compId: string | null; slots: Slot[] };
+type MusicInfo = { layers: { id: string; stem: string }[]; kit: string | null; drop: number; bpm: number | null };
+type Session = { id: string; projectName: string; scene: string; compId: string | null; slots: Slot[]; music?: MusicInfo | null; musicPick?: { kit?: string; file?: string; source?: string } | null };
 export type SoundsEditorApi = {
   swap: (target: string, src: string | null, opts?: { timing?: { in?: number; out?: number }; startOffset?: number }) => Promise<unknown>;
   loop: (from: number, to: number) => void;
@@ -22,6 +23,8 @@ export type SoundsEditorApi = {
   moments: () => Record<string, number[]>;
   /** Highlight a layer in the timeline (audio-layer moments). */
   selectLayer: (id: string) => void;
+  /** Step the playhead by whole frames (stops the loop). */
+  stepFrames: (n: number) => void;
 };
 
 const { sessionId, editor, draft = null } = defineProps<{
@@ -36,7 +39,8 @@ const items = ref<Item[]>([]);
 const favorites = ref(new Set<string>());
 const session = ref<Session | null>(null);
 const loadError = ref<string | null>(null);
-const byId = computed(() => new Map(items.value.map((i) => [i.id, i])));
+const musicItems = ref<Item[]>([]);
+const byId = computed(() => new Map([...items.value, ...musicItems.value].map((i) => [i.id, i])));
 const peaks = shallowReactive(new Map<string, number[] | null>());
 const requested = new Set<string>();
 const picks = ref<Record<string, string>>({});
@@ -51,6 +55,16 @@ onMounted(async () => {
     favorites.value = new Set(lib.favorites);
     session.value = ses;
     for (const s of ses.slots) if (s.pickedId) picks.value[s.key] = s.pickedId;
+    if (ses.music) {
+      const m = await $fetch<{ kits: (Item & { dir: string })[]; loops: Item[] }>(`/api/sounds/music?stems=${ses.music.layers.map((l) => l.stem).join(",")}`);
+      musicItems.value = [
+        ...m.kits.map((k) => ({ ...k, kind: "kit" as const, path: k.dir, category: "music", family: `Kit${k.tags.length ? ` · ${k.tags.slice(0, 2).join(", ")}` : ""}` })),
+        ...m.loops.map((l) => ({ ...l, kind: "loop" as const })),
+      ];
+      const mp = ses.musicPick;
+      const pid = mp?.kit ? musicItems.value.find((k) => k.path === mp.kit)?.id : mp?.source ? musicItems.value.find((k) => k.path === mp.source)?.id : undefined;
+      if (pid) picks.value.music = pid;
+    }
     await nextTick();
     requestVisiblePeaks();
     rootRef.value?.focus();
@@ -62,7 +76,13 @@ onMounted(async () => {
 
 // ---------------------------------------------------------------- slots
 
-const slots = computed(() => session.value?.slots ?? []);
+/** Music first (the base of the film), then every sound moment. */
+const slots = computed<Slot[]>(() => {
+  const s = session.value;
+  if (!s) return [];
+  const music: Slot[] = s.music ? [{ key: "music", label: "Music", time: 0, target: "", kind: "music", category: "music", pickedId: null, currentUrl: null, file: s.music.kit ?? undefined }] : [];
+  return [...music, ...s.slots];
+});
 const slotIndex = ref(0);
 const slot = computed<Slot | null>(() => slots.value[slotIndex.value] ?? null);
 const moments = shallowRef<Record<string, number[]>>({});
@@ -72,6 +92,8 @@ function momentOf(s: Slot): number {
   return moments.value[s.target]?.find((t) => t >= s.time - 0.05) ?? s.time;
 }
 function rangeOf(s: Slot): [number, number] {
+  // Music: from the start through the drop and a little after it.
+  if (s.kind === "music") return [0, Math.min((session.value?.music?.drop ?? 8) + 2.5, 1e9)];
   const t = momentOf(s);
   const starts = (moments.value[s.target] ?? []).filter((x) => x > t - 4 && x <= t + 0.05);
   if (s.span) return [Math.max(0, t - 0.6), t + s.span + 1.5];
@@ -88,13 +110,14 @@ function selectByKey(key: string) {
   focused.value = true;
 }
 function selectByTarget(target: string) {
-  const i = slots.value.findIndex((s) => s.target === target);
+  const isMusic = session.value?.music?.layers.some((l) => l.id === target);
+  const i = isMusic ? 0 : slots.value.findIndex((s) => s.target === target);
   if (i >= 0 && i !== slotIndex.value) selectSlot(i);
 }
 defineExpose({ selectByKey, selectByTarget });
 
 /** Timeline pins: one per moment. */
-const pins = computed(() => slots.value.map((s, i) => ({ key: s.key, time: momentOf(s), label: s.label, selected: i === slotIndex.value, picked: !!picks.value[s.key] })));
+const pins = computed(() => slots.value.map((s, i) => ({ s, i })).filter(({ s }) => s.kind !== "music").map(({ s, i }) => ({ key: s.key, time: momentOf(s), label: s.label, selected: i === slotIndex.value, picked: !!picks.value[s.key] })));
 const emitPins = defineModel<typeof pins.value>("pins", { default: () => [] });
 watch(pins, (p) => (emitPins.value = p), { immediate: true });
 
@@ -117,16 +140,17 @@ const list = computed<Item[]>(() => {
   const tokens = query.value.toLowerCase().split(/\s+/).filter(Boolean);
   const cat = slot.value?.category ?? "other";
   const fav = favorites.value;
-  return items.value
+  const music = slot.value?.kind === "music";
+  return (music ? musicItems.value : items.value)
     .filter((i) => {
       if (favOnly.value && !fav.has(i.id)) return false;
       if (source.value === "used" ? !i.used : source.value !== "all" && i.source !== source.value) return false;
       const hay = tokens.length ? `${i.name} ${i.family} ${i.category} ${i.role ?? ""} ${i.tags.join(" ")}`.toLowerCase() : "";
       if (!tokens.every((t) => hay.includes(t))) return false;
       if (family.value) return i.family === family.value;
-      return tokens.length > 0 || allCategories.value || i.category === cat;
+      return music || tokens.length > 0 || allCategories.value || i.category === cat;
     })
-    .sort((a, b) => Number(fav.has(b.id)) - Number(fav.has(a.id)) || Number(!!b.used) - Number(!!a.used) || (RANK[a.source] ?? 9) - (RANK[b.source] ?? 9) || a.family.localeCompare(b.family) || a.name.localeCompare(b.name));
+    .sort((a, b) => (music ? Number(b.kind === "kit") - Number(a.kind === "kit") : 0) || Number(fav.has(b.id)) - Number(fav.has(a.id)) || Number(!!b.used) - Number(!!a.used) || (RANK[a.source] ?? 9) - (RANK[b.source] ?? 9) || a.family.localeCompare(b.family) || a.name.localeCompare(b.name));
 });
 const cursor = ref(0);
 const current = computed<Item | null>(() => list.value[cursor.value] ?? null);
@@ -185,14 +209,44 @@ function swapOptions(s: Slot, id: string) {
   const inAt = endAt - len;
   return { timing: { in: Math.max(0, inAt), out: endAt + 0.005 }, startOffset: Math.max(0, -inAt) };
 }
+/** Swaps for the film's music: a kit maps stem by role (missing = muted); a loop goes on one layer, the rest muted. */
+function musicSwaps(id: string, out: Map<string, { src: string | null; opts: Record<string, unknown>; sig: string }>) {
+  const m = session.value?.music;
+  const it = byId.value.get(id);
+  if (!m || !it) return;
+  const bpm = m.bpm ?? "";
+  if (it.kind === "kit") {
+    for (const l of m.layers) {
+      const role = it.map?.[l.stem];
+      if (!role) out.set(l.id, { src: null, opts: { mute: true }, sig: "mute" });
+      else {
+        const src = `/api/sounds/music-audio?kit=${it.id}&role=${role}&bpm=${bpm}`;
+        out.set(l.id, { src, opts: {}, sig: src });
+      }
+    }
+  } else {
+    const main = m.layers.find((l) => ["full", "pad", "chords"].includes(l.stem)) ?? m.layers[0]!;
+    for (const l of m.layers) {
+      if (l.id !== main.id) out.set(l.id, { src: null, opts: { mute: true }, sig: "mute" });
+      else {
+        const src = `/api/sounds/music-audio?id=${it.id}&bpm=${bpm}`;
+        out.set(l.id, { src, opts: {}, sig: src });
+      }
+    }
+  }
+}
 /** The film plays every pick, plus the candidate on the current moment (in film mode). */
 async function syncSwaps() {
-  const want = new Map<string, { s: Slot; id: string }>();
-  for (const s of slots.value) if (picks.value[s.key]) want.set(s.target, { s, id: picks.value[s.key]! });
-  if (!dry.value && slot.value && current.value) want.set(slot.value.target, { s: slot.value, id: current.value.id });
+  const want = new Map<string, { src: string | null; opts: Record<string, unknown>; sig: string }>();
+  const put = (s: Slot, id: string) => {
+    if (s.kind === "music") return musicSwaps(id, want);
+    want.set(s.target, { src: audioUrl(id), opts: swapOptions(s, id), sig: id });
+  };
+  for (const s of slots.value) if (picks.value[s.key]) put(s, picks.value[s.key]!);
+  if (!dry.value && slot.value && current.value) put(slot.value, current.value.id);
   const jobs: Promise<unknown>[] = [];
   for (const t of [...sent.keys()]) if (!want.has(t)) (jobs.push(editor.swap(t, null)), sent.delete(t));
-  for (const [t, { s, id }] of want) if (sent.get(t) !== id) (jobs.push(editor.swap(t, audioUrl(id), swapOptions(s, id))), sent.set(t, id));
+  for (const [t, w] of want) if (sent.get(t) !== w.sig) (jobs.push(editor.swap(t, w.src, w.opts)), sent.set(t, w.sig));
   await Promise.all(jobs);
 }
 
@@ -203,6 +257,7 @@ async function listen(restart = false) {
   if (!s || !it) return;
   if (dry.value) {
     editor.stop();
+    if (s.kind === "music") return void (it.kind === "kit" ? player.stop() : player.play(it.id));
     return void player.play(it.id);
   }
   player.stop();
@@ -257,7 +312,8 @@ async function pick(off = false) {
   const it = current.value;
   if (!s || (!it && !off) || (off && !picks.value[s.key])) return;
   try {
-    await $fetch("/api/sounds/pick", { method: "POST", body: { session: sessionId, slot: s.key, id: off ? null : it!.id } });
+    const body = s.kind === "music" && it?.kind === "kit" && !off ? { session: sessionId, slot: "music", kit: it.id } : { session: sessionId, slot: s.key, id: off ? null : it!.id };
+    await $fetch("/api/sounds/pick", { method: "POST", body });
     const next = { ...picks.value };
     if (off) delete next[s.key];
     else next[s.key] = it!.id;
@@ -287,9 +343,12 @@ function pickName(key: string) {
 // ---------------------------------------------------------------- keys (while the panel has focus)
 
 const rootRef = ref<HTMLElement | null>(null);
+const momentsOpen = ref(true);
+const momentsRef = ref<HTMLElement | null>(null);
+watch(slotIndex, (i) => nextTick(() => momentsRef.value?.querySelector(`[data-moment="${i}"]`)?.scrollIntoView({ block: "nearest" })));
 const focused = ref(false);
 function onKey(e: KeyboardEvent): boolean {
-  if (e.metaKey || e.ctrlKey || e.altKey) return false;
+  if (e.metaKey || e.ctrlKey || (e.altKey && e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return false;
   const typing = document.activeElement instanceof HTMLInputElement;
   const k = e.key;
   if (typing && !["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(k)) return false;
@@ -297,8 +356,12 @@ function onKey(e: KeyboardEvent): boolean {
   switch (k) {
     case "ArrowDown": move(1, e.repeat); return true;
     case "ArrowUp": move(-1, e.repeat); return true;
-    case "ArrowRight": selectSlot(slotIndex.value + 1); return true;
-    case "ArrowLeft": selectSlot(slotIndex.value - 1); return true;
+    case "ArrowRight":
+    case "ArrowLeft":
+      if (e.shiftKey) return false;
+      if (e.altKey) editor.stepFrames(k === "ArrowRight" ? 1 : -1);
+      else selectSlot(slotIndex.value + (k === "ArrowRight" ? 1 : -1));
+      return true;
     case " ": {
       const st = editor.state;
       if (dry.value) {
@@ -339,6 +402,18 @@ function onKey(e: KeyboardEvent): boolean {
   return false;
 }
 useEditorKeyboard().register({ id: "sounds-panel", priority: 1000, when: () => focused.value, handle: onKey });
+// While the panel is open, ←/→ switch moments from anywhere in the editor (text inputs excluded by the
+// dispatcher); Alt/Option+←/→ steps one frame.
+useEditorKeyboard().register({
+  id: "sounds-panel:moments",
+  priority: 1001,
+  when: (e) => !focused.value && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.metaKey && !e.ctrlKey && !e.shiftKey,
+  handle: (e) => {
+    if (e.altKey) editor.stepFrames(e.key === "ArrowRight" ? 1 : -1);
+    else selectSlot(slotIndex.value + (e.key === "ArrowRight" ? 1 : -1));
+    return true;
+  },
+});
 // A click anywhere else (the timeline keeps focus where it was) gives the keys back to the editor.
 const onPointer = (e: PointerEvent) => {
   if (!rootRef.value?.contains(e.target as Node)) focused.value = false;
@@ -349,7 +424,7 @@ onBeforeUnmount(() => window.removeEventListener("pointerdown", onPointer, true)
 
 if (import.meta.client) {
   (window as unknown as Record<string, unknown>).__soundsPanel = {
-    state: () => ({ items: items.value.length, list: list.value.length, cursor: cursor.value, current: current.value?.id ?? null, slot: slot.value?.key ?? null, slotIndex: slotIndex.value, picks: { ...picks.value }, dry: dry.value, focused: focused.value, dryPlaying: player.current.value?.id ?? null }),
+    state: () => ({ musicItems: musicItems.value.length, slots: slots.value.map((x) => x.key).slice(0, 3), items: items.value.length, list: list.value.length, cursor: cursor.value, current: current.value?.id ?? null, slot: slot.value?.key ?? null, slotIndex: slotIndex.value, picks: { ...picks.value }, dry: dry.value, focused: focused.value, dryPlaying: player.current.value?.id ?? null }),
     focus: () => rootRef.value?.focus(),
   };
 }
@@ -375,6 +450,24 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
 
     <div v-if="loadError" class="p-[8px] text-[var(--s-danger)]">{{ loadError }}</div>
     <template v-else>
+      <!-- moments -->
+      <div class="flex shrink-0 flex-col border-b-2 border-[var(--s-frame)]">
+        <button type="button" class="flex h-[17px] cursor-default items-center gap-[5px] bg-[var(--s-tile)] px-[6px] text-[11px] text-[var(--s-dim)]" @click="momentsOpen = !momentsOpen">
+          <svg width="7" height="7" viewBox="0 0 7 7" :class="!momentsOpen && '-rotate-90'" aria-hidden="true"><path d="M0 1.5h7L3.5 6z" fill="currentColor" /></svg>
+          Moments <span class="s-num">{{ slots.length }}</span>
+        </button>
+        <div v-if="momentsOpen" ref="momentsRef" class="max-h-[168px] overflow-y-auto bg-[var(--s-inset)] py-[1px]">
+          <div v-for="(s, i) in slots" :key="s.key" :data-moment="i" @click="selectSlot(i); rootRef?.focus()">
+            <StudioListRow :selected="i === slotIndex">
+              <template #icon>
+                <span class="block size-[6px] rounded-full" :class="picks[s.key] ? 'bg-[var(--s-accent)]' : i === slotIndex ? 'bg-black/30' : 'bg-[var(--s-off)]'" />
+              </template>
+              <span :class="s.kind === 'music' && 'font-semibold'">{{ s.label }}</span>
+              <template #meta><span class="s-num">{{ s.kind === "music" ? "base" : momentOf(s).toFixed(2) }}</span></template>
+            </StudioListRow>
+          </div>
+        </div>
+      </div>
       <!-- moment -->
       <div class="flex shrink-0 flex-col gap-[3px] border-b-2 border-[var(--s-frame)] px-[6px] py-[5px]">
         <div class="flex items-center gap-[6px]">
@@ -392,7 +485,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
           </span>
         </div>
         <div v-if="slot" class="grid grid-cols-[38px_minmax(0,1fr)] gap-x-[6px] text-[var(--s-dim)]">
-          <span>Scene</span><span class="truncate text-[var(--s-txt)]">{{ slot.file?.split("/").pop() ?? slot.role }}</span>
+          <span>Scene</span><span class="truncate text-[var(--s-txt)]">{{ slot.kind === "music" ? `kit ${slot.file?.split("/").pop() ?? "?"}` : slot.file?.split("/").pop() ?? slot.role }}</span>
           <span>Pick</span><span class="truncate" :class="pickName(slot.key) ? 'text-[var(--s-accent)]' : 'text-[var(--s-off)]'">{{ pickName(slot.key) ?? "none (Enter)" }}</span>
         </div>
       </div>
@@ -432,6 +525,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
       <div class="flex shrink-0 flex-wrap items-center gap-x-[9px] gap-y-[2px] border-t-2 border-[var(--s-frame)] px-[6px] py-[3px] text-[var(--s-dim)]">
         <span class="flex items-center gap-[3px]"><SoundsKbd>↑↓</SoundsKbd> listen</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>←→</SoundsKbd> moment</span>
+        <span class="flex items-center gap-[3px]"><SoundsKbd>⌥←→</SoundsKbd> frame</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>⏎</SoundsKbd> pick</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>Space</SoundsKbd> pause</span>
         <span class="flex items-center gap-[3px]"><SoundsKbd>D</SoundsKbd> {{ dry ? "dry" : "in film" }}</span>

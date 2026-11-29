@@ -574,7 +574,7 @@ provide("soundRules", { project: projectRules, projectId });
  * Audition swaps (sound picker, `/sounds`): rule id or audio layer id → another src (+ timing for layers),
  * in memory only. Kept out of the comp doc so nothing is saved and cached frames stay valid.
  */
-type AuditionSwap = { src: string; timing?: { in?: number; out?: number }; startOffset?: number };
+type AuditionSwap = { src: string; timing?: { in?: number; out?: number }; startOffset?: number; mute?: boolean };
 const auditionSwaps = shallowRef<Record<string, AuditionSwap>>({});
 /** Rules in effect for this comp, as virtual audio layers ("rule:<id>"). */
 const ruleLayers = computed(() =>
@@ -590,6 +590,7 @@ const audioLayers = computed(() => {
     ? layers.value.map((l) => {
         const s = l.type === "audio" ? swaps[l.id] : undefined;
         if (!s) return l;
+        if (s.mute) return { ...l, audioMuted: true } as LayerInstance;
         return { ...l, ...(s.timing ? { timing: { ...l.timing, ...s.timing } } : {}), values: { ...l.values, src: s.src, ...(s.startOffset != null ? { startOffset: s.startOffset } : {}) } } as LayerInstance;
       })
     : layers.value;
@@ -1289,9 +1290,10 @@ const auditionApi = {
   resume: auditionResume,
   prefetch: auditionPrefetch,
   /** target: sound rule id or audio layer id. src null = back to the comp's own sound. */
-  swap: async (target: string, src: string | null, opts: { timing?: { in?: number; out?: number }; startOffset?: number } = {}) => {
+  swap: async (target: string, src: string | null, opts: { timing?: { in?: number; out?: number }; startOffset?: number; mute?: boolean } = {}) => {
     const next = { ...auditionSwaps.value };
-    if (src) {
+    if (opts.mute) next[target] = { src: "", mute: true };
+    else if (src) {
       await decodeAudio(src);
       next[target] = { src, ...opts };
     } else delete next[target];
@@ -1468,6 +1470,11 @@ const soundsEditor = {
   selectLayer: (id: string) => {
     selectedLayerId.value = id;
     selectedLayerIds.value = new Set([id]);
+  },
+  stepFrames: (n: number) => {
+    auditionStop();
+    const fps = settings.value.fps;
+    currentTime.value = Math.max(0, Math.min(settings.value.duration, Math.round(currentTime.value * fps + n) / fps));
   },
 };
 // Clicking an audio layer in the timeline selects its moment.

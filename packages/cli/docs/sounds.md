@@ -13,6 +13,10 @@ In the editor, the **Sounds** button in the canvas footer opens the panel. It us
 
 ## In the editor
 
+- **Moments** list at the top of the panel: **Music** first (the film's base), then every sound moment (shot · moment · time; orange dot = picked).
+- **Music**: candidates are the kits in `library/music/*` and single loops. ↑/↓ swaps the film's music live. A kit maps each stem layer to the stem with the same role; if the kit doesn't have that role, a similar one stands in (pad/chords/keys/full, melody/keys, drums/kick/hats); with no match the layer goes silent. A single loop goes on one layer and the others go silent. Stems are stretched to the film's tempo. The audition loops from the start through the drop and about 2 s past it.
+- While the panel is open, the stage shows the film's rendered draft (no live rendering) and the sound is the editor's own.
+
 - Each sound moment has a pin at the bottom of the timeline ruler. Click a pin, or the audio layer of a music hit or riser, to select that moment.
 - The selected moment loops (from 1.5 s before to 2.5 s after) in the editor's own playback, with the candidate swapped in. The candidate lives only in memory and the comp is never saved. Frames in the loop are cached, so the picture gets smooth from the second time round.
 - Scrubbing or pressing play on the timeline stops the loop. The normal transport plays every pick and the current candidate.
@@ -22,7 +26,8 @@ In the editor, the **Sounds** button in the canvas footer opens the panel. It us
 | Key | Does |
 |---|---|
 | ↑ ↓ | Next / previous sound, heard in the looping moment (hold to scroll) |
-| ← → | Previous / next moment |
+| ← → | Previous / next moment (anywhere in the editor while the panel is open, text fields excepted) |
+| ⌥ ← → | Step one frame |
 | Space | Pause / resume the loop |
 | Enter | Pick it for this moment |
 | Backspace | Clear this moment's pick |
@@ -49,7 +54,8 @@ A sample that's in several places shows once. Favorites are saved to `library/fa
 
 1. Enter writes `<project>/sound-picks.yaml` and copies the file to `<project>/packs/picks/`.
 2. `shaderlab build <project> <scene>` uses each pick for its moment. The volume, anchor and length stay as the scene sets them.
-3. `packs/picks/pack.yaml` maps each picked role to its file. To use a pick everywhere that role plays, put the pack first: `use: { sounds: [packs/picks, …] }`.
+3. A music pick is `music: { kit: <folder> }` or `music: { file: … }`. `build` uses it for the scene's first music arrangement: the kit replaces `kit:`, a loop plays on the main stem with the arrangement's volume and filter moves. The scene file isn't edited.
+4. `packs/picks/pack.yaml` maps each picked role to its file. To use a pick everywhere that role plays, put the pack first: `use: { sounds: [packs/picks, …] }`.
 
 Moment keys in `sound-picks.yaml`:
 - `<shot>.<sound key>`, e.g. `Merge box.on_enter`, `Merge box.on_enter#1` for the second sound in a list, `Intro.cue.row`

@@ -1,9 +1,15 @@
 /** Pick a sound for a film slot: { session, slot, id | null }. Writes sound-picks.yaml + packs/picks. */
 export default defineEventHandler(async (event) => {
   requireSoundsLocal();
-  const body = ((await readBody(event).catch(() => null)) ?? {}) as { session?: string; slot?: string; id?: string | null };
+  const body = ((await readBody(event).catch(() => null)) ?? {}) as { session?: string; slot?: string; id?: string | null; kit?: string };
   const session = readSession(body.session ?? "");
   if (!session || !body.slot) throw createError({ statusCode: 400, statusMessage: "session and slot required" });
+  if (body.slot === "music") {
+    const kitId = (body as { kit?: string }).kit;
+    const kit = kitId ? musicKits().find((k) => k.id === kitId) : null;
+    const it = body.id ? await soundById(body.id) : null;
+    return { pick: writeMusicPick(session, kit ? { kit: kit.dir } : it ? { item: it } : null) };
+  }
   const item = body.id ? await soundById(body.id) : null;
   if (body.id && !item) throw createError({ statusCode: 404, statusMessage: "Unknown sound" });
   return { pick: writePick(session, body.slot, item) };

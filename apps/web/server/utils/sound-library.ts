@@ -495,3 +495,75 @@ export function writeStem(dir: string, name: string, data: Buffer) {
   writeFileDirect(tmp, data);
   renameSync(tmp, join(dir, name));
 }
+
+// ---------------------------------------------------------------- music (kits + loops) for the "Music" moment
+
+export type MusicKit = { id: string; name: string; dir: string; bpm: number | null; key: string | null; mood: string[]; use: string | null; roles: Record<string, string> };
+
+export function musicKits(): MusicKit[] {
+  const root = join(SOUND_LIBRARY, "music");
+  if (!existsSync(root)) return [];
+  return readdirSync(root).flatMap((n) => {
+    const f = join(root, n, "pack.yaml");
+    if (!existsSync(f)) return [];
+    try {
+      const p = parse(readFileSync(f, "utf8")) as { name?: string; kit?: { bpm?: number; key?: string; mood?: string[]; use?: string }; sounds?: Record<string, { file: string }[] | string> };
+      const roles: Record<string, string> = {};
+      for (const [r, e] of Object.entries(p.sounds ?? {})) {
+        if (!r.startsWith("music.")) continue;
+        const file = typeof e === "string" ? e : e?.[0]?.file;
+        if (file && existsSync(join(root, n, file))) roles[r.slice(6)] = join(root, n, file);
+      }
+      return [{ id: `kit-${n}`, name: n, dir: join(root, n), bpm: p.kit?.bpm ?? null, key: p.kit?.key ?? null, mood: p.kit?.mood ?? [], use: p.kit?.use ?? null, roles }];
+    } catch {
+      return [];
+    }
+  });
+}
+
+/** Stem roles that can stand in for each other when a kit lacks one. */
+const STEM_FALLBACK: Record<string, string[]> = {
+  chords: ["pad", "keys", "full"], pad: ["chords", "keys", "full"], keys: ["chords", "pad", "melody"],
+  melody: ["keys", "topline", "lead"], topline: ["melody", "keys"],
+  drums: ["kick", "hats", "rhythm"], kick: ["drums"], hats: ["drums"], rhythm: ["perc", "drums"], perc: ["rhythm", "drums"],
+  bass: [], full: ["pad", "chords"], fx: [],
+};
+export function kitRole(kit: MusicKit, stem: string): string | null {
+  for (const r of [stem, ...(STEM_FALLBACK[stem] ?? [])]) if (kit.roles[r]) return r;
+  return null;
+}
+
+/** Time-stretch to the film tempo like the compiler (cached under the library cache). */
+export async function conformTo(abs: string, fromBpm: number | null, toBpm: number | null): Promise<string> {
+  if (!fromBpm || !toBpm || Math.abs(fromBpm - toBpm) < 0.01) return abs;
+  const out = join(CACHE, "conformed", `${soundId(abs)}.${toBpm}bpm.wav`);
+  if (existsSync(out) && statSync(out).mtimeMs >= statSync(abs).mtimeMs) return out;
+  mkdirSync(dirname(out), { recursive: true });
+  let t = toBpm / fromBpm;
+  const chain: string[] = [];
+  while (t < 0.5) (chain.push("atempo=0.5"), (t /= 0.5));
+  chain.push(`atempo=${t.toFixed(6)}`);
+  await run("ffmpeg", ["-y", "-v", "error", "-i", abs, "-af", chain.join(","), "-c:a", "pcm_s24le", out]);
+  return out;
+}
+
+/** Pick the film's music: { kit: <dir> } or a loop file (copied into packs/picks). null = clear. */
+export function writeMusicPick(session: SoundSession, pick: { kit?: string; item?: SoundItem } | null) {
+  const f = join(session.project, "sound-picks.yaml");
+  const doc: PicksDoc & { scenes?: Record<string, Record<string, unknown>> } = existsSync(f) ? (parse(readFileSync(f, "utf8")) as PicksDoc) ?? {} : {};
+  doc.scenes ??= {};
+  const mine = (doc.scenes[session.scene] ??= {}) as Record<string, unknown>;
+  if (!pick) delete mine.music;
+  else if (pick.kit) mine.music = { kit: pick.kit };
+  else if (pick.item) {
+    const dir = join(session.project, "packs", "picks");
+    mkdirSync(dir, { recursive: true });
+    const name = safeName(basename(pick.item.path));
+    if (!existsSync(join(dir, name))) copyFileSync(pick.item.path, join(dir, name));
+    mine.music = { file: `packs/picks/${name}`, ...(pick.item.bpm ? { bpm: pick.item.bpm } : {}), source: pick.item.path };
+  }
+  writeFileSync(f, `# Sound picks (shaderlab sounds). \`shaderlab build\` puts each pick on its moment.\n${stringify(doc)}`);
+  (session as SoundSession & { musicPick?: unknown }).musicPick = mine.music ?? null;
+  writeFileSync(join(CACHE, "sessions", `${session.id}.json`), JSON.stringify(session, null, 2));
+  return mine.music ?? null;
+}
