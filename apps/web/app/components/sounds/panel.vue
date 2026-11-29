@@ -436,7 +436,11 @@ watch(slotIndex, (i, prev) => {
     // The list jumps to the sound that's IN this moment: the pick, else the scene's own sound (same file).
     const pid = picks.value[s.key];
     let at = pid ? list.value.findIndex((x) => x.id === pid) : -1;
-    if (at < 0 && s.file) {
+    if (at < 0 && s.kind === "music") {
+      // The film's own kit (the base music): its folder name.
+      const kit = (session.value?.music?.kit ?? s.file ?? "").split("/").filter(Boolean).pop();
+      if (kit) at = list.value.findIndex((x) => x.kind === "kit" && (x.path?.split("/").filter(Boolean).pop() === kit || x.name === kit));
+    } else if (at < 0 && s.file) {
       const st = stemOf(s.file);
       at = list.value.findIndex((x) => !!x.path && stemOf(x.path) === st);
     }
@@ -707,6 +711,19 @@ useEditorKeyboard().register({
   handle: (e) => {
     if (e.altKey) editor.stepFrames(e.key === "ArrowRight" ? 1 : -1);
     else selectSlot(slotIndex.value + (e.key === "ArrowRight" ? 1 : -1));
+    return true;
+  },
+});
+// ↑/↓ always browse the sound list in sound mode (also with focus in the timeline: clicking a music stem
+// or a sound row left the arrows moving the timeline's layer selection). Enter/X/F/D/S work from there too.
+useEditorKeyboard().register({
+  id: "sounds-panel:list",
+  priority: 1001,
+  when: (e) => !menu.value && !focused.value && !e.metaKey && !e.ctrlKey && !e.altKey && ["ArrowUp", "ArrowDown", "Enter"].includes(e.key),
+  handle: (e) => {
+    player.unlock();
+    if (e.key === "Enter") void pick();
+    else move(e.key === "ArrowDown" ? 1 : -1, e.repeat);
     return true;
   },
 });
