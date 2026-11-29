@@ -668,13 +668,15 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
 
     <div v-if="loadError" class="p-[8px] text-[var(--s-danger)]">{{ loadError }}</div>
     <template v-else>
-      <!-- moments -->
-      <div class="flex shrink-0 flex-col border-b-2 border-[var(--s-frame)]">
+      <div class="flex min-h-0 flex-1">
+      <!-- left: moments (like Ableton tracks) + the current moment -->
+      <div class="flex w-[300px] shrink-0 flex-col border-r-2 border-[var(--s-frame)]">
+      <div class="flex min-h-0 flex-1 flex-col border-b-2 border-[var(--s-frame)]">
         <button type="button" class="flex h-[17px] cursor-default items-center gap-[5px] bg-[var(--s-tile)] px-[6px] text-[11px] text-[var(--s-dim)]" @click="momentsOpen = !momentsOpen">
           <svg width="7" height="7" viewBox="0 0 7 7" :class="!momentsOpen && '-rotate-90'" aria-hidden="true"><path d="M0 1.5h7L3.5 6z" fill="currentColor" /></svg>
           Moments <span class="s-num">{{ slots.length }}</span>
         </button>
-        <div v-if="momentsOpen" ref="momentsRef" class="max-h-[168px] overflow-y-auto bg-[var(--s-inset)] py-[1px]">
+        <div v-if="momentsOpen" ref="momentsRef" class="min-h-0 flex-1 overflow-y-auto bg-[var(--s-inset)] py-[1px]">
           <div v-for="(s, i) in slots" :key="s.key" :data-moment="i" @click="selectSlot(i); rootRef?.focus()">
             <StudioListRow :selected="i === slotIndex">
               <template #icon>
@@ -707,6 +709,9 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
           <span>Pick</span><span class="truncate" :class="pickName(slot.key) ? 'text-[var(--s-accent)]' : 'text-[var(--s-off)]'">{{ pickName(slot.key) ?? "none (Enter)" }}</span>
         </div>
       </div>
+      </div>
+      <!-- right: the browser (like Splice) -->
+      <div class="flex min-w-0 flex-1 flex-col">
       <!-- filters -->
       <div class="flex shrink-0 items-center gap-[4px] px-[6px] py-[4px]">
         <div ref="searchRef" class="min-w-0 flex-1">
@@ -743,6 +748,8 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
             <div class="w-[86px] shrink-0" :title="packsOf(it.id).length ? `In: ${packsOf(it.id).join(', ')}` : 'Add to a pack'"><StudioSelect :model-value="undefined" :options="packOptionsFor(it)" :placeholder="packsOf(it.id).length ? `✓ ${packsOf(it.id).length === 1 ? packsOf(it.id)[0] : `${packsOf(it.id).length} packs`}` : '+ pack'" @update:model-value="(p) => intoPack(it, String(p))" /></div>
           </template>
         </SoundsRow>
+      </div>
+      </div>
       </div>
       <!-- hints -->
       <div class="flex shrink-0 flex-wrap items-center gap-x-[9px] gap-y-[2px] border-t-2 border-[var(--s-frame)] px-[6px] py-[3px] text-[var(--s-dim)]">
@@ -790,6 +797,6 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
 <style scoped>
 /* Panel rows: name · family · length · tempo/key · waveform · type + pack dropdowns (own column, never overlaps). */
 .sounds-panel-list :deep(.sound-row) {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.45fr) 42px 52px 64px 186px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.45fr) 46px 64px 200px 186px;
 }
 </style>

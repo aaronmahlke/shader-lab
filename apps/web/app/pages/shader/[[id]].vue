@@ -1471,20 +1471,20 @@ function draftSync() {
 onMounted(() => (draftRaf = requestAnimationFrame(draftSync)));
 onBeforeUnmount(() => draftRaf !== null && cancelAnimationFrame(draftRaf));
 
-/** Sounds panel width: drag its left edge; remembered. */
-const soundsWidth = ref(720);
+/** Sounds panel height (full width at the bottom): drag its top edge; remembered. */
+const soundsHeight = ref(420);
 onMounted(() => {
-  const w = Number(localStorage.getItem("sounds.width"));
-  if (w >= 320) soundsWidth.value = w;
+  const h = Number(localStorage.getItem("sounds.height"));
+  if (h >= 200) soundsHeight.value = h;
 });
 function onSoundsResize(e: PointerEvent) {
   e.preventDefault();
-  const x0 = e.clientX, w0 = soundsWidth.value;
-  const move = (ev: PointerEvent) => (soundsWidth.value = Math.round(Math.min(window.innerWidth * 0.7, Math.max(320, w0 + (x0 - ev.clientX)))));
+  const y0 = e.clientY, h0 = soundsHeight.value;
+  const move = (ev: PointerEvent) => (soundsHeight.value = Math.round(Math.min(window.innerHeight * 0.75, Math.max(200, h0 + (y0 - ev.clientY)))));
   const up = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
-    localStorage.setItem("sounds.width", String(soundsWidth.value));
+    localStorage.setItem("sounds.height", String(soundsHeight.value));
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
@@ -3296,18 +3296,10 @@ registerKeyboard({
         </ClientOnly>
         </main>
 
-        <aside
-          v-if="soundsOpen && soundsSession && !previewing"
-          class="relative shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
-          :style="{ width: `${soundsWidth}px` }"
-        >
-          <!-- Drag the left edge to resize (remembered). -->
-          <div class="absolute inset-y-0 left-0 z-30 w-[5px] cursor-col-resize hover:bg-[var(--s-accent)]/40" title="Drag to resize" @pointerdown="onSoundsResize" @dblclick="soundsWidth = 720" />
-          <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" :session-id="soundsSession" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
-        </aside>
+
 
         <aside
-          v-show="!previewing"
+          v-show="!previewing && !soundsOpen"
           class="flex w-editor-panel shrink-0 flex-col overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
         >
           <EditorEasingPanel
@@ -3380,7 +3372,7 @@ registerKeyboard({
             @update-settings="(patch) => { settings = { ...settings, ...patch }; history.record(); }"
           />
         </div>
-        <div class="flex shrink-0 flex-col overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]" :style="{ height: `${timelineHeight}px` }">
+        <div class="flex shrink-0 flex-col overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]" :style="{ height: `${soundsOpen ? Math.min(timelineHeight, 170) : timelineHeight}px` }">
           <div class="min-h-0 flex-1">
           <EditorTimeline
             ref="timelineRef"
@@ -3414,6 +3406,15 @@ registerKeyboard({
           />
           </div>
         </div>
+        <!-- Sound mode: the browser full width at the bottom (film on top, like Splice/Ableton). Drag the edge. -->
+        <template v-if="soundsOpen && soundsSession">
+          <div class="group relative h-[var(--s-gap)] shrink-0" title="Drag to resize">
+            <div class="absolute inset-x-0 -top-1.5 -bottom-1.5 z-10 cursor-ns-resize touch-none select-none" @pointerdown="onSoundsResize" @dblclick="soundsHeight = 420" />
+          </div>
+          <div class="relative shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]" :style="{ height: `${soundsHeight}px` }">
+            <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" :session-id="soundsSession" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
+          </div>
+        </template>
       </template>
     </div>
   </div>
