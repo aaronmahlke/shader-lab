@@ -27,6 +27,8 @@ export default defineEventHandler(async (event) => {
   const before = new Map<string, number>((prev ? (JSON.parse(prev) as { label: string; time: number }[]) : []).map((e) => [e.label, e.time]));
   const moved = body.events.some((e) => before.has(e.label) && Math.abs(before.get(e.label)! - e.time) > 1e-3);
   if (!moved) return { ok: true, rebuilt: false };
+  // v2 scene documents are expanded on every read: the editor just reloads.
+  if (body.scene.endsWith(".json")) return { ok: true, reload: true };
   const r = rebuildScene(folder, body.scene);
   return { ok: true, rebuilt: r.ok };
 });

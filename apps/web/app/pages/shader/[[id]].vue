@@ -188,7 +188,14 @@ const playing = ref(false);
 /** Set once the comp is loaded; the score at that moment is the baseline for writing back (not written). */
 const scoreLoaded = ref(false);
 /** The scene file this comp is generated from (the document; the server writes edits back into it). */
-const sceneFile = computed(() => (settings.value as { generatedFrom?: string }).generatedFrom ?? null);
+const sceneFile = computed(() => {
+  const st = settings.value as { generatedFrom?: string; sceneDoc?: string };
+  return st.generatedFrom ?? st.sceneDoc ?? null;
+});
+/** A v1 scene (YAML compiled to this comp); v2 scene documents (scenes/*.json) are the comp itself. */
+const legacyScene = computed(() => (settings.value as { generatedFrom?: string }).generatedFrom ?? null);
+/** Problems in the scene document (the server shows its last good version meanwhile). */
+const sceneProblems = computed(() => ((settings.value as { sceneProblems?: string[] }).sceneProblems ?? []).join("\n") || null);
 const selectedKeyframes = ref<KeyframeSelection[]>([]);
 
 const selectedLayerId = ref<string | null>(null);
@@ -1547,6 +1554,7 @@ const scoreMarkers = computed<ScoreMarker[]>(() => {
  * scene is re-expanded with the new event times (the clip then moves with its event).
  */
 const anchorSeenIn = new Map<string, number>();
+let anchorBaseline = false;
 /** Camera events are a weak anchor for a sound (they move when the camera is re-keyed); the shot's own events first. */
 const ANCHOR_WEAK = new Set(["cut", "move", "peak", "camera"]);
 function anchorFor(t: number): ScoreMarker | null {
@@ -1568,8 +1576,12 @@ watch(
   () => (soundsOpen.value || sceneFile.value ? layers.value.filter((l) => l.track).map((l) => `${l.id}@${l.timing?.in ?? 0}`).join("|") + `#${scoreMarkers.value.length}` : ""),
   () => {
     if (!soundsOpen.value && !sceneFile.value) return;
-    // Where every clip was when loaded (before waiting for anything): a later move is the user's.
-    for (const l of layers.value) if (l.track && !anchorSeenIn.has(l.id)) anchorSeenIn.set(l.id, l.timing?.in ?? 0);
+    // Where every clip was when loaded (before waiting for anything): a later move is the user's. Clips that show up
+    // after that are new (dropped, duplicated): they get an anchor.
+    if (!anchorBaseline) {
+      for (const l of layers.value) if (l.track) anchorSeenIn.set(l.id, l.timing?.in ?? 0);
+      anchorBaseline = true;
+    }
     // Wait for the film (components emit the cue events), else clips anchor to a partial event list.
     if (import.meta.server || !scoreMarkers.value.length || !(window as unknown as { __shaderlab?: { ready?: () => boolean } }).__shaderlab?.ready?.()) return;
     let changed = false;
@@ -1578,8 +1590,10 @@ watch(
       const t = l.timing?.in ?? 0;
       const seen = anchorSeenIn.get(l.id);
       anchorSeenIn.set(l.id, t);
+      const isNew = seen === undefined;
       // Anchored clips that didn't move keep their anchor (also the first time we see them: loaded from the scene file).
-      if (l.score && (seen === undefined || Math.abs(seen - t) < 2e-3)) return l;
+      // Clips that didn't move keep what they have (anchored or not): opening a scene never rewrites it.
+      if (!isNew && Math.abs(seen - t) < 2e-3) return l;
       // Moved with its event (the scene was re-expanded): same anchor, same offset.
       if (l.score && scoreMarkers.value.some((m) => m.label === l.score!.label && Math.abs(t - m.time - l.score!.offset) < 2e-3)) return l;
       // Beds (music, long textures) don't belong to one picture event.
@@ -1629,7 +1643,9 @@ watch(
     // Only the full list (components mounted), else a partial list would move anchored clips.
     if (!(window as unknown as { __shaderlab?: { ready?: () => boolean } }).__shaderlab?.ready?.()) return void setTimeout(() => post(json), 500);
     eventsSent = json;
-    void $fetch("/api/scene/events", { method: "POST", body: { projectId: projectId.value, scene: sceneFile.value, events: JSON.parse(json) } }).catch(() => {});
+    void $fetch<{ reload?: boolean }>("/api/scene/events", { method: "POST", body: { projectId: projectId.value, scene: sceneFile.value, events: JSON.parse(json) } })
+      .then((r) => r?.reload && void reloadFromDisk())
+      .catch(() => {});
   },
 );
 // ---- bake: a scene without `score:` gets the agent's sounds as tracks/clips once (then `score:` is the sound)
@@ -1683,7 +1699,7 @@ async function bakeScore() {
 }
 let baking = false;
 watch(
-  () => [true, scoreLoaded.value, sceneFile.value, (settings.value.audioTracks ?? []).length] as const,
+  () => [true, scoreLoaded.value, legacyScene.value, (settings.value.audioTracks ?? []).length] as const,
   async ([open, loaded, scene, n]) => {
     // Browser only (the page is also rendered on the server, where there's no window/audio).
     if (import.meta.server || !open || !loaded || !scene || n || baking) return;
@@ -2003,23 +2019,30 @@ async function pollDisk() {
     if (id === shaderId.value) {
       // Our own autosave writes too: only reload when we haven't edited lately.
       if (Date.now() - ownSaveAt < 2500) continue;
-      const doc = await $fetch<ShaderDoc>(`/api/shaders/${id}`).catch(() => null);
-      if (!doc?.data) continue;
-      doc.data.tracks ??= [];
-      doc.data.settings ??= {} as typeof doc.data.settings;
-      migrateTriggerLayers({ layers: doc.data.layers, tracks: doc.data.tracks, settings: doc.data.settings });
-      layers.value = doc.data.layers;
-      settings.value = { ...DEFAULT_COMPOSITION_SETTINGS, ...doc.data.settings };
-      tracks.value = doc.data.tracks ?? [];
-      normalizeComposition({ version: 1, layers: layers.value, lfos: doc.data.lfos, assignments: doc.data.assignments, settings: settings.value, tracks: tracks.value });
-      lfos.value = doc.data.lfos.map((lfo) => normalizeLfo(lfo));
-      assignments.value = doc.data.assignments;
-      anchorSeenIn.clear(); // loaded from disk: every clip's anchor is as the scene file says
-      ownSaveAt = Date.now(); // the reload itself triggers an autosave of the same data
+      await reloadFromDisk();
     } else {
       void refetchNestedComp(id);
     }
   }
+}
+/** Load the open comp again from the server (changed on disk, or re-expanded from its scene). */
+async function reloadFromDisk() {
+  const id = shaderId.value;
+  if (!id) return;
+  const doc = await $fetch<ShaderDoc>(`/api/shaders/${id}`).catch(() => null);
+  if (!doc?.data) return;
+  doc.data.tracks ??= [];
+  doc.data.settings ??= {} as typeof doc.data.settings;
+  migrateTriggerLayers({ layers: doc.data.layers, tracks: doc.data.tracks, settings: doc.data.settings });
+  layers.value = doc.data.layers;
+  settings.value = { ...DEFAULT_COMPOSITION_SETTINGS, ...doc.data.settings };
+  tracks.value = doc.data.tracks ?? [];
+  normalizeComposition({ version: 1, layers: layers.value, lfos: doc.data.lfos, assignments: doc.data.assignments, settings: settings.value, tracks: tracks.value });
+  lfos.value = doc.data.lfos.map((lfo) => normalizeLfo(lfo));
+  assignments.value = doc.data.assignments;
+  anchorSeenIn.clear(); // loaded from disk: every clip's anchor is as the scene file says
+  anchorBaseline = false;
+  ownSaveAt = Date.now(); // the reload itself triggers an autosave of the same data
 }
 onMounted(() => {
   const timer = setInterval(() => void pollDisk(), 1500);
@@ -3602,7 +3625,7 @@ registerKeyboard({
           <EditorComponentStageHost ref="stageHostRef" :layers="stagedComponentLayers" />
         </ClientOnly>
         <!-- The scene file (the document) has problems: the comp shows its last good version. -->
-        <div v-if="sceneError" class="absolute top-2 left-2 z-40 max-w-[60%] rounded-[var(--s-r)] bg-[#5a1d1d] px-2 py-1 text-[11px] whitespace-pre-wrap text-[#ffd6d6]" :title="sceneError">Scene file: {{ sceneError.split("\n")[0] }}</div>
+        <div v-if="sceneError || sceneProblems" class="absolute top-2 left-2 z-40 max-w-[60%] rounded-[var(--s-r)] bg-[#5a1d1d] px-2 py-1 text-[11px] whitespace-pre-wrap text-[#ffd6d6]" :title="(sceneError || sceneProblems)!">Scene file: {{ (sceneError || sceneProblems)!.split("\n")[0] }}</div>
         </main>
 
 

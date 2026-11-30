@@ -7,6 +7,9 @@ import type { Scene } from "../scene/types";
 import { withLock } from "../lib/lock";
 import { defaultRenderer, openSession } from "../lib/session";
 import { log } from "../lib/util";
+import { createHash } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import { migrateV1 } from "../../../scene/src/index";
 
 /** Measured framings are cached next to the scene, so check/outline work offline. */
 const cacheFile = (scene: string) => join(dirname(scene), `.${basename(scene)}.frames.json`);
@@ -105,5 +108,31 @@ export const outlineCommand = defineCommand({
     const line = (r: string[]) => r.map((x, i) => x.slice(0, w[i]).padEnd(w[i]!)).join("  ");
     process.stdout.write([line(head), line(w.map((n) => "-".repeat(n))), ...rows.map(line)].join("\n") + "\n");
     if (c.problems.length) report(c);
+  },
+});
+
+export const migrateCommand = defineCommand({
+  meta: { name: "migrate", description: "Convert a v1 scene (YAML) into a v2 scene document (scenes/<id>.json), registered as a comp the editor opens directly." },
+  args: { ...sceneArgs, force: { type: "boolean", description: "Overwrite an existing scenes/<id>.json" } },
+  run({ args }) {
+    const folder = resolve(String(args.project));
+    const file = resolve(folder, String(args.scene));
+    const { scene, warnings } = migrateV1(parse(readFileSync(file, "utf8")));
+    for (const w of warnings) log(`⚠ ${w}`);
+    const rel = `scenes/${scene.id}.json`;
+    const out = join(folder, rel);
+    if (existsSync(out) && !args.force) return void (log(`✗ ${rel} exists (--force to overwrite)`), (process.exitCode = 1));
+    mkdirSync(dirname(out), { recursive: true });
+    writeFileSync(out, JSON.stringify(scene, null, 2) + "\n");
+    const mf = join(folder, "shaderlab.json");
+    const manifest = JSON.parse(readFileSync(mf, "utf8")) as { id: string; compositions: Record<string, unknown>[] };
+    const h = createHash("sha1").update(`scene-doc\u0000${manifest.id}\u0000${scene.id}`).digest("hex");
+    const id = `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-b${h.slice(17, 20)}-${h.slice(20, 32)}`;
+    const now = new Date().toISOString();
+    const existing = manifest.compositions.find((c) => c.file === rel);
+    if (existing) Object.assign(existing, { name: scene.name, updatedAt: now });
+    else manifest.compositions.push({ id, name: scene.name, file: rel, sortIndex: manifest.compositions.length, createdAt: now, updatedAt: now });
+    writeFileSync(mf, JSON.stringify(manifest, null, 2));
+    log(`✓ ${rel} (comp "${scene.name}", id ${existing?.id ?? id}): ${scene.shots?.length ?? 0} shots, ${(scene.score ?? []).reduce((n, t) => n + (t.clips?.length ?? 0), 0)} clips`);
   },
 });

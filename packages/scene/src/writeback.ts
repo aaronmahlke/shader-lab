@@ -225,9 +225,9 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
     const keys: NonNullable<NonNullable<Scene["camera"]>["keys"]> = [];
     times.forEach((t, i) => {
       const prevT = times[i - 1];
-      const zk = zoom.findLast((k) => k.time <= t + 1e-6);
+      const zk = lastAt(zoom, t);
       const cut = prevT != null && close(t - prevT, 1 / fps, 1e-3);
-      const ease = prevT != null ? easeOf(zoom.findLast((k) => k.time <= prevT + 1e-6) ?? zk!) : undefined;
+      const ease = prevT != null ? easeOf(lastAt(zoom, prevT) ?? zk!) : undefined;
       const key: (typeof keys)[number] = { at: t, zoom: r4(valueAt(zoom, t, 1)), pan: [r4(-valueAt(px, t, 0)), r4(valueAt(py, t, 0))] };
       if (cut) key.cut = true;
       else if (ease && ease !== "linear") key.ease = ease;
@@ -307,6 +307,12 @@ function layerFields(src: Layer, b: LayerInstance, e: LayerInstance, end: number
   const [ea, eb] = [e.timing?.in ?? t0, e.timing?.out ?? end], [ba, bb] = [b.timing?.in ?? t0, b.timing?.out ?? end];
   if (!close(ea, ba)) src.in = r4(ea - t0);
   if (!close(eb, bb)) src.out = r4(eb - t0);
+}
+
+function lastAt(keys: Key[], t: number): Key | undefined {
+  let hit: Key | undefined;
+  for (const k of keys) if (k.time <= t + 1e-6) hit = k;
+  return hit;
 }
 
 function valueAt(keys: Key[], t: number, fallback: number): number {

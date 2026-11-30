@@ -214,7 +214,9 @@ export function createFileStore(): ProjectStore {
     return null;
   }
 
-  async function readComp(folder: string, projectId: string, c: ManifestComp): Promise<StoredComposition> {
+  async function readComp(folder: string, projectId: string, c: ManifestComp, comps: ManifestComp[] = []): Promise<StoredComposition> {
+    // Scene documents (scenes/*.json) are comps too: expanded in memory, never stored expanded.
+    if (isSceneDoc(c.file)) return { ...toMeta(c), projectId, data: readSceneComp(folder, projectId, c.file, comps) as never };
     const data = (await readJson(join(folder, c.file))) ?? emptyCompositionData();
     return { ...toMeta(c), projectId, data };
   }
@@ -252,7 +254,7 @@ export function createFileStore(): ProjectStore {
     async createProject(_userId, input) {
       const folder = freeFolder(input.name ?? "Untitled");
       const manifest = await createProjectFolder(folder, input);
-      const comp = await readComp(folder, manifest.id, manifest.compositions[0]!);
+      const comp = await readComp(folder, manifest.id, manifest.compositions[0]!, manifest.compositions);
       return { project: toProject(manifest), comp };
     },
 
@@ -276,13 +278,13 @@ export function createFileStore(): ProjectStore {
       if (byComp) {
         return {
           project: toProject(byComp.manifest),
-          comp: await readComp(byComp.folder, byComp.manifest.id, byComp.comp),
+          comp: await readComp(byComp.folder, byComp.manifest.id, byComp.comp, byComp.manifest.compositions),
         };
       }
       const entry = await load(id);
       const first = entry && sortedComps(entry.manifest)[0];
       if (!entry || !first) return null;
-      return { project: toProject(entry.manifest), comp: await readComp(entry.folder, entry.manifest.id, first) };
+      return { project: toProject(entry.manifest), comp: await readComp(entry.folder, entry.manifest.id, first, entry.manifest.compositions) };
     },
 
     async createComposition(projectId, input) {
@@ -300,7 +302,7 @@ export function createFileStore(): ProjectStore {
       await writeJsonAtomic(join(entry.folder, comp.file), input.data);
       entry.manifest.compositions.push(comp);
       await save(entry.folder, entry.manifest);
-      return readComp(entry.folder, projectId, comp);
+      return readComp(entry.folder, projectId, comp, entry.manifest.compositions);
     },
 
     async updateComposition(compId, input) {
@@ -309,6 +311,16 @@ export function createFileStore(): ProjectStore {
       const comp = found.comp;
       if (input.name !== undefined) comp.name = input.name;
       if (input.sortIndex !== undefined) comp.sortIndex = input.sortIndex;
+      if (input.data !== undefined && isSceneDoc(comp.file)) {
+        try {
+          writeSceneComp(found.folder, found.manifest.id, comp.file, input.data, found.manifest.compositions);
+        } catch (e) {
+          console.warn("[scene] couldn't write the editor's changes into the scene", e);
+        }
+        comp.updatedAt = new Date().toISOString();
+        await save(found.folder, found.manifest);
+        return readComp(found.folder, found.manifest.id, comp, found.manifest.compositions);
+      }
       if (input.data !== undefined && isStaleSceneSave(join(found.folder, comp.file), input.data)) {
         // Based on an older expansion of its scene file (the scene was rebuilt meanwhile): writing the comp would undo
         // the rebuild. Write its changes into the scene file (diffed against the expansion it was based on), then
@@ -320,7 +332,7 @@ export function createFileStore(): ProjectStore {
         } catch (e) {
           console.warn("[scene] couldn't merge a late save", e);
         }
-        return readComp(found.folder, found.manifest.id, comp);
+        return readComp(found.folder, found.manifest.id, comp, found.manifest.compositions);
       }
       if (input.data !== undefined) {
         await writeJsonAtomic(join(found.folder, comp.file), input.data);
@@ -333,7 +345,7 @@ export function createFileStore(): ProjectStore {
       }
       comp.updatedAt = new Date().toISOString();
       await save(found.folder, found.manifest);
-      return readComp(found.folder, found.manifest.id, comp);
+      return readComp(found.folder, found.manifest.id, comp, found.manifest.compositions);
     },
 
     async deleteComposition(compId) {
