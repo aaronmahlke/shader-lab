@@ -79,6 +79,18 @@
         "typescript": "^5.9.3",
       },
     },
+    "packages/scene": {
+      "name": "@shader-lab/scene",
+      "version": "0.1.0",
+      "dependencies": {
+        "@shader-lab/core": "workspace:*",
+        "zod": "^4.1.12",
+      },
+      "devDependencies": {
+        "@types/bun": "latest",
+        "typescript": "^5.9.3",
+      },
+    },
     "packages/vue": {
       "name": "@shader-lab/vue",
       "version": "0.1.0",
@@ -573,6 +585,8 @@
     "@shader-lab/core": ["@shader-lab/core@workspace:packages/core"],
 
     "@shader-lab/desktop": ["@shader-lab/desktop@workspace:apps/desktop"],
+
+    "@shader-lab/scene": ["@shader-lab/scene@workspace:packages/scene"],
 
     "@shader-lab/vue": ["@shader-lab/vue@workspace:packages/vue"],
 
