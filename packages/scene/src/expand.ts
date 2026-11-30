@@ -73,8 +73,11 @@ function defaults(type: string): Record<string, unknown> {
   for (const u of UNIVERSAL_LAYER_UNIFORMS) out[u.name] = u.default;
   const t = (LAYER_TEMPLATES as Record<string, { uniforms: { name: string; default: unknown }[] }>)[type];
   for (const u of t?.uniforms ?? []) out[u.name] = u.default;
+  // A scene camera starts neutral (no bloom, no depth of field, transparent): looks are opt-in params.
+  if (type === "camera") Object.assign(out, CAMERA_NEUTRAL);
   return out;
 }
+const CAMERA_NEUTRAL = { zoom: 1, emission: 1, bloomIntensity: 0, aperture: 0, blurRadius: 0, dofSamples: 8, background: "#00000000" };
 const knownParams = (type: string) => new Set(Object.keys(defaults(type)));
 /** Values that aren't uniforms but every engine path reads. */
 const EXTRA_PARAMS = new Set(["src", "volume", "loop", "startOffset", "fadeIn", "fadeOut", "pitch", "pan", "reverse", "componentName", "stageWidth", "captureScale", "props", "compRefId", "pointer", "press", "pressScale", "text", "u_meshPoints"]);
@@ -200,7 +203,7 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
   let camId = camLayer?.id ?? null;
   if (!camId && (hasShots || scene.camera)) {
     camId = "camera";
-    const cam: LayerInstance = { id: camId, type: "camera", name: "Camera", enabled: true, values: { ...defaults("camera"), zoom: 1, emission: 1, bloomIntensity: 0, aperture: 0, blurRadius: 0, dofSamples: 8, background: "#00000000" } };
+    const cam: LayerInstance = { id: camId, type: "camera", name: "Camera", enabled: true, values: defaults("camera") };
     origins.set(camId, { kind: "camera", layer: camId });
     above.push(cam);
   }
