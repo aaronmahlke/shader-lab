@@ -4,7 +4,6 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { parse } from "yaml";
 import type { CameraKey, MeshPoint, Music, MusicArrangement, MusicSection, Pack, Scene, ScoreTrack, Shot, ShotCamera, SoundRef } from "./types";
 import { execFileSync } from "node:child_process";
-import { applyEdits } from "./edits";
 import { bpmFromName, conformAudio } from "./conform";
 import { ANALYZER_VERSION, analyzeMusic, type MusicAnalysis } from "../music/analyze";
 
@@ -282,8 +281,6 @@ export type Compiled = {
   /** Every sound moment (sound picker), with picks from sound-picks.yaml applied. */
   slots: Slot[];
   comp: Record<string, unknown>;
-  /** The pure expansion (before `edits:`): what the editor server diffs a save against. */
-  baseline: Record<string, unknown>;
   compId: string;
   compName: string;
   file: string;
@@ -330,7 +327,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
   if (!scene?.film?.name) problems.push({ path: "film.name", message: "required" });
   if (!Array.isArray(scene?.shots) || !scene.shots.length) {
     problems.push({ path: "shots", message: "at least one shot is required" });
-    return { comp: {}, baseline: {}, compId: "", compName: "", file: "", problems, warnings: [], outline: [], slots: [] };
+    return { comp: {}, compId: "", compName: "", file: "", problems, warnings: [], outline: [], slots: [] };
   }
   const names = new Set<string>();
   scene.shots.forEach((s, i) => {
@@ -361,7 +358,7 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
     placed = place(scene);
   } catch (e) {
     problems.push({ path: "shots", message: (e as Error).message });
-    return { comp: {}, baseline: {}, compId: "", compName: "", file: "", problems, warnings, outline: [], slots: [] };
+    return { comp: {}, compId: "", compName: "", file: "", problems, warnings, outline: [], slots: [] };
   }
   const { shots, duration } = placed;
   if (scene.film.bpm) {
@@ -970,15 +967,9 @@ export function compileScene(sceneFile: string, project: Project, opts: { dry?: 
       loudnessTarget: scene.film.loudness ?? -14,
       intentionalHolds: shots.filter((s) => s.hold === "intentional").map((s) => [s.start, s.end]),
       generatedFrom: relative(project.folder, sceneFile),
-      /** Which expansion this is: the editor server ignores saves based on an older one (they'd undo a rebuild). */
-      sceneBuild: Date.now(),
     },
   };
-  // The scene file is the editor's document: apply its `edits:` (the editor's overrides) on the expansion.
-  const baseline = JSON.parse(JSON.stringify(comp)) as Record<string, unknown>;
-  const missing = applyEdits(comp as unknown as Parameters<typeof applyEdits>[0], scene.edits);
-  for (const m of missing) warnings.push({ path: `edits.layers.${m}`, message: `no element "${m}" anymore (renamed or removed in the scene): override not applied` });
-  return { comp, baseline, compId, compName, file: `comps/scene-${slug(scene.film.name)}.json`, problems, warnings, outline, slots };
+  return { comp, compId, compName, file: `comps/scene-${slug(scene.film.name)}.json`, problems, warnings, outline, slots };
 }
 
 /** Text card → a tiny generated component using the project's word reveal (or a built-in one). */
@@ -1000,21 +991,6 @@ function cardComponent(project: Project, text: string, scene: Scene, dry: boolea
 
 export function writeCompiled(project: Project, c: Compiled) {
   const out = join(project.folder, c.file);
-  // The expansion before `edits:`; the editor server diffs every save against it (→ `edits:` in the scene file).
-  const gen = (c.comp.settings as { generatedFrom?: string } | undefined)?.generatedFrom;
-  if (gen) {
-    const dir = join(project.folder, ".cache", "baseline");
-    mkdirSync(dir, { recursive: true });
-    const stem = gen.replace(/[\\/]/g, "_");
-    writeFileSync(join(dir, `${stem}.json`), JSON.stringify(c.baseline));
-    // Recent expansions by build stamp: a save based on an older one is diffed against that one (nothing lost).
-    const build = (c.comp.settings as { sceneBuild?: number }).sceneBuild;
-    if (build) {
-      writeFileSync(join(dir, `${stem}@${build}.json`), JSON.stringify(c.baseline));
-      const old = readdirSync(dir).filter((f) => f.startsWith(`${stem}@`)).sort().reverse().slice(5);
-      for (const f of old) rmSync(join(dir, f), { force: true });
-    }
-  }
   writeFileSync(out, JSON.stringify(c.comp, null, 2));
   const f = join(project.folder, "shaderlab.json");
   const manifest = JSON.parse(readFileSync(f, "utf8")) as { compositions: Record<string, unknown>[] };

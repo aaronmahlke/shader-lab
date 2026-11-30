@@ -6,7 +6,8 @@ This CLI is everything except the editor UI. Start here, then read the topic you
 | Topic | What |
 |---|---|
 | `workflow` | How a film gets made, start to finish (read first) |
-| `scene` | Scene files: write the film as YAML, check, outline, build |
+| `scene` | Scene documents (JSON): the film, shared with the editor; check, outline |
+| `layers` | Every layer type and its params (generated) |
 | `render` | Rendering: drafts, finals, parallel workers, GPU vs software, progress |
 | `qa` | Checking a render: facts vs hints, what to look at |
 | `components` | UI components: the contract, stage time, cues, targets |
@@ -16,7 +17,8 @@ This CLI is everything except the editor UI. Start here, then read the topic you
 
 Commands (`shaderlab <command> --help` for flags):
 
-- `check / outline / build <project> <scene.yaml>`: validate, shot list, compile to a comp
+- `check / outline <project> <scenes/x.json>`: validate, shot list (scenes are comps: no build)
+- `migrate <project> <scene.yaml>`: convert a v1 YAML scene into a JSON scene
 - `render <project> [comp] -o out.mp4`: render (parallel, sound mixed once)
 - `still <project> [comp] -t 4.2`: one frame as PNG
 - `clip <project> [comp] -r 15-16.5`: a range with sound (watch AND listen); `--audio-only` for WAV

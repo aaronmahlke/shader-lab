@@ -167,12 +167,6 @@ export type Scene = {
    * it IS the film's sound: shot `sound:` keys, cursor click sounds, camera whooshes and `music:` are not used.
    */
   score?: ScoreTrack[];
-  /**
-   * The editor's overrides on the expansion (written by the editor on save, like Godot's per-node property
-   * overrides): `layers: { "<element name>": { values: {...}, keys: { param: [...] }, timing: {...} } }`, `added`,
-   * `order`, `settings`, `lfos`, `assignments`. Keep them unless you mean to undo Aaron's change.
-   */
-  edits?: import("./edits").SceneEdits;
 };
 
 /** A track of the score (Ableton-like): many clips, one bus (volume, pan, mute, solo). */

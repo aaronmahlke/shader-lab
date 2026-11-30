@@ -1,61 +1,19 @@
 import { createHash } from "node:crypto";
-import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { expandScene, Scene, writeBack, type ExpandContext } from "../../../../packages/scene/src/index";
+import { expandScene, projectContext, Scene, writeBack } from "../../../../packages/scene/src/index";
 
 /**
  * Scene documents (v2): `scenes/<id>.json` files ARE compositions (comp = scene). Reading one expands it in memory;
  * saving one writes the editor's changes back into the scene at their origins. No generated comp files.
  */
-export const isSceneDoc = (file: string) => /^scenes\/[^/]+\.json$/.test(file);
+export { isSceneDoc, registerScenes } from "../../../../packages/scene/src/index";
 
-const lengths = new Map<string, number>();
 /** Last expansions and the scene text they came from, by revision (a late save merges against its own base). */
 const revisions = new Map<string, { text: string; at: number }>();
 const lastGood = new Map<string, unknown>();
 const rev = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 12);
-
-function context(folder: string, projectId: string, file: string, comps: { id: string; file: string; name: string }[]): ExpandContext {
-  const assets = join(folder, "assets");
-  return {
-    soundSrc: (p) => (p.startsWith("assets/") ? `/api/media/local/${projectId}/${p.slice(7).split("/").map(encodeURIComponent).join("/")}` : p),
-    soundLength: (p) => {
-      const abs = p.startsWith("/") ? p : join(folder, p);
-      if (lengths.has(abs)) return lengths.get(abs)!;
-      let n: number | null = null;
-      try {
-        n = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", abs], { encoding: "utf8" }).trim()) || null;
-      } catch {}
-      if (n != null) lengths.set(abs, n);
-      return n;
-    },
-    events: (() => {
-      try {
-        return JSON.parse(readFileSync(join(folder, ".cache", "events", `${file.replace(/[\\/]/g, "_")}.json`), "utf8"));
-      } catch {
-        return [];
-      }
-    })(),
-    cardComponent: (text) => cardComponent(folder, text),
-    sceneRef: (id) => comps.find((c) => c.file === `scenes/${id}.json` || c.id === id || c.name === id)?.id ?? null,
-    components: (() => {
-      try {
-        return new Set(readdirSync(join(folder, "components")).filter((f) => f.endsWith(".vue")).map((f) => f.replace(/\.vue$/, "")));
-      } catch {
-        return undefined;
-      }
-    })(),
-    framings: (() => {
-      try {
-        return new Map(Object.entries(JSON.parse(readFileSync(join(folder, ".cache", "framings", `${file.replace(/[\\/]/g, "_")}.json`), "utf8"))));
-      } catch {
-        return new Map();
-      }
-    })(),
-  };
-  void assets;
-}
+const context = projectContext;
 
 /** The comp the editor/renderer sees. Invalid scene: the last good expansion + the problems. */
 export function readSceneComp(folder: string, projectId: string, file: string, comps: { id: string; file: string; name: string }[]): Record<string, unknown> {
@@ -136,12 +94,3 @@ export function merge3(base: unknown, ours: unknown, theirs: unknown): unknown {
   return ours;
 }
 
-/** Text card component (same as the v1 compiler's, so existing ones are reused). */
-function cardComponent(folder: string, text: string): string {
-  const name = `SceneCard${createHash("sha1").update(text).digest("hex").slice(0, 8)}`;
-  const dir = join(folder, "components");
-  const file = join(dir, `${name}.vue`);
-  const src = `<script setup>\nimport T from "./helpers/TextReveal.vue"\n</script>\n<template><T text=${JSON.stringify(text)} theme="clear"/></template>\n`;
-  if (existsSync(join(dir, "helpers", "TextReveal.vue")) && (!existsSync(file) || readFileSync(file, "utf8") !== src)) writeFileSync(file, src);
-  return name;
-}

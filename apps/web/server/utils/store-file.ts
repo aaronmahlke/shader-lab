@@ -98,6 +98,10 @@ export async function projectPath(id: string): Promise<string | null> {
 }
 
 export async function readManifest(folder: string): Promise<ProjectManifest | null> {
+  // Scene documents (scenes/*.json) are comps: a new one shows up without registering it anywhere.
+  try {
+    if (existsSync(join(folder, "scenes"))) registerScenes(folder);
+  } catch {}
   const m = await readJson<ProjectManifest>(join(folder, MANIFEST));
   return m && m.format === "shaderlab-project" ? m : null;
 }
@@ -321,28 +325,7 @@ export function createFileStore(): ProjectStore {
         await save(found.folder, found.manifest);
         return readComp(found.folder, found.manifest.id, comp, found.manifest.compositions);
       }
-      if (input.data !== undefined && isStaleSceneSave(join(found.folder, comp.file), input.data)) {
-        // Based on an older expansion of its scene file (the scene was rebuilt meanwhile): writing the comp would undo
-        // the rebuild. Write its changes into the scene file (diffed against the expansion it was based on), then
-        // re-expand; the editor reloads that.
-        try {
-          const r = syncSceneFile(found.folder, input.data);
-          const gen = (input.data as { settings?: { generatedFrom?: string } }).settings?.generatedFrom;
-          if (r.wrote && gen) rebuildScene(found.folder, gen);
-        } catch (e) {
-          console.warn("[scene] couldn't merge a late save", e);
-        }
-        return readComp(found.folder, found.manifest.id, comp, found.manifest.compositions);
-      }
-      if (input.data !== undefined) {
-        await writeJsonAtomic(join(found.folder, comp.file), input.data);
-        // A comp made from a scene file: the scene file is the document, write the editor's changes into it.
-        try {
-          syncSceneFile(found.folder, input.data);
-        } catch (e) {
-          console.warn("[scene] couldn't write the editor's changes into the scene file", e);
-        }
-      }
+      if (input.data !== undefined) await writeJsonAtomic(join(found.folder, comp.file), input.data);
       comp.updatedAt = new Date().toISOString();
       await save(found.folder, found.manifest);
       return readComp(found.folder, found.manifest.id, comp, found.manifest.compositions);

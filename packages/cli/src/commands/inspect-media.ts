@@ -1,5 +1,6 @@
-import { existsSync, rmSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { anchorEvents, type PictureEvent } from "../../../scene/src/anchors";
 import { defineCommand } from "citty";
 import { renderWithSession } from "./render";
 import { sessionArgs, withSession } from "./shared";
@@ -77,8 +78,22 @@ export const eventsCommand = defineCommand({
   async run({ args }) {
     await withSession(args, "events", async (s) => {
       const { page } = await s.openPage();
-      const list = await page.evaluate(() => (window as any).__shaderlab.events());
-      const json = JSON.stringify(list, null, 2);
+      const list = (await page.evaluate(() => (window as any).__shaderlab.events())) as PictureEvent[];
+      const doc = (await page.evaluate(() => (window as any).__shaderlab.doc?.().settings?.sceneDoc ?? null)) as string | null;
+      const audio = new Set((await page.evaluate(() => (window as any).__shaderlab.doc?.().layers.filter((l: any) => l.type === "audio").map((l: any) => l.name) ?? [])) as string[]);
+      // Anchor labels (what a score clip's `anchor` refers to); scene documents also get them cached, so anchored
+      // clips follow the picture without the editor.
+      const anchors = anchorEvents(list, (n) => audio.has(n));
+      const labelled = list.map((ev) => {
+        const a = anchors.find((x) => Math.abs(x.time - ev.time) < 1e-6 && x.label.startsWith(ev.type === "cue" ? `${ev.name ?? "cue"} · ${ev.layer}` : ev.type === "motion" ? `${ev.cut ? "cut" : "move"} · ${ev.layer}` : `${ev.type} · ${ev.layer}`));
+        return a ? { ...ev, anchor: a.label } : ev;
+      });
+      if (doc) {
+        const dir = join(resolve(String(args.project)), ".cache", "events");
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, `${doc.replace(/[\\/]/g, "_")}.json`), JSON.stringify(anchors.map((x) => ({ label: x.label, time: Math.round(x.time * 1000) / 1000 }))));
+      }
+      const json = JSON.stringify(labelled, null, 2);
       if (args.out) writeFileSync(resolve(String(args.out)), json), log(`${(list as unknown[]).length} events → ${args.out}`);
       else process.stdout.write(json + "\n");
     });

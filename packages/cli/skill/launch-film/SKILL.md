@@ -100,12 +100,12 @@ The loop:
    `styles/tailwind.css` and its fonts via `shaderlab font`. Compare a `still` against a screenshot of the real thing.
    **Avatars, logos and icons are real downloaded files, never drawn from memory** (`docs components`).
    **GitHub / Slack screens come from the vendor kit** (`shaderlab vendor list` / `vendor build`), never hand-built.
-3. Write `scenes/film.yaml` (see `docs scene`): shots, camera track/framings, transitions, cursor, sounds (pack roles), music.
-4. `shaderlab check` → `shaderlab outline` (show the shot list to the user) → `shaderlab build`.
-   **The scene file is the document, shared with Aaron's editor** (`docs scene`): his edits land in it as `dur`,
-   `score:` and `edits:`. Read it before each change, keep `edits:`/`score:`, and with the editor open just save the
-   file (it re-expands and reloads by itself).
-5. `shaderlab render <project> "▶ <film>" -o draft-v1.mp4 --scale 0.5 --fps 30` (new name every time), then `shaderlab qa`.
+3. Write `scenes/film.json` (see `docs scene`, params per layer type: `docs layers`): layers (camera, background,
+   shaders), shots, camera, cursor, transitions, and the score (tracks → clips; anchor sounds to `shaderlab events`).
+4. `shaderlab check` → `shaderlab outline` (show the shot list to the user). No build: the scene IS the comp.
+   **The scene is one document shared with Aaron's editor**: his edits land in it (`dur`, `override`, params, clips,
+   `notes`). Read it before each change, keep his changes, and work through unresolved `notes`.
+5. `shaderlab render <project> "<scene name>" -o draft-v1.mp4 --scale 0.5 --fps 30` (new name every time), then `shaderlab qa`.
    LOOK at the contact sheet and hint frames; `still` / `clip` (with sound) what you're unsure about.
 6. Show the user: video + outline with timestamps. Iterate. Final: `--scale 1 --fps 60`.
 
@@ -116,13 +116,15 @@ quick carried-through moves, the camera lives outside the shots, real samples on
 the payoff, final logo hold is intentional.
 
 Sound (details: `docs sound`, "How a human scores it"):
-- **One sound system:** once a scene has `score:` (tracks → clips), that IS the sound for you and for Aaron (the editor writes his edits into it). Edit `score:`, don't add shot `sound:` keys then (`docs scene`, "Score").
+- **One sound system:** the scene's `score` (tracks → clips) is the sound, for you and for Aaron (`docs scene`, "Sound").
 - **Music:** team kits in `~/Documents/Shader Lab/library/music/<kit>` (all 120 BPM, stems of one song; README lists
   mood and what it fits). Pick by the film's MOOD first (most launches are positive: bright kit), variety second;
-  arrange it in sections (`docs scene`, "Music kits").
-- **Effects:** `~/Documents/Shader Lab/library/sfx/launch-kit` (`use: { sounds: … }`). Stack 2–4 layers per important
+  arrange it in sections: one track per stem, each stem a looping clip over the film; sections = the stem's volume
+  keyframes (in/out on bars) and a filter effect's freq keyframes (closed → open on the drop). Stems in another tempo
+  or key: `docs sound`.
+- **Effects:** `~/Documents/Shader Lab/library/sfx/launch-kit` (copy the files you use into `assets/`). Stack 2–4 layers per important
   moment (README: stacks per event), never the same sweetener twice.
-- Key moments on the beat (`check` warns), no impact needed on the drop, tune pitched effects to the kit's key (`pitch`).
+- Key moments on the beat, no impact needed on the drop, tune pitched effects to the kit's key (`pitch`).
 - Don't reuse the Workbox film's pack (`packs/workbox-launch`): it's that film's sound.
 
 Scene syntax examples are in `docs scene`; don't copy shots from earlier films.

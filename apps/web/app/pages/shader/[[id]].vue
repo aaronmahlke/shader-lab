@@ -86,6 +86,7 @@ import { buildLayerValues, offsetDuplicatedWave, applyCompProps, createNestedRes
 import { defaultStageComponentName, resolveStageComponent, stageComponentLoadsPending } from "~/utils/stage-components";
 import { loadProjectComponents, projectComponents, projectComponentsLoadedFor } from "~/utils/project-components";
 import { bakeSoundEntries, renderAudioMix, useAudioPlayback } from "~/composables/use-audio-playback";
+import { anchorEvents, type PictureEvent } from "../../../../../packages/scene/src/anchors";
 import { audioBufferToWav, useVideoExport } from "~/composables/use-video-export";
 import { collectCompEvents } from "~/utils/comp-events";
 import { measureLoudness } from "~/utils/audio-meter";
@@ -1522,31 +1523,7 @@ const scoreMarkers = computed<ScoreMarker[]>(() => {
   } catch {
     return [];
   }
-  const out: ScoreMarker[] = [];
-  for (const e of evs) {
-    const who = e.layer ?? "";
-    if (e.type === "press" || e.type === "release") out.push({ time: e.time, kind: "click", label: `${e.type} · ${who}` });
-    else if (e.type === "cue") {
-      if (e.name === "keystroke" || e.name === "space") continue;
-      out.push({ time: e.time, kind: e.name === "word" ? "word" : "cue", label: `${e.name ?? "cue"} · ${who}` });
-    } else if (e.type === "motion") out.push({ time: e.time, kind: e.cut ? "cut" : "move", label: `${e.cut ? "cut" : "move"} · ${who}` });
-    else if (e.type === "in" && who && !/^(Music|Hit|Riser|Clip|rule:)/.test(who) && !(layers.value.find((l) => l.name === who)?.type === "audio")) out.push({ time: e.time, kind: "in", label: `in · ${who}` });
-  }
-  // One marker per moment and kind.
-  const seen = new Set<string>();
-  const kept = out.filter((m) => {
-    const k = `${m.kind}@${Math.round(m.time * 100)}`;
-    return seen.has(k) ? false : (seen.add(k), true);
-  });
-  // Unique labels (a clip anchors to exactly one event): repeats get " #2", " #3"… in time order.
-  const count = new Map<string, number>();
-  return kept
-    .sort((a, b) => a.time - b.time)
-    .map((m) => {
-      const n = (count.get(m.label) ?? 0) + 1;
-      count.set(m.label, n);
-      return n === 1 ? m : { ...m, label: `${m.label} #${n}` };
-    });
+  return anchorEvents(evs as PictureEvent[], (who) => layers.value.find((l) => l.name === who)?.type === "audio") as ScoreMarker[];
 });
 /**
  * Every clip records the event it belongs to (nearest marker to its start within 150 ms), so it follows the picture.
@@ -1632,7 +1609,7 @@ async function onDropClip(trackId: string | null, time: number, soundId: string)
   history.record();
 }
 // ---- single source: the scene file is the document. The server writes every save of this comp back into it
-// (score: + edits:, see server/utils/scene-sync.ts); here only the scene file name and the event times.
+// (scene documents: server/utils/scene-doc.ts); here only the event times (anchored clips follow them).
 
 // The events the editor sees → the compiler (anchored clips follow the picture). Debounced, only when they change.
 let eventsSent = "";
@@ -1987,27 +1964,11 @@ function useMixVersion(idOrName: string): boolean {
 /** Last known file time per comp; our own saves update it so they don't count as external. */
 const compMtimes = new Map<string, number>();
 let ownSaveAt = 0;
-let sceneRebuiltSeen = 0;
-const pageOpenedAt = Date.now();
-/** Problems in the scene file (the server couldn't re-expand it): shown in the editor. */
-const sceneError = ref<string | null>(null);
 watch(shaderData, () => (ownSaveAt = Date.now()), { deep: true });
 async function pollDisk() {
   if (!projectId.value || document.hidden) return;
-  const res = await $fetch<{ comps: Record<string, number>; rebuilt?: Record<string, number>; sceneErrors?: Record<string, string> }>(`/api/local/project-mtimes/${projectId.value}`).catch(() => null);
+  const res = await $fetch<{ comps: Record<string, number> }>(`/api/local/project-mtimes/${projectId.value}`).catch(() => null);
   if (!res) return;
-  // Rebuilt from its scene file (an agent edited it, or a field like a shot's dur changed): always reload.
-  const rb = shaderId.value ? res.rebuilt?.[shaderId.value] : undefined;
-  if (rb && rb > sceneRebuiltSeen) {
-    const first = sceneRebuiltSeen === 0 && rb < pageOpenedAt;
-    sceneRebuiltSeen = rb;
-    if (!first) ownSaveAt = 0;
-  }
-  const err = shaderId.value ? res.sceneErrors?.[shaderId.value] ?? null : null;
-  if (err !== sceneError.value) {
-    sceneError.value = err;
-    if (err) console.warn("[scene] the scene file has problems; the comp wasn't rebuilt:\n" + err);
-  }
   for (const [id, mtime] of Object.entries(res.comps)) {
     const known = compMtimes.get(id);
     compMtimes.set(id, mtime);
@@ -3625,7 +3586,7 @@ registerKeyboard({
           <EditorComponentStageHost ref="stageHostRef" :layers="stagedComponentLayers" />
         </ClientOnly>
         <!-- The scene file (the document) has problems: the comp shows its last good version. -->
-        <div v-if="sceneError || sceneProblems" class="absolute top-2 left-2 z-40 max-w-[60%] rounded-[var(--s-r)] bg-[#5a1d1d] px-2 py-1 text-[11px] whitespace-pre-wrap text-[#ffd6d6]" :title="(sceneError || sceneProblems)!">Scene file: {{ (sceneError || sceneProblems)!.split("\n")[0] }}</div>
+        <div v-if="sceneProblems" class="absolute top-2 left-2 z-40 max-w-[60%] rounded-[var(--s-r)] bg-[#5a1d1d] px-2 py-1 text-[11px] whitespace-pre-wrap text-[#ffd6d6]" :title="sceneProblems">Scene file: {{ sceneProblems.split("\n")[0] }}</div>
         </main>
 
 
