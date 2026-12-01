@@ -70,7 +70,7 @@ watch(open, (isOpen) => {
               v-for="option in options"
               :key="String(option.value)"
               :value="option.value as string | number"
-              class="flex h-[var(--s-row)] cursor-default items-center justify-between px-[6px] text-[var(--s-txt)] outline-none select-none data-[state=checked]:text-[var(--s-accent)] data-[highlighted]:bg-[var(--s-select)] data-[highlighted]:text-[var(--s-select-txt)]"
+              class="flex h-[var(--s-row)] cursor-default items-center justify-between px-[6px] text-[var(--s-txt)] outline-none select-none [&[data-state=checked]:not([data-highlighted])]:text-[var(--s-accent)] data-[highlighted]:bg-[var(--s-select)] data-[highlighted]:text-[var(--s-select-txt)]"
               @pointerenter="emit('highlight', option.value)"
               @focus="emit('highlight', option.value)"
               @select="emit('select', option.value)"

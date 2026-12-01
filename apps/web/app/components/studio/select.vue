@@ -36,7 +36,7 @@ const current = computed(() => options.find((o) => o.value === model.value)?.lab
             :key="String(opt.value)"
             :value="opt.value"
             :disabled="opt.disabled"
-            class="flex h-[var(--s-row)] cursor-default items-center rounded-[1px] px-[6px] text-[var(--s-txt)] outline-none select-none data-[disabled]:text-[var(--s-off)] data-[state=checked]:text-[var(--s-accent)] data-[highlighted]:bg-[var(--s-select)] data-[highlighted]:text-[var(--s-select-txt)]"
+            class="flex h-[var(--s-row)] cursor-default items-center rounded-[1px] px-[6px] text-[var(--s-txt)] outline-none select-none data-[disabled]:text-[var(--s-off)] [&[data-state=checked]:not([data-highlighted])]:text-[var(--s-accent)] data-[highlighted]:bg-[var(--s-select)] data-[highlighted]:text-[var(--s-select-txt)]"
           >
             <SelectItemText>{{ opt.label }}</SelectItemText>
           </SelectItem>

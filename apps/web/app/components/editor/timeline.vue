@@ -2411,6 +2411,9 @@ registerKeyboard({
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return false;
     const params = PROPERTY_SHORTCUT_PARAMS[e.key.toLowerCase()];
     if (!params) return false;
+    // Sound clips have no picture transform: S is "solo the track" there (the editor's handler).
+    const ids = layersForKeyframeRevealCommand();
+    if (ids.length && ids.every((id) => layers.value.find((l) => l.id === id)?.track)) return false;
     return toggleUniversalPropertyReveal(params);
   },
 });

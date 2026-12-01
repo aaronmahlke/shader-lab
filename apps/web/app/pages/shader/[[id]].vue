@@ -1069,6 +1069,10 @@ if (import.meta.client) {
   (window as unknown as { __shaderlab?: unknown }).__shaderlab = {
     render: renderComp,
     /** The live document (reactive: changes behave like editor edits, autosave included). For tests and agents. */
+    /** RAM preview: cached spans [start, end] in seconds (tests). */
+    cacheSig: () => { const t = JSON.stringify(frameSignature()); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; },
+    select: (id: string) => { selectedLayerIds.value = new Set([id]); selectedLayerId.value = id; },
+    cached: () => frameCache.ranges().map(([a, b]) => [a / settings.value.fps, b / settings.value.fps]),
     doc: () => ({ layers: layers.value, tracks: tracks.value, settings: settings.value, lfos: lfos.value, assignments: assignments.value, record: () => history.record() }),
     /** Comp basics for the CLI (frame ranges for parallel workers). */
     info: () => ({
@@ -1855,15 +1859,14 @@ if (import.meta.client) {
 // --- RAM preview (frame cache) ---
 
 const cacheCanvasRef = ref<HTMLCanvasElement | null>(null);
-const frameCache = useFrameCache({
-  fps: () => settings.value.fps,
-  duration: () => settings.value.duration,
-  // Content, not counters: nested comps by their data (a remount re-loads them,
-  // the hash comes back the same and the cached frames are reused).
-  signature: () => [
+/** Settings that change the picture (not sound, mixes, notes or scene bookkeeping): only these invalidate cached frames. */
+const NON_PICTURE_SETTINGS = new Set(["audioTracks", "masterVolume", "masterEffects", "mixVersions", "activeMix", "soundRules", "comments", "markers", "loudnessTarget", "intentionalHolds", "bpm", "bpmOffset", "beatsPerBar", "sceneDoc", "sceneRev", "sceneProblems", "sceneWarnings", "sceneId", "generatedFrom"]);
+const pictureSettings = computed(() => Object.fromEntries(Object.entries(settings.value).filter(([k]) => !NON_PICTURE_SETTINGS.has(k))));
+/** What the cached frames depend on (picture only: sound, mixes and notes never invalidate them). */
+const frameSignature = () => [
     // Audio layers don't change the picture: editing them keeps cached frames.
     layers.value.filter((l) => l.type !== "audio"),
-    lfos.value, assignments.value, settings.value,
+    lfos.value, assignments.value, pictureSettings.value,
     tracks.value.filter((t) => !audioLayerIds.value.has(t.layerId)),
     // Sorted: nested comps load in any order; the hash must not depend on it.
     Object.keys(registry.value).sort().map((k) => [k, registry.value[k]]),
@@ -1872,7 +1875,13 @@ const frameCache = useFrameCache({
     projectComponents.value,
     // Engine changes (shaders, blur…) invalidate frames rendered by older code.
     RENDER_ENGINE_VERSION,
-  ],
+];
+const frameCache = useFrameCache({
+  fps: () => settings.value.fps,
+  duration: () => settings.value.duration,
+  // Content, not counters: nested comps by their data (a remount re-loads them,
+  // the hash comes back the same and the cached frames are reused).
+  signature: () => frameSignature(),
   cacheKey: () => shaderId.value ?? "",
   getCanvas,
   renderAt: async (time: number) => {
@@ -3232,6 +3241,18 @@ registerKeyboard({
   handle(e) {
     if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== "k") return false;
     toolDockRef.value?.openAddLayer();
+    return true;
+  },
+});
+
+// S: solo the selected clip's track (exclusive), in every view (the Sounds panel has its own for its list).
+registerKeyboard({
+  id: "shader:solo-track",
+  priority: EditorKeyboardPriority.transport,
+  handle(e) {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s") return false;
+    if (!selectedLayer.value?.track) return false;
+    onSoloSelectedTrack();
     return true;
   },
 });
