@@ -1560,7 +1560,12 @@ function onSoundsResize(e: PointerEvent) {
 }
 // ---- scoring mode: picture events as markers (snap targets) + what each clip belongs to
 type ScoreMarker = { time: number; kind: "cut" | "click" | "cue" | "move" | "word" | "in"; label: string };
-const scoreMarkers = computed<ScoreMarker[]>(() => {
+/**
+ * Picture events as anchors (cues, clicks, cuts, moves, shot starts). Collecting them scans every animated property
+ * (~35 ms), so it runs once things settle (after edits, while components register their cues), never per drag step.
+ */
+const scoreMarkers = shallowRef<ScoreMarker[]>([]);
+function collectMarkers(): ScoreMarker[] {
   // Scene comps always (anchored clips follow the picture via these times), others only while scoring.
   if (!soundsOpen.value && !sceneFile.value) return [];
   let evs: ReturnType<typeof collectCompEvents> = [];
@@ -1570,7 +1575,20 @@ const scoreMarkers = computed<ScoreMarker[]>(() => {
     return [];
   }
   return anchorEvents(evs as PictureEvent[], (who) => layers.value.find((l) => l.name === who)?.type === "audio") as ScoreMarker[];
-});
+}
+let markersTimer: ReturnType<typeof setTimeout> | null = null;
+function scheduleMarkers(delay = 300) {
+  if (import.meta.server) return;
+  if (markersTimer) clearTimeout(markersTimer);
+  markersTimer = setTimeout(() => {
+    markersTimer = null;
+    const next = collectMarkers();
+    if (JSON.stringify(next) !== JSON.stringify(scoreMarkers.value)) scoreMarkers.value = next;
+  }, delay);
+}
+watch([soundsOpen, () => (settings.value as { sceneDoc?: string; generatedFrom?: string }).sceneDoc ?? (settings.value as { generatedFrom?: string }).generatedFrom], () => scheduleMarkers(0), { immediate: true });
+// Components register their cue times as they mount: catch up a few times after loading.
+if (import.meta.client) for (const ms of [1500, 4000, 8000]) setTimeout(() => scheduleMarkers(0), ms);
 /**
  * Every clip records the event it belongs to (nearest marker to its start within 150 ms), so it follows the picture.
  * Only clips that moved (or are new) get a new anchor: when the picture moves, the anchor must survive until the
@@ -2034,7 +2052,10 @@ function useMixVersion(idOrName: string): boolean {
 /** Last known file time per comp; our own saves update it so they don't count as external. */
 const compMtimes = new Map<string, number>();
 let ownSaveAt = 0;
-watch(shaderData, () => (ownSaveAt = Date.now()), { deep: true });
+watch(shaderData, () => {
+  ownSaveAt = Date.now();
+  scheduleMarkers();
+}, { deep: true });
 async function pollDisk() {
   if (!projectId.value || document.hidden) return;
   const res = await $fetch<{ comps: Record<string, number> }>(`/api/local/project-mtimes/${projectId.value}`).catch(() => null);

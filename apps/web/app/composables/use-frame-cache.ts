@@ -358,24 +358,22 @@ export function useFrameCache(opts: FrameCacheOptions) {
       const t = f / Math.max(1, opts.fps());
       return !dirty.some(([s, e]) => t >= s - pad && t <= e + pad);
     });
-    const gen = generation;
-    void Promise.all(keep.map(async ([f, bmp]) => {
-      if (!bmp.width || to.frames.has(f)) return;
-      const copy = await createImageBitmap(bmp);
-      if (gen !== generation && entry !== to) return void copy.close();
-      to.frames.set(f, copy);
-      to.bytes += sizeOf(copy);
-      if (entry === to) {
-        bytes = to.bytes;
-        showing.value = frames.has(frameOf(opts.currentTime.value));
-        version.value++;
-      }
-    })).then(() => {
-      if (entry === to) {
-        evict();
-        syncBytes();
-      }
-    });
+    // Move (not copy) the frames: the old state is the one being left (a drag makes a new state per step, and
+    // copying every frame per step stalled the editor). Going back to it re-renders what it gave away.
+    for (const [f, bmp] of keep) {
+      if (!bmp.width || to.frames.has(f)) continue;
+      from.frames.delete(f);
+      from.bytes -= sizeOf(bmp);
+      to.frames.set(f, bmp);
+      to.bytes += sizeOf(bmp);
+    }
+    if (entry === to) {
+      bytes = to.bytes;
+      showing.value = frames.has(frameOf(opts.currentTime.value));
+      version.value++;
+      evict();
+      syncBytes();
+    }
   }
 
   watch(
