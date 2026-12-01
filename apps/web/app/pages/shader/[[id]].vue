@@ -3518,13 +3518,23 @@ registerKeyboard({
   },
 });
 
-// Sound mode (Ableton): Tab toggles it; ⌘E splits, ⌫ / ⌘D act on the time selection.
+// Tab: the comp navigator at the cursor (AE's mini-flowchart). ⇧Tab: sound mode (⌘E splits, ⌫ / ⌘D act on the
+// time selection there).
+const navigatorOpen = ref(false);
+const navigatorAt = ref({ x: 200, y: 200 });
+let lastPointer = { x: 200, y: 200 };
+if (import.meta.client) window.addEventListener("pointermove", (e) => (lastPointer = { x: e.clientX, y: e.clientY }), { passive: true });
 registerKeyboard({
-  id: "sound:toggle-mode",
+  id: "comp:navigator",
   priority: EditorKeyboardPriority.timeline,
   handle(e) {
-    if (e.key !== "Tab" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || previewing.value) return false;
-    void toggleSounds();
+    if (e.key !== "Tab" || e.metaKey || e.ctrlKey || e.altKey || previewing.value) return false;
+    if (e.shiftKey) {
+      void toggleSounds();
+      return true;
+    }
+    navigatorAt.value = { ...lastPointer };
+    navigatorOpen.value = !navigatorOpen.value;
     return true;
   },
 });
@@ -3902,6 +3912,15 @@ registerKeyboard({
 
           <EditorComponentStageHost ref="stageHostRef" :layers="stagedComponentLayers" />
           <ShellNewCompDialog />
+          <ShellCompNavigator
+            v-model:open="navigatorOpen"
+            v-model:at="navigatorAt"
+            :project-id="projectId"
+            :comp-id="shaderId"
+            :comp-name="shaderName"
+            :layers="layers"
+            :names="compNames"
+          />
         </ClientOnly>
         <!-- The scene file (the document) has problems: the comp shows its last good version. -->
         <div v-if="sceneProblems" class="absolute top-2 left-2 z-40 max-w-[60%] rounded-[var(--s-r)] bg-[#5a1d1d] px-2 py-1 text-[11px] whitespace-pre-wrap text-[#ffd6d6]" :title="sceneProblems">Scene file: {{ sceneProblems.split("\n")[0] }}</div>
