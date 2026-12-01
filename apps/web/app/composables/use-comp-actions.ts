@@ -7,26 +7,19 @@ export function useCompActions(projectId: MaybeRefOrGetter<string>, activeCompId
   const busy = ref(false);
   const base = () => `/api/projects/${toValue(projectId)}/compositions`;
 
+  const { openNewComp } = useNewCompDialog();
+  /** "+": the New Composition dialog (name, size, fps, duration); the created comp opens. */
   async function create(open = true) {
     if (busy.value) return;
-    busy.value = true;
-    try {
-      // The next free "Comp N" from the fresh list (the cached one can be empty or stale).
-      await refresh();
-      const names = new Set(comps.value.map((c) => c.name));
-      let n = comps.value.length + 1;
-      while (names.has(`Comp ${n}`)) n++;
-      const created = await $fetch<CompositionMeta>(base(), {
-        method: "POST",
-        body: { name: `Comp ${n}` },
-      });
-      await refresh();
-      if (open) await navigateTo(`/shader/${created.id}`);
-    } catch (e) {
-      console.error("Failed to create composition:", e);
-    } finally {
-      busy.value = false;
-    }
+    // The next free "Comp N" from the fresh list (the cached one can be empty or stale) as the suggested name.
+    await refresh();
+    const names = new Set(comps.value.map((c) => c.name));
+    let n = comps.value.length + 1;
+    while (names.has(`Comp ${n}`)) n++;
+    const id = await openNewComp(toValue(projectId), `Comp ${n}`);
+    if (!id) return;
+    await refresh();
+    if (open) await navigateTo(`/shader/${id}`);
   }
 
   async function duplicate(comp: CompositionMeta) {
