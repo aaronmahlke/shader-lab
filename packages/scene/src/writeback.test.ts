@@ -91,6 +91,13 @@ describe("writeBack", () => {
     const r = edit((_c, subs) => (T(subs["shot-pr"], "camera", "zoom").keys = T(subs["shot-pr"], "camera", "zoom").keys.map((k: any) => ({ ...k, time: k.time + 1e-7 }))));
     expect(r.changed).toBe(false);
   });
+  test("clip dragged onto a new track → the track is created and the clip moves there", () => {
+    const r = edit((c) => {
+      c.settings!.audioTracks = [...(c.settings!.audioTracks ?? []), { id: "trk-new", name: "Whoosh 2" }];
+      L(c, "clip:w1").track = "trk-new";
+    });
+    expect(r.scene.score!.map((t) => [t.id, t.clips.map((x) => x.id)])).toEqual([["whoosh", []], ["trk-new", ["w1"]]]);
+  });
   test("round trip is stable", () => {
     const r1 = edit((c) => (L(c, "grain").values.grainIntensity = 0.03));
     const x2 = expandScene(r1.scene);

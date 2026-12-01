@@ -62,6 +62,13 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
     for (const [k, v] of trk(sub, `${subId}::`)) bT.set(k, v);
     for (const [k, v] of trk(ed, `${subId}::`)) eT.set(k, v);
   }
+  /** A score track by id; a track the editor just created (settings.audioTracks) is added (its fields follow below). */
+  const trackFor = (id: string) => {
+    let t = out.score.find((x) => x.id === id);
+    const def = (edited.settings?.audioTracks ?? []).find((d) => d.id === id);
+    if (!t && def) out.score.push((t = { id: def.id, name: def.name, clips: [] }));
+    return t;
+  };
   /** Inside a shot precomp, times are already shot-relative. */
   const inSub = (id: string) => id.includes("::");
   const tracksOf = (m: Map<string, PropertyTrack>, id: string) => [...m.values()].filter((t) => t.layerId === id);
@@ -194,7 +201,7 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
       const [ea, eb] = timingOf(e), [ba, bb] = timingOf(b);
       // Moved to another track.
       if (e.track && e.track !== origin.track) {
-        const to = out.score.find((x) => x.id === e.track);
+        const to = trackFor(e.track);
         if (to) {
           t.clips.splice(ci, 1);
           to.clips.push(c);
@@ -253,7 +260,7 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
   for (const e of edited.layers) {
     if (base.origins.has(e.id)) continue;
     if (e.type === "audio" && e.track) {
-      const t = out.score.find((x) => x.id === e.track);
+      const t = trackFor(e.track);
       if (!t) continue;
       const [a, b] = timingOf(e);
       const v = e.values;

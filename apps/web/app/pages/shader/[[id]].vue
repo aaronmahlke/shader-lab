@@ -1821,6 +1821,22 @@ function onSoloSelectedTrack() {
 }
 /** Track header: mute / solo (solo exclusive unless ⌘) / rename. */
 let trackRecordTimer: ReturnType<typeof setTimeout> | null = null;
+/** Clips dragged onto another track (Ableton); `null` = into the empty row below → a new track named after their track. */
+function onMoveClips(ids: string[], trackId: string | null) {
+  const tracksNow = [...(settings.value.audioTracks ?? [])];
+  let tid = trackId;
+  if (!tid) {
+    const from = tracksNow.find((t) => t.id === layers.value.find((l) => l.id === ids[0])?.track);
+    const base = (from?.name ?? "Track").replace(/\s+\d+$/, "");
+    const n = tracksNow.filter((t) => t.name === base || t.name.startsWith(`${base} `)).length;
+    tid = `trk-${Math.random().toString(36).slice(2, 8)}`;
+    tracksNow.push({ id: tid, name: n ? `${base} ${n + 1}` : base, color: TRACK_COLORS[tracksNow.length % TRACK_COLORS.length] });
+    settings.value = { ...settings.value, audioTracks: tracksNow };
+  }
+  // In place (the same clip objects; a drag may still hold them).
+  for (const l of layers.value) if (ids.includes(l.id) && l.track) l.track = tid;
+  history.record();
+}
 function onUpdateTrack(id: string, patch: Record<string, unknown>, exclusiveSolo = false) {
   const list = (settings.value.audioTracks ?? []).map((t) => (t.id === id ? { ...t, ...patch } : exclusiveSolo && patch.solo ? { ...t, solo: false } : t));
   settings.value = { ...settings.value, audioTracks: list };
@@ -3881,6 +3897,7 @@ registerKeyboard({
             @reorder-tracks="(ids: string[]) => { const by = new Map((settings.audioTracks ?? []).map((t) => [t.id, t])); settings = { ...settings, audioTracks: ids.map((id) => by.get(id)!).filter(Boolean) }; history.record(); }"
             @drop-clip="onDropClip"
             @update-track="onUpdateTrack"
+            @move-clips="onMoveClips"
             @select-sound-slot="(k: string) => soundsPanelRef?.selectByKey(k)"
             @drop-sound="(k: string, id: string) => soundsPanelRef?.dropOn(k, id)"
             @move-sound-slot="(k: string, off: number) => soundsPanelRef?.moveSlot(k, off)"

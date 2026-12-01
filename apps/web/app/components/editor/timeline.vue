@@ -172,6 +172,8 @@ type Emits = {
   "solo-sound-slot": [key: string, add: boolean];
   /** Scoring mode: a sound dropped on a track (or on the empty area: trackId null = new track) at a time. */
   "drop-clip": [trackId: string | null, time: number, soundId: string];
+  /** Clips dragged onto another track; null = a new track (the empty row below the tracks). */
+  "move-clips": [clipIds: string[], trackId: string | null];
   /** Scoring mode: change a track (mute, solo, name…). */
   "update-track": [id: string, patch: Record<string, unknown>, exclusiveSolo?: boolean];
   "toggle-scene-sounds": [];
@@ -2573,6 +2575,7 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
   if (!selection.has(layer.id)) return;
 
   const startX = e.clientX;
+  const startY = e.clientY;
   const startIn = layerInPoint(layer);
   const startOut = layerOutPoint(layer);
   const frame = 1 / settings.fps;
@@ -2590,6 +2593,7 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
   const startWindowList = [...startWindows.values()];
 
   // Ableton: the dragged edge (or the clip start, when moving) lands on the adaptive grid; ⌥ / ⌘ = free (frames).
+  let targetTrack: string | null = null;
   const toGrid = (t: number, free: boolean) => (free ? Math.round(t * settings.fps) / settings.fps : snapToGrid(t, grid.value));
 
   // Moving a bar shifts the layer in time: keyframes travel with it.
@@ -2612,7 +2616,7 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
   }
 
   function onMove(ev: PointerEvent) {
-    if (!dragging && Math.abs(ev.clientX - startX) < 3) return;
+    if (!dragging && Math.abs(ev.clientX - startX) < 3 && Math.abs(ev.clientY - startY) < 3) return;
     if (!dragging) {
       dragging = true;
       history?.beginGesture();
@@ -2620,8 +2624,15 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
 
     const deltaTime = (ev.clientX - startX) / pxPerSecond.value;
     const free = !snapping.value || ev.altKey || ev.metaKey;
+    // Clips: up / down onto another track, or into the empty row below = a new track (Ableton).
+    if (mode === "move" && layer.track) {
+      const row = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-track-row]")?.dataset.trackRow ?? null;
+      targetTrack = row && row !== layer.track ? row : null;
+      trackDropKey.value = targetTrack;
+    }
     if (mode === "move") {
-      const delta = toGrid(startIn + deltaTime, free) - startIn;
+      // Straight up / down (onto another track) keeps the time.
+      const delta = Math.abs(ev.clientX - startX) < 3 ? 0 : toGrid(startIn + deltaTime, free) - startIn;
       // Clamp one shared delta so every moved bar keeps a grabbable slice inside the composition.
       const clamped = clampGroupBarMoveDelta(delta, startWindowList, settings.duration);
       for (const moved of movedLayers) {
@@ -2656,6 +2667,12 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     if (dragging) history?.commitGesture();
+    if (targetTrack) {
+      const ids = movedLayers.filter((l) => l.track).map((l) => l.id);
+      emit("move-clips", ids, targetTrack === "__new" ? null : targetTrack);
+      targetTrack = null;
+      trackDropKey.value = null;
+    }
   }
 
   window.addEventListener("pointermove", onMove);
@@ -3302,14 +3319,14 @@ function selectAllLayers() {
               </div>
             </div>
               <div
-                v-if="scoring"
+                data-track-row="__new"
                 class="flex w-full items-center gap-[6px] border-b border-dashed border-[var(--s-frame)] px-[66px] text-[var(--s-dim)] select-none"
                 :class="trackDropKey === '__new' && 'bg-[var(--s-accent)]/15 text-[var(--s-bright)]'"
                 :style="{ height: '32px' }"
                 @dragover.prevent="trackDropKey = '__new'"
                 @dragleave="trackDropKey === '__new' && (trackDropKey = null)"
                 @drop.prevent="onTrackDrop($event, null)"
-              >+ Drop a sound here for a new track</div>
+              >+ Drop a sound or drag a clip here for a new track</div>
             </template>
             <div v-if="modulatorEntries.length" class="border-t border-[var(--s-frame)]">
               <div class="flex h-7 items-center gap-1 border-b border-[var(--s-frame)] bg-[var(--s-tile)] px-1 select-none">
@@ -3606,6 +3623,7 @@ function selectAllLayers() {
                 <div
                   v-for="t in audioTracks"
                   :key="`tt-${t.id}`"
+                  :data-track-row="t.id"
                   class="relative border-b border-[var(--s-frame)] bg-[var(--s-inset)]"
                   :class="trackDropKey === t.id && 'ring-1 ring-inset ring-[var(--s-accent)]'"
                   :style="{ height: `${trackRowH(t)}px` }"
@@ -3640,7 +3658,7 @@ function selectAllLayers() {
                   </div>
                 </div>
                 <div
-                  v-if="scoring"
+                  data-track-row="__new"
                   class="relative border-b border-dashed border-[var(--s-frame)]"
                   :class="trackDropKey === '__new' && 'bg-[var(--s-accent)]/15'"
                   :style="{ height: '32px' }"
