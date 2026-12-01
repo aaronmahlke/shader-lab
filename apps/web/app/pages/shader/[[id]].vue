@@ -1486,11 +1486,7 @@ async function toggleSounds() {
     const r = await $fetch<{ id: string } | null>(`/api/sounds/session-for/${shaderId.value}`).catch(() => null);
     soundsSession.value = r?.id ?? null;
   }
-  if (!soundsSession.value) {
-    soundsNote.value = "Open with: shaderlab sounds <project> <scene>";
-    setTimeout(() => (soundsNote.value = null), 4000);
-    return;
-  }
+  // No session needed: the browser works on its own (a CLI session only adds the old picker's sound moments).
   soundsOpen.value = true;
 }
 /**
@@ -3704,13 +3700,13 @@ registerKeyboard({
 
 
         <aside
-          v-if="soundsOpen && soundsSession && !previewing"
+          v-if="soundsOpen && !previewing"
           class="relative shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
           :style="{ width: `${soundsWidth}px` }"
         >
           <!-- Drag the left edge to resize (remembered). -->
           <div class="absolute inset-y-0 left-0 z-30 w-[5px] cursor-col-resize hover:bg-[var(--s-accent)]/40" title="Drag to resize" @pointerdown="onSoundsResize" @dblclick="soundsWidth = 720" />
-          <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" v-model:lanes="soundLanes" @place="(id: string) => onDropClip(selectedLayer?.track ?? null, currentTime, id)" @solo="onSoloSelectedTrack" :session-id="soundsSession" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
+          <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" v-model:lanes="soundLanes" @place="(id: string) => onDropClip(selectedLayer?.track ?? null, currentTime, id)" @solo="onSoloSelectedTrack" :session-id="soundsSession ?? undefined" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
         </aside>
 
         <aside
@@ -3791,7 +3787,7 @@ registerKeyboard({
           <div class="min-h-0 flex-1">
           <!-- Scoring mode: Ableton-like Arrangement (every sound is a track). -->
           <ScoreArrangement
-            v-if="soundsOpen"
+            v-if="false"
             v-model:layers="layers"
             v-model:settings="settings"
             v-model:current-time="currentTime"
@@ -3826,7 +3822,7 @@ registerKeyboard({
             :sound-lanes="[]"
             :scene-sounds-muted="sceneSoundsMuted"
             @toggle-scene-sounds="sceneSoundsMuted = !sceneSoundsMuted"
-            :scoring="soundsOpen"
+            :scoring="false"
             :event-markers="scoreMarkers"
             :kits="sceneKits"
             :start-marker="startMarker"

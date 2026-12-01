@@ -36,7 +36,8 @@ export type SoundsEditorApi = {
 };
 
 const { sessionId, editor, draft = null } = defineProps<{
-  sessionId: string;
+  /** A CLI picker session (the old sound moments); without one the panel is a plain library browser. */
+  sessionId?: string;
   editor: SoundsEditorApi;
   /** The rendered draft the stage shows while the panel is open (null: live stage). */
   draft?: { renderedAt: string; stale: boolean } | null;
@@ -91,6 +92,7 @@ async function applyPack(id: string) {
   filmPicks.value = { ...filmPicks.value, ...bulk };
   rebuildPicks();
   await syncSwaps();
+  if (!sessionId) return;
   await $fetch("/api/sounds/pick", { method: "POST", body: { session: sessionId, bulk } }).catch(() => say("Couldn't save"));
   say(`Started from ${p.name}: ${Object.keys(bulk).length} moments`);
 }
@@ -117,7 +119,7 @@ onMounted(async () => {
   try {
     const [lib, ses] = await Promise.all([
       $fetch<{ items: Item[]; favorites: string[]; rejected?: string[] }>("/api/sounds/library"),
-      $fetch<Session>(`/api/sounds/session/${sessionId}`),
+      sessionId ? $fetch<Session>(`/api/sounds/session/${sessionId}`) : Promise.resolve<Session>({ id: "", projectName: "", scene: "", compId: null, slots: [], music: null }),
     ]);
     items.value = lib.items;
     favorites.value = new Set(lib.favorites);
@@ -249,6 +251,7 @@ async function moveSlot(key: string, offset: number) {
   const s = slots.value.find((x) => x.key === key);
   if (!s || s.kind === "music") return;
   offsets.value = { ...offsets.value, [key]: offset };
+  if (!sessionId) return;
   await $fetch("/api/sounds/pick", { method: "POST", body: { session: sessionId, slot: key, offset } }).catch(() => say("Couldn't save the offset"));
   await syncSwaps();
   say(`${s.label}: ${offset > 0 ? "+" : ""}${Math.round(offset * 1000)} ms`);
