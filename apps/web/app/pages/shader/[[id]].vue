@@ -1075,7 +1075,8 @@ if (import.meta.client) {
     select: (id: string | null) => { selectedLayerIds.value = new Set(id ? [id] : []); selectedLayerId.value = id ?? null; },
     captureStats: () => lastCaptureStats,
     selection: () => ({ ids: [...selectedLayerIds.value], id: selectedLayerId.value, name: selectedLayer.value?.name ?? null }),
-    cached: () => frameCache.ranges().map(([a, b]) => [a / settings.value.fps, b / settings.value.fps]),
+    cacheFill: (a: number, b: number) => frameCache.debugFill(a, b),
+    cached: () => frameCache.ranges(),
     doc: () => ({ layers: layers.value, tracks: tracks.value, settings: settings.value, lfos: lfos.value, assignments: assignments.value, record: () => history.record() }),
     /** Comp basics for the CLI (frame ranges for parallel workers). */
     info: () => ({
@@ -1885,6 +1886,19 @@ const frameCache = useFrameCache({
   // Content, not counters: nested comps by their data (a remount re-loads them,
   // the hash comes back the same and the cached frames are reused).
   signature: () => frameSignature(),
+  // By time: a layer (with its keys and its place in the stack) only touches frames in its window.
+  parts: () => {
+    const dur = settings.value.duration;
+    const picture = layers.value.filter((l) => l.type !== "audio");
+    return {
+      global: [lfos.value, assignments.value, pictureSettings.value, Object.keys(registry.value).sort().map((k) => [k, registry.value[k]]), previewResolution.value, textEditingLayerId.value, projectComponents.value, RENDER_ENGINE_VERSION, picture.map((l) => l.id)],
+      items: picture.map((l) => ({
+        id: l.id,
+        range: [l.timing?.in ?? 0, l.timing?.out ?? dur] as [number, number],
+        data: [l, tracks.value.filter((t) => t.layerId === l.id)],
+      })),
+    };
+  },
   cacheKey: () => shaderId.value ?? "",
   getCanvas,
   renderAt: async (time: number) => {

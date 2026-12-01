@@ -101,7 +101,10 @@ export const Shot = z
     id: Id,
     name: z.string().optional(),
     dur: Duration,
-    overlap: Duration.optional().describe("The next shot starts this much before this one ends (its transition time)."),
+    overlap: z
+      .union([z.number(), z.string()])
+      .optional()
+      .describe("The next shot starts this much before this one ends (its transition time). Negative = a gap: the next shot starts that much after this one ends."),
     ui: z.string().optional().describe("A Vue component in components/ (real product UI)."),
     props: z.record(z.string(), z.unknown()).optional().describe("Props for the ui component / settings for the nested scene."),
     card: z.string().optional().describe("Text card: words reveal one by one."),

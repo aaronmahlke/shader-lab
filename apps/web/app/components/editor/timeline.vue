@@ -614,14 +614,9 @@ const audioTrackIds = computed(() => new Set(audioTracks.value.map((t) => t.id))
 /** Sound tracks show in every view (one world): one row per track with its clips, compact outside scoring. */
 const trackRows = computed(() => audioTracks.value.length > 0);
 const trackRowH = (t: { height?: number }) => (scoring ? (t.height ?? 40) : 26);
-/** Track header click: select the track's clips (⌘/⇧ adds), like selecting a track in a DAW. */
+/** Track header click: the track row selects its clips, through the same primitive as layer rows. */
 function selectTrackClips(trackId: string, e: MouseEvent) {
-  const ids = clipsOn(trackId).map((l) => l.id);
-  if (!ids.length) return;
-  const next = e.metaKey || e.ctrlKey || e.shiftKey ? new Set([...selectedLayerIds.value, ...ids]) : new Set(ids);
-  selectedLayerIds.value = next;
-  selectedLayerId.value = ids[0]!;
-  selectionAnchorId.value = ids[0]!;
+  selectRow(clipsOn(trackId).map((l) => l.id), e);
 }
 const clipsOn = (trackId: string) => layers.value.filter((l) => l.type === "audio" && l.track === trackId);
 const trackDropKey = ref<string | null>(null);
@@ -2785,52 +2780,64 @@ watch(selectedKeyframes, (keys) => {
  * Returns the resulting selection so pointerdown handlers can use it right
  * away: the selection models are defineModel and only sync back next tick.
  */
-function selectLayer(id: string, e?: MouseEvent): Set<string> | null {
-  selectedRowKeys.value = new Set();
-  const index = layerIndex(id);
-  if (index === -1) return null;
+/**
+ * Selection order of the rows as they're shown: layer rows (top → bottom), then each track's clips. One order for
+ * every row kind, so ⇧-ranges, ⌘-toggles and ⌘A behave the same for layers and tracks.
+ */
+function rowOrder(): string[] {
+  const ids = layers.value.filter((l) => !(trackRows.value && l.track && audioTrackIds.value.has(l.track))).map((l) => l.id);
+  for (const t of audioTracks.value) for (const c of clipsOn(t.id)) ids.push(c.id);
+  return ids;
+}
 
+/**
+ * Select a row: a layer (one id) or a track (its clips). Plain click = only this row, ⌘ = toggle it, ⇧ = everything
+ * from the anchor to it in row order. The one selection primitive for every row kind.
+ */
+function selectRow(ids: string[], e?: MouseEvent): Set<string> | null {
+  if (!ids.length) return null;
+  selectedRowKeys.value = new Set();
+  const order = rowOrder();
+  const first = ids[0]!;
   let next: Set<string>;
   if (e?.shiftKey) {
     const anchorId = selectionAnchorId.value ?? selectedLayerId.value;
-    const anchorIndex = anchorId ? layerIndex(anchorId) : index;
-    const lo = Math.min(anchorIndex, index);
-    const hi = Math.max(anchorIndex, index);
-    next = new Set(layers.value.slice(lo, hi + 1).map((l) => l.id));
+    const at = (id: string) => order.indexOf(id);
+    const anchorIndex = anchorId && at(anchorId) >= 0 ? at(anchorId) : at(first);
+    const idx = ids.map(at).filter((i) => i >= 0);
+    const lo = Math.min(anchorIndex, ...idx);
+    const hi = Math.max(anchorIndex, ...idx);
+    next = new Set(order.slice(lo, hi + 1));
     selectedLayerIds.value = next;
   } else if (e?.metaKey || e?.ctrlKey) {
     next = new Set(selectedLayerIds.value);
-    const adding = !next.has(id);
-    if (adding) next.add(id);
-    else next.delete(id);
+    const adding = !ids.every((id) => next.has(id));
+    for (const id of ids) adding ? next.add(id) : next.delete(id);
     selectedLayerIds.value = next;
-    selectionAnchorId.value = id;
+    selectionAnchorId.value = first;
     selectedKeyframes.value = [];
     if (next.size === 0) {
       selectedLayerId.value = null;
       history?.record();
       return next;
     }
-    if (adding) {
-      selectedLayerId.value = id;
-    } else {
-      selectedLayerId.value =
-        selectedLayerId.value && next.has(selectedLayerId.value)
-          ? selectedLayerId.value
-          : [...next][0]!;
-    }
+    selectedLayerId.value = adding ? first : selectedLayerId.value && next.has(selectedLayerId.value) ? selectedLayerId.value : [...next][0]!;
     history?.record();
     return next;
   } else {
-    next = new Set([id]);
+    next = new Set(ids);
     selectedLayerIds.value = next;
-    selectionAnchorId.value = id;
+    selectionAnchorId.value = first;
   }
-
-  selectedLayerId.value = id;
+  selectedLayerId.value = first;
   selectedKeyframes.value = [];
   history?.record();
   return next;
+}
+
+function selectLayer(id: string, e?: MouseEvent): Set<string> | null {
+  if (layerIndex(id) === -1) return null;
+  return selectRow([id], e);
 }
 
 function selectAllLayers() {

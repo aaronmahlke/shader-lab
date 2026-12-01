@@ -21,6 +21,12 @@ type FrameCacheOptions = {
   duration: () => number;
   /** Everything that affects rendering (hashed); a new state gets its own cache entry. */
   signature: () => unknown;
+  /**
+   * The same state split by time: `global` (affects every frame) and `items` that each only affect frames inside
+   * their range (a layer and its keys). When only items change, the new state starts with the old state's frames
+   * outside the changed items' old + new ranges: move a clip at 6 s and only 6–8 s re-renders.
+   */
+  parts?: () => { global: unknown; items: { id: string; range: [number, number]; data: unknown }[] };
   /** Which comp this is (entries are per comp). */
   cacheKey: () => string;
   /** The renderer's canvas (frames are captured from it). */
@@ -327,11 +333,59 @@ export function useFrameCache(opts: FrameCacheOptions) {
     }, IDLE_DELAY_MS);
   }
 
+  /** Per-item hashes of the last state (for carrying frames over to the next one). */
+  type Parts = { key: string; global: string; items: Map<string, { hash: string; range: [number, number] }> };
+  let lastParts: Parts | null = null;
+  function readParts(key: string): Parts | null {
+    const p = opts.parts?.();
+    if (!p) return null;
+    return { key, global: hashString(JSON.stringify(p.global)), items: new Map(p.items.map((it) => [it.id, { hash: hashString(JSON.stringify(it.data)), range: it.range }])) };
+  }
+  /** Frames of `from` outside the changed items' old + new ranges, copied into `to` (same comp, same global state). */
+  function carryOver(from: CacheEntry, to: CacheEntry, a: Parts, b: Parts) {
+    if (a.global !== b.global || !from.frames.size) return;
+    const dirty: [number, number][] = [];
+    for (const id of new Set([...a.items.keys(), ...b.items.keys()])) {
+      const x = a.items.get(id), y = b.items.get(id);
+      if (x && y && x.hash === y.hash) continue;
+      if (x) dirty.push(x.range);
+      if (y) dirty.push(y.range);
+    }
+    const pad = 2 / Math.max(1, opts.fps()); // motion blur reaches a little past a layer's window
+    const keep = [...from.frames.entries()].filter(([f]) => {
+      const t = f / Math.max(1, opts.fps());
+      return !dirty.some(([s, e]) => t >= s - pad && t <= e + pad);
+    });
+    const gen = generation;
+    void Promise.all(keep.map(async ([f, bmp]) => {
+      if (!bmp.width || to.frames.has(f)) return;
+      const copy = await createImageBitmap(bmp);
+      if (gen !== generation && entry !== to) return void copy.close();
+      to.frames.set(f, copy);
+      to.bytes += sizeOf(copy);
+      if (entry === to) {
+        bytes = to.bytes;
+        showing.value = frames.has(frameOf(opts.currentTime.value));
+        version.value++;
+      }
+    })).then(() => {
+      if (entry === to) {
+        evict();
+        syncBytes();
+      }
+    });
+  }
+
   watch(
     () => opts.cacheKey() + "|" + hashString(JSON.stringify(opts.signature())),
     (key, prev) => {
       if (prev !== undefined) lastEditAt = performance.now();
+      const before = entry;
+      const parts = readParts(key);
       useEntry(key);
+      // Same comp, a new state without frames yet: start from the old state's frames that can't have changed.
+      if (prev !== undefined && parts && lastParts && entry !== before && entry.frames.size === 0 && prev.split("|")[0] === key.split("|")[0]) carryOver(before, entry, lastParts, parts);
+      if (parts) lastParts = parts;
       if (!showing.value) opts.restoreLive();
       scheduleIdle();
     },
@@ -402,5 +456,17 @@ export function useFrameCache(opts: FrameCacheOptions) {
     if (!on) scheduleIdle();
   }
 
-  return { has, get, ensure, frameOf, frameCount, showing, buffering, version, ranges, clear, suspend, kick: () => void work() };
+  /** Tests: fill seconds [a, b] with placeholder frames (checks what an edit keeps without rendering). */
+  async function debugFill(a: number, b: number) {
+    for (let f = frameOf(a); f <= frameOf(b); f++) {
+      if (frames.has(f)) continue;
+      const bmp = await createImageBitmap(new ImageData(2, 2));
+      frames.set(f, bmp);
+      bytes += sizeOf(bmp);
+    }
+    entry.bytes = bytes;
+    version.value++;
+  }
+
+  return { has, get, ensure, frameOf, frameCount, showing, buffering, version, ranges, clear, suspend, debugFill, kick: () => void work() };
 }
