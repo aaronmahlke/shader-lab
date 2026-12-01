@@ -48,6 +48,10 @@ export function registerScenes(folder: string): Comp[] {
       }
     }
   }
+  // Deleted scene files are gone as comps too.
+  const before = manifest.compositions.length;
+  manifest.compositions = manifest.compositions.filter((c) => !isSceneDoc(c.file) || existsSync(join(folder, c.file)));
+  if (manifest.compositions.length !== before) changed = true;
   if (changed) writeFileSync(mf, JSON.stringify(manifest, null, 2));
   return manifest.compositions;
 }

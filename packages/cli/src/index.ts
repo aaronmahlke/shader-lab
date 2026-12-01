@@ -17,6 +17,7 @@ import { listenCommand } from "./commands/listen";
 import { vendorCommand } from "./commands/vendor";
 import { soundsCommand } from "./commands/sounds";
 import { buildCommand, checkCommand, migrateCommand, outlineCommand } from "./commands/scene";
+import { scoreCommand } from "./commands/score";
 
 const main = defineCommand({
   meta: {
@@ -41,6 +42,7 @@ const main = defineCommand({
     check: checkCommand,
     build: buildCommand,
     migrate: migrateCommand,
+    score: scoreCommand,
     outline: outlineCommand,
     parity: parityCommand,
     compare: compareCommand,

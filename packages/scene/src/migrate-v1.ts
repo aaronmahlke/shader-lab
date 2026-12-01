@@ -130,6 +130,7 @@ export function migrateV1(v1: V1): { scene: SceneInput; warnings: string[] } {
     ...(film.bpm ? { bpm: film.bpm } : {}),
     ...(film.motion_blur === false ? { motionBlur: false } : {}),
     ...(film.loudness != null ? { loudness: film.loudness } : {}),
+    ...(v1.use?.sounds ? { sounds: Array.isArray(v1.use.sounds) ? v1.use.sounds : [v1.use.sounds] } : {}),
     layers,
     shots,
     ...(Object.keys(camera).length ? { camera } : {}),

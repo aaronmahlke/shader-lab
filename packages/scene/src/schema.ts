@@ -207,6 +207,10 @@ export const Scene = z
     motionBlur: z.boolean().optional(),
     loudness: z.number().optional().describe("Target LUFS (default −14)."),
     master: z.object({ volume: z.number().optional(), effects: z.array(AudioEffect).optional() }).strict().optional(),
+    sounds: z
+      .array(z.string())
+      .optional()
+      .describe("Sound packs (folders with pack.yaml, or library names like sfx/launch-kit): roles for `shaderlab score add --role` resolve in order."),
     layers: z
       .array(Layer)
       .default([])
