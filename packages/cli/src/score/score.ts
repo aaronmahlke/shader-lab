@@ -197,9 +197,33 @@ export function scoreKit(folder: string, sceneRel: string, opts: { kit: string; 
       ...(flt?.length ? { effects: [{ id: "lp", type: "filter", params: { mode: fx!.params.mode ?? 0, q: fx!.params.q ?? 0.7, freq: { keys: flt } } }] } : {}),
     };
     if (stem) {
+      // Clips only where the stem plays (like placing loops in a DAW), not one muted-by-automation clip over the film.
       const t = ensureTrack(scene, `music-${stem}`, `Music · ${stem}`);
-      t.clips.push({ ...base, id: uniqueClipId(scene, `kit-${stem}`) });
-      changes.push(`Music · ${stem}: ${base.name} (looped, ${vol?.length ?? 0} volume keys${flt?.length ? `, ${flt.length} filter keys` : ""})`);
+      const abs = comp.tracks.find((x) => x.layerId === l.id && x.paramName === "volume")?.keys ?? [];
+      const fabs = fx ? comp.tracks.find((x) => x.layerId === l.id && x.paramName === `fx:${fx.id}:freq`)?.keys ?? [] : [];
+      const loopLen = soundLength(join(folder, sound));
+      const spans = playingSpans(abs, comp.settings.duration);
+      for (const sp of spans) {
+        const inner = abs.filter((k) => k.time >= sp.a + sp.fadeIn - 1e-6 && k.time <= sp.b - sp.fadeOut + 1e-6);
+        const levels = [...new Set(inner.map((k) => r3(k.value)))];
+        const volume = levels.length <= 1 ? (levels[0] ?? Number(l.values.volume ?? 0)) : { keys: inner.map((k) => [r3(k.time - sp.a), r3(k.value)] as [number, number]) };
+        const freq = fabs.length ? sliceKeys(fabs, sp.a, sp.b) : null;
+        t.clips.push({
+          id: uniqueClipId(scene, `kit-${stem}`),
+          sound,
+          name: stem,
+          at: r3(sp.a),
+          dur: r3(sp.b - sp.a),
+          // In phase with the bar grid: the loop plays from where it would be at this time.
+          ...(loopLen > 0 && sp.a % loopLen > 1e-3 ? { start: r3(sp.a % loopLen) } : {}),
+          loop: true,
+          ...(sp.fadeIn > 0 ? { fade_in: r3(sp.fadeIn) } : {}),
+          ...(sp.fadeOut > 0 ? { fade_out: r3(sp.fadeOut) } : {}),
+          volume,
+          ...(freq ? { effects: [{ id: "lp", type: "filter", params: { mode: fx!.params.mode ?? 0, q: fx!.params.q ?? 0.7, freq: freq.every((k) => k[1] === freq[0]![1]) ? freq[0]![1] : { keys: freq } } }] } : {}),
+        });
+      }
+      changes.push(`Music · ${stem}: ${spans.map((sp) => `${sp.a.toFixed(2)}–${sp.b.toFixed(2)}`).join(", ")}`);
     } else {
       const t = ensureTrack(scene, "transitions", "Transitions");
       const kind = l.name.startsWith("Riser") ? "riser" : "hit";
@@ -348,4 +372,37 @@ function editDistance(a: string, b: string): number {
   for (let j = 1; j <= b.length; j++) d[0]![j] = j;
   for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) d[i]![j] = Math.min(d[i - 1]![j]! + 1, d[i]![j - 1]! + 1, d[i - 1]![j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
   return d[a.length]![b.length]!;
+}
+
+const MUTED = -60;
+/** Where a stem is audible: spans between its fades (from the arranger's volume keys, absolute times). */
+function playingSpans(keys: { time: number; value: number }[], duration: number): { a: number; b: number; fadeIn: number; fadeOut: number }[] {
+  const out: { a: number; b: number; fadeIn: number; fadeOut: number }[] = [];
+  let cur: { a: number; fadeIn: number } | null = null;
+  keys.forEach((k, i) => {
+    const on = k.value > MUTED;
+    const prev = keys[i - 1];
+    if (on && !cur) cur = prev && prev.value <= MUTED ? { a: prev.time, fadeIn: k.time - prev.time } : { a: i === 0 ? Math.min(0, k.time) : k.time, fadeIn: 0 };
+    if (!on && cur && prev) {
+      out.push({ a: Math.max(0, cur.a), b: k.time, fadeIn: cur.fadeIn, fadeOut: k.time - prev.time });
+      cur = null;
+    }
+  });
+  if (cur) out.push({ a: Math.max(0, (cur as { a: number }).a), b: duration, fadeIn: (cur as { fadeIn: number }).fadeIn, fadeOut: 0 });
+  return out.filter((s) => s.b - s.a > 0.05);
+}
+/** Keys within [a, b], rebased to a, with the value at a first. */
+function sliceKeys(keys: { time: number; value: number; curve?: number[] }[], a: number, b: number): [number, number, "in"?][] {
+  const valueAt = (t: number) => {
+    const i = keys.findIndex((k) => k.time > t);
+    if (i === 0) return keys[0]!.value;
+    if (i < 0) return keys.at(-1)!.value;
+    const p = keys[i - 1]!, n = keys[i]!;
+    return p.value + ((n.value - p.value) * (t - p.time)) / (n.time - p.time);
+  };
+  const ease = (k: { curve?: number[] }) => (k.curve && k.curve.join() === "0.4,0,1,1" ? "in" : undefined);
+  const first = keys.filter((k) => k.time <= a + 1e-6).at(-1);
+  const out: [number, number, "in"?][] = [first && ease(first) ? [0, r3(valueAt(a)), "in"] : [0, r3(valueAt(a))]];
+  for (const k of keys) if (k.time > a + 1e-6 && k.time < b - 1e-6) out.push(ease(k) ? [r3(k.time - a), r3(k.value), "in"] : [r3(k.time - a), r3(k.value)]);
+  return out;
 }

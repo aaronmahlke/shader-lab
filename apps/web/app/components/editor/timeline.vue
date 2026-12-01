@@ -734,26 +734,29 @@ function waveformPath(layer: LayerInstance): { d: string; seconds: number } | nu
   // Trimmed clips (start offset) and pitched ones (rate) show the part of the sound that actually plays.
   const rate = Math.pow(2, (typeof layer.values.pitch === "number" ? layer.values.pitch : 0) / 12);
   const skip = typeof layer.values.startOffset === "number" ? layer.values.startOffset : 0;
-  const key = `${version}|${seconds.toFixed(3)}|${skip.toFixed(3)}|${rate.toFixed(3)}|${layer.values.src}`;
+  const loop = layer.values.loop === true;
+  const key = `${version}|${seconds.toFixed(3)}|${skip.toFixed(3)}|${rate.toFixed(3)}|${loop ? 1 : 0}|${layer.values.src}`;
   if (waveformCache.has(key)) return waveformCache.get(key)!;
-  const built = buildWaveformPath(layer.values.src, seconds, skip, rate);
+  const built = buildWaveformPath(layer.values.src, seconds, skip, rate, loop);
   if (waveformCache.size > 400) waveformCache.clear();
   waveformCache.set(key, built);
   return built;
 }
-function buildWaveformPath(src: string, seconds: number, skip = 0, rate = 1): { d: string; seconds: number } | null {
+function buildWaveformPath(src: string, seconds: number, skip = 0, rate = 1, loop = false): { d: string; seconds: number } | null {
   const p = waveformPeaks(src);
   if (!p) return null;
   const first = Math.floor(skip * PEAKS_PER_SECOND);
   // Clip time t plays source time skip + t·rate.
-  const n = Math.min(Math.floor((p.length - first) / rate), Math.ceil(seconds * PEAKS_PER_SECOND));
+  // Looping clips repeat the sound (the engine loops the whole buffer after the start offset).
+  const n = loop ? Math.ceil(seconds * PEAKS_PER_SECOND) : Math.min(Math.floor((p.length - first) / rate), Math.ceil(seconds * PEAKS_PER_SECOND));
   if (n < 2) return null;
   const k = 1 / PEAKS_PER_SECOND;
   let top = "";
   let bottom = "";
   for (let i = 0; i < n; i++) {
     const x = (i * k).toFixed(3);
-    const v = Math.min(1, p[first + Math.floor(i * rate)] ?? 0).toFixed(3);
+    const idx = first + Math.floor(i * rate);
+    const v = Math.min(1, p[loop ? idx % p.length : idx] ?? 0).toFixed(3);
     top += `${i ? "L" : "M"}${x} -${v}`;
     bottom = `L${x} ${v}` + bottom;
   }

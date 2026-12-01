@@ -120,15 +120,18 @@ function wavePath(l: LayerInstance): { d: string; w: number } | null {
   const rate = Math.pow(2, num(l, "pitch") / 12);
   const first = Math.floor(num(l, "startOffset") * PEAKS_PER_SECOND);
   const secs = outOf(l) - inOf(l);
-  const n = Math.min(Math.floor((p.length - first) / rate), Math.ceil(secs * PEAKS_PER_SECOND));
+  // Looping clips repeat the sound (the engine loops the whole buffer after the start offset).
+  const loop = l.values.loop === true;
+  const n = loop ? Math.ceil(secs * PEAKS_PER_SECOND) : Math.min(Math.floor((p.length - first) / rate), Math.ceil(secs * PEAKS_PER_SECOND));
   if (n < 2) return null;
+  const at = (j: number) => p[loop ? (first + Math.floor(j * rate)) % p.length : first + Math.floor(j * rate)] ?? 0;
   // One point per ~2 px.
   const stride = Math.max(1, Math.floor(PEAKS_PER_SECOND / Math.max(1, pps.value / 2)));
   let top = "", bottom = "";
   for (let i = 0; i < n; i += stride) {
     const x = (i / PEAKS_PER_SECOND).toFixed(4);
     let v = 0;
-    for (let j = i; j < Math.min(n, i + stride); j++) v = Math.max(v, p[first + Math.floor(j * rate)] ?? 0);
+    for (let j = i; j < Math.min(n, i + stride); j++) v = Math.max(v, at(j));
     v = Math.min(1, v);
     top += `${top ? "L" : "M"}${x} ${(-v).toFixed(3)}`;
     bottom = `L${x} ${v.toFixed(3)}` + bottom;

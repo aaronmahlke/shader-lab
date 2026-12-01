@@ -1071,7 +1071,7 @@ if (import.meta.client) {
     /** The live document (reactive: changes behave like editor edits, autosave included). For tests and agents. */
     /** RAM preview: cached spans [start, end] in seconds (tests). */
     cacheSig: () => { const t = JSON.stringify(frameSignature()); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; },
-    select: (id: string) => { selectedLayerIds.value = new Set([id]); selectedLayerId.value = id; },
+    select: (id: string | null) => { selectedLayerIds.value = new Set(id ? [id] : []); selectedLayerId.value = id ?? null; },
     cached: () => frameCache.ranges().map(([a, b]) => [a / settings.value.fps, b / settings.value.fps]),
     doc: () => ({ layers: layers.value, tracks: tracks.value, settings: settings.value, lfos: lfos.value, assignments: assignments.value, record: () => history.record() }),
     /** Comp basics for the CLI (frame ranges for parallel workers). */
@@ -3251,7 +3251,13 @@ registerKeyboard({
   priority: EditorKeyboardPriority.transport,
   handle(e) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s") return false;
-    if (!selectedLayer.value?.track) return false;
+    if (!selectedLayer.value?.track) {
+      // Nothing (or a picture layer) selected: S clears every solo, if any.
+      if (selectedLayerIds.value.size || !(settings.value.audioTracks ?? []).some((t) => t.solo)) return false;
+      settings.value = { ...settings.value, audioTracks: (settings.value.audioTracks ?? []).map((t) => (t.solo ? { ...t, solo: false } : t)) };
+      history.record();
+      return true;
+    }
     onSoloSelectedTrack();
     return true;
   },
