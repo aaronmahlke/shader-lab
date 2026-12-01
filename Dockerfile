@@ -16,9 +16,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 FROM base AS deps
 WORKDIR /app
 COPY package.json bun.lock ./
+# Every workspace manifest: --frozen-lockfile fails when one is missing (adding apps/desktop broke every deploy
+# since Nov 25). Keep this list in step with apps/* and packages/*.
 COPY apps/web/package.json apps/web/package.json
+COPY apps/desktop/package.json apps/desktop/package.json
 COPY packages/core/package.json packages/core/package.json
 COPY packages/vue/package.json packages/vue/package.json
+COPY packages/scene/package.json packages/scene/package.json
+COPY packages/cli/package.json packages/cli/package.json
+# The server needs neither Electron nor a bundled browser: skip their big downloads.
+ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1 PUPPETEER_SKIP_DOWNLOAD=1
 # gl compiles here against Node 22 headers (official mirror, reliable).
 RUN bun install --frozen-lockfile
 
@@ -31,7 +38,8 @@ WORKDIR /app
 COPY --from=deps /app /app
 COPY . .
 RUN bun run --cwd packages/core build
-RUN cd apps/web && bunx nuxt build
+# The workspace's own nuxt (bunx fetched a separate copy that can't see @nuxt/kit with bun's isolated installs).
+RUN cd apps/web && bun nuxt build
 # The OG renderer needs the compiled gl binding inside the traced output;
 # fail the build loudly if nitro stops tracing it.
 RUN test -f apps/web/.output/server/node_modules/gl/build/Release/webgl.node \
