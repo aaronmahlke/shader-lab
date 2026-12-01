@@ -3821,7 +3821,7 @@ registerKeyboard({
         </aside>
 
         <aside
-          v-show="!previewing && (!soundsOpen || selectedLayer?.type === 'audio')"
+          v-show="!previewing"
           class="flex w-editor-panel shrink-0 flex-col overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
         >
           <EditorEasingPanel
