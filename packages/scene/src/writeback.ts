@@ -81,7 +81,7 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
     const changes: Record<string, unknown> = {};
     const names = new Set([...Object.keys(e.values), ...tracksOf(eT, id).map((t) => t.paramName), ...tracksOf(bT, id).map((t) => t.paramName)]);
     for (const n of names) {
-      if (n.startsWith("fx:") || n === "pointer") continue;
+      if (n.startsWith("fx:") || n.startsWith("anim:") || n === "pointer") continue;
       const et = eT.get(`${id}\u0000${n}`), bt = bT.get(`${id}\u0000${n}`);
       if (et?.keys.length && et.enabled !== false) {
         if (!bt || !keysEq(et.keys, bt.keys)) changes[n] = toKeys(et.keys, t0);
@@ -96,15 +96,17 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
     const t = m.get(`${id}\u0000${p}`);
     return t?.keys.length && t.enabled !== false ? toKeys(t.keys, t0) : undefined;
   };
-  const fxChanged = (id: string, b: LayerInstance, e: LayerInstance, t0: number) => {
-    const eb = fxOf(b, keysIn(bT, t0)), ee = fxOf(e, keysIn(eT, t0));
+  const fxChanged = (id: string, b: LayerInstance, e: LayerInstance, t0: number, field: "effects" | "animators" = "effects") => {
+    const eb = fxOf(b, keysIn(bT, t0), field), ee = fxOf(e, keysIn(eT, t0), field);
     return same(eb, ee) ? null : { value: ee };
   };
   const effectsField = (src: Layer, id: string, b: LayerInstance, e: LayerInstance, t0: number) => {
-    const ch = fxChanged(id, b, e, t0);
-    if (!ch) return;
-    if (ch.value) src.effects = ch.value;
-    else delete src.effects;
+    for (const field of ["effects", "animators"] as const) {
+      const ch = fxChanged(id, b, e, t0, field);
+      if (!ch) continue;
+      if (ch.value) src[field] = ch.value;
+      else delete src[field];
+    }
   };
   const mergeParams = (target: { params?: Record<string, unknown> }, ch: Record<string, unknown>) => {
     if (!Object.keys(ch).length) return;
@@ -182,8 +184,10 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
         o.params = { ...(o.params ?? {}), ...ch };
       }
       if (e.enabled !== b.enabled) override(s, key).enabled = e.enabled;
-      const fx = fxChanged(id, b, e, inSub(id) ? 0 : p.start);
-      if (fx) override(s, key).effects = fx.value ?? [];
+      for (const field of ["effects", "animators"] as const) {
+        const fx = fxChanged(id, b, e, inSub(id) ? 0 : p.start, field);
+        if (fx) override(s, key)[field] = fx.value ?? [];
+      }
       if (key !== "content" && key !== "inner") {
         const [ea, eb] = timingOf(e), [ba, bb] = timingOf(b);
         const t0 = inSub(id) ? 0 : p.start;
@@ -351,12 +355,13 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
 /** A layer's effects as the scene writes them (picture effects, or audio effects on audio layers); keyed params stay in the layer's params (fx:<id>:<param>). */
 type KeysFor = (layerId: string, param: string) => unknown;
 /** A layer's effects as the scene writes them (picture, or audio on audio layers); keyed params as keyframes in the effect. */
-function fxOf(l: LayerInstance, keysFor: KeysFor): Layer["effects"] {
-  const list = (l.type === "audio" ? l.audioEffects : l.effects) as { id: string; type: string; enabled?: boolean; params: Record<string, number> }[] | undefined;
+function fxOf(l: LayerInstance, keysFor: KeysFor, field: "effects" | "animators" = "effects"): Layer["effects"] {
+  const list = (field === "animators" ? l.animators : l.type === "audio" ? l.audioEffects : l.effects) as { id: string; type: string; enabled?: boolean; params: Record<string, number> }[] | undefined;
+  const prefix = field === "animators" ? "anim" : "fx";
   if (!list?.length) return undefined;
   return list.map((fx) => {
     const params: Record<string, unknown> = {};
-    for (const [p, v] of Object.entries(fx.params)) params[p] = keysFor(l.id, `fx:${fx.id}:${p}`) ?? v;
+    for (const [p, v] of Object.entries(fx.params)) params[p] = keysFor(l.id, `${prefix}:${fx.id}:${p}`) ?? v;
     return { id: fx.id, type: fx.type, ...(fx.enabled === false ? { enabled: false } : {}), params } as NonNullable<Layer["effects"]>[number];
   });
 }

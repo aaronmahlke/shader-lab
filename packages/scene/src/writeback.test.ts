@@ -118,6 +118,16 @@ describe("writeBack", () => {
     expect(T(x.subcomps["shot-claim"], "content", "fx:b1:radius").keys.map((k: any) => k.value)).toEqual([30, 0]);
     expect(writeBack(r.scene, x.comp, {}, x.subcomps).changed).toBe(false);
   });
+  test("text animators → layer.animators, keyed progress as keyframes in the animator; stable", () => {
+    const r = edit((c) => {
+      L(c, "bg").animators = [{ id: "rise-1", type: "rise", params: { progress: 0, by: 1, offsetY: 40 } }];
+      c.tracks!.push({ layerId: "bg", paramName: "anim:rise-1:progress", enabled: true, keys: [{ time: 1, value: 0 }, { time: 1.7, value: 1 }] });
+    });
+    expect(r.scene.layers.find((l) => l.id === "bg")!.animators).toEqual([{ id: "rise-1", type: "rise", params: { progress: { keys: [[1, 0], [1.7, 1]] }, by: 1, offsetY: 40 } }]);
+    const x = expandScene(r.scene);
+    expect(T(x.comp, "bg", "anim:rise-1:progress").keys.map((k: any) => [k.time, k.value])).toEqual([[1, 0], [1.7, 1]]);
+    expect(writeBack(r.scene, x.comp, {}, x.subcomps).changed).toBe(false);
+  });
   test("round trip is stable", () => {
     const r1 = edit((c) => (L(c, "grain").values.grainIntensity = 0.03));
     const x2 = expandScene(r1.scene);

@@ -58,6 +58,7 @@ export const Layer = z
     motionBlur: z.boolean().optional(),
     params: z.record(z.string(), Param).optional().describe("Every parameter of the layer type (and the transform: layerPositionX, layerScale, layerOpacity, …)."),
     effects: z.array(AudioEffect).optional().describe("Effects: audio layers → audio effects (filter, eq, …); picture layers → picture effects (gaussianBlur, …). Params can be keyframed."),
+    animators: z.array(AudioEffect).optional().describe("Text layers: text animators (type = preset id like rise / words / typewriter; params progress, by, order, stagger, opacity, offsetY, …). Keyframe progress."),
   })
   .strict();
 
@@ -92,6 +93,7 @@ export const Override = z
     parent: Id.optional(),
     params: z.record(z.string(), Param).optional(),
     effects: z.array(AudioEffect).optional().describe("The layer's effects (replaces the generated ones)."),
+    animators: z.array(AudioEffect).optional().describe("The layer's text animators (replaces the generated ones)."),
     removed: z.boolean().optional(),
   })
   .strict()

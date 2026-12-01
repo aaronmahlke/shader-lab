@@ -1,4 +1,5 @@
 import type { LayerInstance } from "../types/editor";
+import type { ResolvedAnimator } from "../compiler/text-animators";
 
 /**
  * Text rasterization shared by the browser and node renderers. The spec is
@@ -33,6 +34,8 @@ export type TextLayerSpec = {
   animBlur: number;
   /** 0 = smooth (eased, staggered), 1 = typewriter (characters pop in one by one). */
   animStyle: number;
+  /** The layer's text animators at this frame (see compiler/text-animators). */
+  animators: ResolvedAnimator[];
 };
 
 function num(v: unknown, fallback: number): number {
@@ -62,7 +65,41 @@ export function textSpecFromValues(values: Record<string, unknown>): TextLayerSp
     animOffsetX: num(values.animOffsetX, 0),
     animBlur: num(values.animBlur, 0),
     animStyle: num(values.animStyle, 0),
+    animators: Array.isArray(values.__animators) ? (values.__animators as ResolvedAnimator[]) : [],
   };
+}
+
+/** Every animator that applies: the layer's, plus the old flat Anim params as one (per character) while in use. */
+export function effectiveAnimators(spec: TextLayerSpec): ResolvedAnimator[] {
+  const list = [...spec.animators];
+  if (spec.animProgress < 1) {
+    list.unshift({
+      progress: spec.animProgress, by: 0, order: 0, stagger: spec.animStagger, typewriter: spec.animStyle,
+      opacity: spec.animFade, offsetY: spec.animOffsetY, offsetX: spec.animOffsetX, scale: spec.animScaleFrom,
+      rotation: spec.animRotation, blur: spec.animBlur,
+      // The old animator never drew a character before it started.
+      legacy: 1,
+    } as ResolvedAnimator);
+  }
+  return list;
+}
+
+/** Rank of unit `i` of `n` in an animator's order (forward, reverse, from center, random — deterministic). */
+function orderRank(order: number, i: number, n: number): number {
+  if (order === 1) return n - 1 - i;
+  if (order === 2) return Math.round(2 * Math.abs(i - (n - 1) / 2)); // the middle first, then outwards
+  if (order === 3) {
+    // Fisher–Yates with a fixed seed: the same text always shuffles the same way.
+    const idx = [...Array(n).keys()];
+    let seed = 0x9e3779b9 ^ n;
+    for (let k = n - 1; k > 0; k--) {
+      seed = (Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) | 0;
+      const j = Math.abs(seed) % (k + 1);
+      [idx[k], idx[j]] = [idx[j]!, idx[k]!];
+    }
+    return idx.indexOf(i);
+  }
+  return i;
 }
 
 /** Cache key: re-rasterize only when the spec or target size changes. */
@@ -125,7 +162,8 @@ type Canvas2DLike = {
 
 /** True when the spec needs the per-character animated path. */
 export function isTextAnimated(spec: TextLayerSpec): boolean {
-  return spec.animProgress < 1; // at progress 1 every animator resolves to identity
+  // At progress 1 every animator resolves to identity.
+  return spec.animProgress < 1 || spec.animators.some((a) => a.progress < 1);
 }
 
 /** Typewriter: number of characters shown at `progress` (all at 1). */
@@ -162,8 +200,10 @@ export type TextGlyph = {
   x: number;
   y: number;
   w: number;
-  /** Arrival progress 0..1 (animators ease from their start state at 0). */
+  /** Arrival progress 0..1 (animators ease from their start state at 0): the slowest animator. */
   t: number;
+  /** Per animator (effectiveAnimators order). */
+  ts: number[];
 };
 
 export type TextLayout = {
@@ -197,8 +237,17 @@ export function layoutTextSpec(
   const pad = Math.round(fontPx * 0.25);
   const trackingPx = spec.tracking * contentScale;
   const totalChars = lines.reduce((sum, line) => sum + line.length, 0);
-  const typewriter = spec.animStyle === 1;
-  const shown = typedCount(spec.animProgress, totalChars);
+  const animators = effectiveAnimators(spec);
+  // Unit counts per basis: characters, words, lines.
+  const totalWords = lines.reduce((sum, line) => sum + (line.trim() ? line.trim().split(/\s+/).length : 0), 0);
+  const counts = [totalChars, Math.max(1, totalWords), Math.max(1, lines.length)];
+  const unitT = (a: ResolvedAnimator, unit: number) => {
+    const n = counts[Math.round(a.by)] ?? totalChars;
+    const rank = orderRank(Math.round(a.order), unit, n);
+    if (a.typewriter >= 0.5) return rank < typedCount(a.progress, n) ? 1 : 0;
+    return charProgress(a.progress, rank, n, a.stagger);
+  };
+  let wordIndex = -1;
 
   const glyphs: TextGlyph[] = [];
   let end: { x: number; y: number } | null = null;
@@ -219,11 +268,13 @@ export function layoutTextSpec(
 
     for (let ci = 0; ci < line.length; ci++) {
       const w = widths[ci]!;
-      const t = typewriter
-        ? index < shown ? 1 : 0
-        : charProgress(spec.animProgress, index, totalChars, spec.animStagger);
-      const revealed = typewriter ? index < shown : index < shown || t >= 0.5;
-      glyphs.push({ ch: line[ci]!, x, y, w, t });
+      const ch = line[ci]!;
+      if (ch.trim() && (ci === 0 || !line[ci - 1]!.trim())) wordIndex++;
+      const units = [index, Math.max(0, wordIndex), li];
+      const ts = animators.map((a) => unitT(a, units[Math.round(a.by)] ?? index));
+      const t = ts.length ? Math.min(...ts) : 1;
+      const revealed = t >= 0.5;
+      glyphs.push({ ch, x, y, w, t, ts });
       index++;
       x += w;
       if (revealed) end = { x, y };
@@ -299,10 +350,23 @@ function drawTextSpecLayer(
   const layout = layoutTextSpec(spec, width, height, contentScale, (ch) => ctx.measureText(ch).width);
   const blurOffset = width + height + 1000; // glyph drawn off-canvas, its shadow lands in place
 
+  const animators = effectiveAnimators(spec);
   for (const g of layout.glyphs) {
-    if (g.ch === " " || g.t <= 0) continue;
-    const t = g.t;
-    const blurPx = spec.animBlur * (1 - t) * contentScale;
+    if (g.ch === " ") continue;
+    // Stack: offsets / rotation / blur add, scale and opacity multiply.
+    let dx = 0, dy = 0, s = 1, rot = 0, alpha = 1, blur = 0, hidden = false;
+    animators.forEach((a, k) => {
+      const u = 1 - (g.ts[k] ?? 1);
+      if ((a.typewriter >= 0.5 || (a as { legacy?: number }).legacy) && u >= 1) hidden = true;
+      dx += a.offsetX * u;
+      dy += a.offsetY * u;
+      s *= a.scale + (1 - a.scale) * (1 - u);
+      rot += a.rotation * u;
+      alpha *= 1 - a.opacity * u;
+      blur += a.blur * u;
+    });
+    if (hidden || alpha <= 0.001) continue;
+    const blurPx = blur * contentScale;
     ctx.save();
     if (blurPx > 0.25 && "shadowBlur" in ctx) {
       // Blur via the shadow trick (works in every canvas, unlike ctx.filter).
@@ -312,15 +376,10 @@ function drawTextSpecLayer(
       ctx.shadowOffsetX = blurOffset;
       ctx.shadowOffsetY = 0;
     }
-    ctx.translate(
-      g.x + g.w / 2 + (1 - t) * spec.animOffsetX * contentScale,
-      g.y + (1 - t) * spec.animOffsetY * contentScale,
-    );
-    const s = spec.animScaleFrom + (1 - spec.animScaleFrom) * t;
+    ctx.translate(g.x + g.w / 2 + dx * contentScale, g.y + dy * contentScale);
     if (s !== 1) ctx.scale(Math.max(s, 0.001), Math.max(s, 0.001));
-    const rot = spec.animRotation * (1 - t);
     if (rot !== 0) ctx.rotate((rot * Math.PI) / 180);
-    ctx.globalAlpha = Math.min(1, Math.max(0, 1 - spec.animFade * (1 - t)));
+    ctx.globalAlpha = Math.min(1, Math.max(0, alpha));
     ctx.fillText(g.ch, -g.w / 2, 0);
     ctx.restore();
   }

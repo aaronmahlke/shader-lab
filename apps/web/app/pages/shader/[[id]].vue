@@ -12,6 +12,7 @@ import type {
 import {
   LAYER_TEMPLATES,
   LAYER_EFFECTS,
+  TEXT_ANIMATOR_PARAMS,
   DEFAULT_COMPOSITION_SETTINGS,
   UNIVERSAL_LAYER_UNIFORMS,
   drivingCameraIdFor,
@@ -2305,12 +2306,13 @@ function paramValue(layerId: string, paramName: string, fallback: number): numbe
 }
 /** `fx:<effect id>:<param>`: the effect's own value (picture effects keyframe like any param). */
 function effectParamBase(layer: LayerInstance, paramName: string): number | undefined {
-  const m = /^fx:(.+):([^:]+)$/.exec(paramName);
+  const m = /^(fx|anim):(.+):([^:]+)$/.exec(paramName);
   if (!m) return undefined;
-  const fx = layer.effects?.find((e) => e.id === m[1]);
-  const v = fx?.params?.[m[2]!];
+  const item = (m[1] === "fx" ? layer.effects : layer.animators)?.find((e) => e.id === m[2]);
+  const v = item?.params?.[m[3]!];
   if (typeof v === "number") return v;
-  return fx ? LAYER_EFFECTS[fx.type]?.params.find((p) => p.name === m[2])?.default : undefined;
+  if (!item) return undefined;
+  return m[1] === "fx" ? LAYER_EFFECTS[item.type]?.params.find((p) => p.name === m[3])?.default : TEXT_ANIMATOR_PARAMS.find((p) => p.name === m[3])?.default;
 }
 
 /** Params an edit applies to: all position axes while Position is linked (AE). */
@@ -2357,6 +2359,15 @@ function setAnimatedValue(layerId: string, paramName: string, value: number) {
     }
     tracks.value = upsertKeyframe(tracks.value, layerId, p, currentTime.value, v);
   }
+}
+
+/** Keys 0 → 1 on `paramName` from the playhead over `dur` (an animator preset animating in). */
+function animateIn(layerId: string, paramName: string, dur: number) {
+  const t0 = currentTime.value;
+  tracks.value = setTrackEnabled(tracks.value, layerId, paramName, true, 0, t0);
+  tracks.value = upsertKeyframe(tracks.value, layerId, paramName, t0, 0);
+  tracks.value = upsertKeyframe(tracks.value, layerId, paramName, Math.round((t0 + dur) * 1000) / 1000, 1);
+  history.record();
 }
 
 function toggleKeyframeAtPlayhead(layerId: string, paramName: string) {
@@ -4022,6 +4033,7 @@ registerKeyboard({
           @toggle-stopwatch="toggleStopwatch(selectedLayer.id, $event)"
           @toggle-keyframe="toggleKeyframeAtPlayhead(selectedLayer.id, $event)"
           @set-animated-value="(param, value) => setAnimatedValue(selectedLayer!.id, param, value)"
+          @animate-in="(param: string, dur: number) => animateIn(selectedLayer!.id, param, dur)"
           @set-parent="(parentId, point) => setLayerParent(selectedLayer!.id, parentId, point)"
           @expose-prop="(param, label) => exposeProp(selectedLayer!.id, param, label)"
           />

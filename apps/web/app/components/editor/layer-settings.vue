@@ -24,6 +24,10 @@ import {
   LAYER_EFFECTS,
   effectParamName,
   type LayerEffect,
+  TEXT_ANIMATOR_PARAMS,
+  TEXT_ANIMATOR_PRESETS,
+  animatorParamName,
+  newTextAnimator,
 } from "@shader-lab/core";
 import {
   layerBoundsInCompUv,
@@ -57,6 +61,8 @@ type Emits = {
   "toggle-stopwatch": [paramName: string];
   "toggle-keyframe": [paramName: string];
   "set-animated-value": [paramName: string, value: number];
+  /** Keys 0 → 1 on a param from the playhead over `dur` seconds (animator presets). */
+  "animate-in": [paramName: string, dur: number];
   /** Make this setting a comp prop (settable per precomp instance). */
   "expose-prop": [paramName: string, label: string];
 };
@@ -583,6 +589,32 @@ const mediaKind = computed<MediaUploadKind>(() =>
 /** Audio layers have no picture: no Transform / Appearance sections. */
 const isAudio = computed(() => layer.type === "audio");
 
+// ---- text animators (layer.animators; params keyframe as anim:<id>:<param>)
+const ANIMATOR_DEFS = [...TEXT_ANIMATOR_PRESETS.map((p) => ({ type: p.type, label: p.label, params: TEXT_ANIMATOR_PARAMS })), { type: "custom", label: "Custom", params: TEXT_ANIMATOR_PARAMS }];
+function animKeyState(a: { id: string }, p: string): "off" | "animated" | "on" | undefined {
+  if (TEXT_ANIMATOR_PARAMS.find((d) => d.name === p)?.options) return undefined;
+  const name = animatorParamName(a, p);
+  return isKeyedAtPlayhead(name) ? "on" : isTrackEnabled(name) ? "animated" : "off";
+}
+function animAnimatedValue(a: { id: string }, p: string, base: number): number {
+  const track = findPropertyTrack(tracks, layer.id, animatorParamName(a, p));
+  return isPropertyTrackActive(track) ? evaluatePropertyTrack(track, currentTime, base) : base;
+}
+function animToggleKey(id: string, p: string) {
+  const name = `anim:${id}:${p}`;
+  if (isTrackEnabled(name)) emit("toggle-keyframe", name);
+  else emit("toggle-stopwatch", name);
+}
+/** A preset added: it animates in from the playhead (progress keys 0 → 1, like an AE preset). */
+function onAnimatorsChange(next: LayerEffect[]) {
+  const before = new Set((layer.animators ?? []).map((a) => a.id));
+  layer.animators = next.length ? next : undefined;
+  const added = next.find((a) => !before.has(a.id));
+  const preset = added && TEXT_ANIMATOR_PRESETS.find((p) => p.type === added.type);
+  if (added && preset) emit("animate-in", animatorParamName(added, "progress"), preset.dur);
+  history?.record();
+}
+
 // ---- picture effects (layer.effects; params keyframe as fx:<id>:<param>)
 const PICTURE_EFFECT_DEFS = Object.entries(LAYER_EFFECTS).map(([type, d]) => ({ type, label: d.label, params: d.params }));
 /** Layers that draw something of their own (generators, precomps) take effects; adjustment / control layers don't. */
@@ -727,7 +759,11 @@ const compHasAudio = computed(() => {
   return walk(layer.values.compRefId, 0);
 });
 
+const LEGACY_TEXT_ANIM = new Set(["animProgress", "animStagger", "animOffsetY", "animFade", "animScaleFrom", "animRotation", "animOffsetX", "animBlur", "animStyle"]);
+/** The old flat text Anim params show only while the layer still uses them (text animators replaced them). */
+const legacyTextAnimUsed = computed(() => Number(layer.values.animProgress ?? 1) < 1 || tracks.some((t) => t.layerId === layer.id && LEGACY_TEXT_ANIM.has(t.paramName) && t.keys.length));
 function isUniformVisible(def: LayerUniformDef): boolean {
+  if (layer.type === "text" && LEGACY_TEXT_ANIM.has(def.name)) return legacyTextAnimUsed.value;
   if (def.name === "audioVolume" || def.name === "audioPan") return compHasAudio.value;
   if (layer.type === "cloner") {
     const ring = Number(layer.values.layout ?? 0) === 1;
@@ -960,6 +996,21 @@ function isUniformVisible(def: LayerUniformDef): boolean {
     <EditorCompPropsFields v-if="layer.type === 'composition'" :layer="layer" />
 
     <EditorAudioSynthField v-if="layer.type === 'audio'" :layer="layer" />
+
+    <!-- Text animators (AE's Animate ▸): plain text until one is added; presets add their progress keys. -->
+    <EditorInspectorSection v-if="layer.type === 'text'" title="Animators">
+      <EditorEffectsField
+        :model-value="(layer.animators ?? []) as LayerEffect[]"
+        :defs="ANIMATOR_DEFS"
+        :key-state="animKeyState"
+        :animated-value="animAnimatedValue"
+        :new-effect="newTextAnimator"
+        add-label="Add animator…"
+        @update:model-value="onAnimatorsChange($event as LayerEffect[])"
+        @toggle-key="(a: { id: string }, p: string) => animToggleKey(a.id, p)"
+        @set-key="(a: { id: string }, p: string, v: number) => emit('set-animated-value', animatorParamName(a, p), v)"
+      />
+    </EditorInspectorSection>
 
     <!-- Picture effects (AE's Effect Controls): the layer's own stack; drag more from the Effects list. -->
     <EditorInspectorSection v-if="hasPictureEffects" title="Effects">

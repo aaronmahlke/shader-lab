@@ -110,6 +110,7 @@ export type { KeyframePasteItem } from "./animation/property-tracks";
 export { setKeyframesEasing } from "./animation/property-tracks";
 export { LAYER_EFFECTS, effectParamName, type EffectDef, type EffectParamDef } from "./compiler/layer-effects";
 export type { LayerEffect } from "./types/editor";
+export { TEXT_ANIMATOR_PARAMS, TEXT_ANIMATOR_PRESETS, animatorParamName, newTextAnimator } from "./compiler/text-animators";
 export {
   cubicBezierProgress,
   evaluateCubicBezier,
@@ -303,4 +304,4 @@ export { STBN_TEXTURE_PATH, stbnFrameIndex } from "./modulation/stbn";
  * Bump when rendering output changes for the same inputs (shaders, blur,
  * compositing): editors key cached frames on it so stale frames never show.
  */
-export const RENDER_ENGINE_VERSION = "2026-12-01.layer-effects.1";
+export const RENDER_ENGINE_VERSION = "2026-12-01.text-animators.1";

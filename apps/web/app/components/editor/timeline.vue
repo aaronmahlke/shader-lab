@@ -63,6 +63,9 @@ import {
   isLayer3D,
   supports3D,
   universalUniformsFor,
+  LAYER_EFFECTS,
+  TEXT_ANIMATOR_PARAMS,
+  TEXT_ANIMATOR_PRESETS,
   upsertKeyframe,
   type CompositionSettings,
   type CubicBezierEase,
@@ -1231,8 +1234,38 @@ function rawKeyframeableUniforms(layer: LayerInstance) {
   if (!template) return [];
   return [
     ...universalUniformsFor(layer).filter(isKeyframeableUniform),
-    ...template.uniforms.filter(isKeyframeableUniform),
+    ...template.uniforms.filter(isKeyframeableUniform).filter((d) => !hiddenLegacyTextAnim(layer, d.name)),
+    ...stackParamDefs(layer),
   ];
+}
+
+/** The old flat text Anim params: only while a layer still uses them (text animators replaced them). */
+const LEGACY_TEXT_ANIM = new Set(["animProgress", "animStagger", "animOffsetY", "animFade", "animScaleFrom", "animRotation", "animOffsetX", "animBlur", "animStyle"]);
+function hiddenLegacyTextAnim(layer: LayerInstance, name: string): boolean {
+  if (layer.type !== "text" || !LEGACY_TEXT_ANIM.has(name)) return false;
+  const used = Number(layer.values.animProgress ?? 1) < 1 || tracks.value.some((t) => t.layerId === layer.id && LEGACY_TEXT_ANIM.has(t.paramName) && t.keys.length);
+  return !used;
+}
+/** Effect and text-animator params as keyframe rows ("fx:<id>:<p>", "anim:<id>:<p>"). */
+function stackParamDefs(layer: LayerInstance): LayerUniformDef[] {
+  const out: LayerUniformDef[] = [];
+  for (const fx of layer.effects ?? []) {
+    const d = LAYER_EFFECTS[fx.type];
+    for (const p of d?.params ?? []) out.push({ name: `fx:${fx.id}:${p.name}`, label: `${d!.label} ${p.label}`, type: "float", default: p.default, min: p.min, max: p.max, step: p.step });
+  }
+  for (const a of layer.animators ?? []) {
+    const label = TEXT_ANIMATOR_PRESETS.find((p) => p.type === a.type)?.label ?? "Animator";
+    for (const p of TEXT_ANIMATOR_PARAMS) if (!p.options) out.push({ name: `anim:${a.id}:${p.name}`, label: `${label} ${p.label}`, type: "float", default: p.default, min: p.min, max: p.max, step: p.step });
+  }
+  return out;
+}
+/** A stack param's own value / where an edit goes (the effect's or animator's params). */
+function stackParamRef(layer: LayerInstance, name: string): { params: Record<string, number>; key: string } | null {
+  const m = /^(fx|anim):(.+):([^:]+)$/.exec(name);
+  if (!m) return null;
+  const list = m[1] === "fx" ? layer.effects : layer.animators;
+  const item = list?.find((x) => x.id === m[2]);
+  return item ? { params: item.params, key: m[3]! } : null;
 }
 
 const POSITION_GROUP_DEF: LayerUniformDef = { name: POSITION_GROUP, label: "Position", type: "float", default: 0 };
@@ -1513,11 +1546,14 @@ function propertyRow(layer: LayerInstance, def: LayerUniformDef): TimelineRow {
     kind: "property",
     layer,
     base: () => {
-      const raw = layer.values[def.name];
+      const ref = stackParamRef(layer, def.name);
+      const raw = ref ? ref.params[ref.key] : layer.values[def.name];
       return typeof raw === "number" ? raw : Number(def.default ?? 0);
     },
     setBase: (v) => {
-      layer.values[def.name] = v;
+      const ref = stackParamRef(layer, def.name);
+      if (ref) ref.params[ref.key] = v;
+      else layer.values[def.name] = v;
     },
   };
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, test } from "bun:test";
 import { charProgress, drawTextSpec, isTextAnimated, layoutTextSpec, textCacheKey, textSpecFromValues } from "./text-raster";
 import { compilePasses, compositePassId } from "../compiler/compile-passes";
 import { buildLayerValues } from "../compiler/build-layer-values";
@@ -209,5 +209,33 @@ describe("text animator: typewriter, text end, blur, slide", () => {
     expect(settled.glyphs[0]!.blur).toBeLessThan(0.01);
     // 50 px of slide left at t = .5 → glyph sits 50 px right of its settled spot
     expect(glyphs[0]!.tx - settled.glyphs[0]!.tx).toBeCloseTo(50, 1);
+  });
+});
+
+describe("text animators", () => {
+  const anim = (p: Record<string, number>) => ({ progress: 1, by: 0, order: 0, stagger: 0.5, typewriter: 0, opacity: 1, offsetY: 0, offsetX: 0, scale: 1, rotation: 0, blur: 0, ...p });
+  const lay = (values: Record<string, unknown>) => layoutTextSpec(textSpecFromValues(values), 800, 200, 1, () => 10);
+  test("plain text has no animator; animated once one runs", () => {
+    expect(isTextAnimated(textSpecFromValues({ content: "Hi" }))).toBe(false);
+    expect(isTextAnimated(textSpecFromValues({ content: "Hi", __animators: [anim({ progress: 0.5 })] }))).toBe(true);
+  });
+  test("by words: every character of a word shares the word's progress", () => {
+    const g = lay({ content: "ab cd", __animators: [anim({ by: 1, progress: 0.4, stagger: 0.9 })] }).glyphs;
+    expect(g[0]!.ts[0]).toBe(g[1]!.ts[0]);
+    expect(g[3]!.ts[0]).toBe(g[4]!.ts[0]);
+    expect(g[0]!.ts[0]!).toBeGreaterThan(g[3]!.ts[0]!);
+  });
+  test("reverse order: the last unit arrives first", () => {
+    const g = lay({ content: "abcd", __animators: [anim({ order: 1, progress: 0.3, stagger: 0.9 })] }).glyphs;
+    expect(g[3]!.ts[0]!).toBeGreaterThan(g[0]!.ts[0]!);
+  });
+  test("typewriter pops units in: shown = floor(progress × count)", () => {
+    const g = lay({ content: "abcd", __animators: [anim({ typewriter: 1, progress: 0.5 })] }).glyphs;
+    expect(g.map((x) => x.ts[0])).toEqual([1, 1, 0, 0]);
+  });
+  test("animators stack (one per glyph progress each), the old flat params are one more", () => {
+    const g = lay({ content: "ab", animProgress: 0.5, __animators: [anim({ progress: 0.2 }), anim({ by: 2, progress: 1 })] }).glyphs;
+    expect(g[0]!.ts.length).toBe(3);
+    expect(g[0]!.ts[2]).toBe(1);
   });
 });

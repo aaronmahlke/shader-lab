@@ -18,6 +18,8 @@ const props = defineProps<{
   /** Current value of an animated param (keys at the playhead). */
   animatedValue?: (fx: Effect, param: string, base: number) => number;
   newEffect: (type: string) => Effect;
+  /** "Add effect…" placeholder. */
+  addLabel?: string;
 }>();
 const emit = defineEmits<{
   "update:modelValue": [value: Effect[]];
@@ -107,6 +109,6 @@ const shown = (fx: Effect, p: ParamDef) => {
         </template>
       </div>
     </div>
-    <UiSelect :model-value="''" :options="addOptions" placeholder="Add effect…" @update:model-value="add(String($event))" />
+    <UiSelect :model-value="''" :options="addOptions" :placeholder="addLabel ?? 'Add effect…'" @update:model-value="add(String($event))" />
   </div>
 </template>

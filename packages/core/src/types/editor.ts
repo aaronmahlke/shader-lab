@@ -84,6 +84,8 @@ export type LayerInstance = {
   audioEffects?: { id: string; type: string; enabled?: boolean; params: Record<string, number>; source?: string }[];
   /** Picture effects (AE's Effect Controls), applied to the layer's pixels in order. See compiler/layer-effects. */
   effects?: LayerEffect[];
+  /** Text layers: text animators (AE's Animate ▸ …), params `anim:<id>:<param>`. See compiler/text-animators. */
+  animators?: LayerEffect[];
   /** Audio layers: play once per picture event (see the editor's audio-triggers). */
   trigger?: { on: string; [key: string]: unknown };
   /** Mixer: silence this layer's sound (audio layers, precomp buses) without hiding it. */

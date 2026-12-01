@@ -1,5 +1,6 @@
 import type { GradientStop } from "../types";
 import { effectParam, LAYER_EFFECTS } from "../compiler/layer-effects";
+import { resolveTextAnimators } from "../compiler/text-animators";
 import type { LayerInstance, LayerType, RenderPass } from "../types/editor";
 import type { ModulationFn } from "../compiler/compile-passes";
 import { buildLayerUniforms } from "../compiler/compile-passes";
@@ -139,6 +140,8 @@ function resolvePassUniformValues(
   const merged: Record<string, unknown> = isComposite
     ? buildUniversalUniforms(layer, ctx.getModulatedValue ?? null)
     : buildLayerUniforms(layer, ctx.getModulatedValue ?? null);
+  // Text: its animators at this frame (keys / LFOs) ride along to the rasterizer.
+  if (pass.layerType === "text" && layer.animators?.length) merged.__animators = resolveTextAnimators(layer, ctx.getModulatedValue ?? null);
 
   // View folding: owners' transforms (flat camera zoom, precomp host) applied here.
   if (pass.layerType === "layerComposite" && pass.viewFolds?.length && ctx.foldStates) {

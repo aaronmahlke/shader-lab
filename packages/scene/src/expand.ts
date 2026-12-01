@@ -178,14 +178,15 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
       if (l.type === "audio") out.audioEffects = effectsOut(l.effects, out.id, base);
       else out.effects = effectsOut(l.effects, out.id, base);
     }
+    if (l.animators?.length) out.animators = effectsOut(l.animators, out.id, base, "anim");
     return out;
   };
-  const effectsOut = (list: NonNullable<Layer["effects"]>, layerId: string, base: number) =>
+  const effectsOut = (list: NonNullable<Layer["effects"]>, layerId: string, base: number, prefix = "fx") =>
     list.map((fx) => {
       const params: Record<string, number> = {};
       for (const [p, v] of Object.entries(fx.params)) {
         if (isKeyframes(v)) {
-          setTrack(layerId, `fx:${fx.id}:${p}`, v.keys.map(([kt, kv, e]) => keyOf(base + kt, kv, e)));
+          setTrack(layerId, `${prefix}:${fx.id}:${p}`, v.keys.map(([kt, kv, e]) => keyOf(base + kt, kv, e)));
           params[p] = Number(v.keys[0]![1]);
         } else params[p] = Number(v);
       }
@@ -317,6 +318,7 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
       }
       if (o.enabled != null) target.enabled = o.enabled;
       if (o.effects) target.effects = o.effects.length ? effectsOut(o.effects, target.id, p.start) : undefined;
+      if (o.animators) target.animators = o.animators.length ? effectsOut(o.animators, target.id, p.start, "anim") : undefined;
       if (o.parent) target.parent = childId(o.parent);
       const rel = (v: Layer["in"], f: number) => (v == null ? f : typeof v === "number" ? p.start + v : at(v, op, f));
       if (o.in != null || o.out != null) target.timing = { in: r4(rel(o.in, target.timing?.in ?? p.start)), out: r4(rel(o.out, target.timing?.out ?? p.end)) };
@@ -438,21 +440,20 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
         continue;
       }
       if (o.enabled != null) target.enabled = o.enabled;
-      if (o.effects) {
-        // Inside the precomp: shot-relative keys, into the precomp's own tracks.
-        target.effects = o.effects.length
-          ? o.effects.map((fx) => {
-              const params: Record<string, number> = {};
-              for (const [k, v] of Object.entries(fx.params)) {
-                if (isKeyframes(v)) {
-                  innerTracks.push({ layerId: target.id, paramName: `fx:${fx.id}:${k}`, enabled: true, keys: dedupe(v.keys.map(([kt, kv, e]) => keyOf(kt, kv, e))) });
-                  params[k] = Number(v.keys[0]![1]);
-                } else params[k] = Number(v);
-              }
-              return { id: fx.id, type: fx.type, enabled: fx.enabled ?? true, params };
-            })
-          : undefined;
-      }
+      // Inside the precomp: shot-relative keys, into the precomp's own tracks.
+      const stackIn = (list: NonNullable<Layer["effects"]>, prefix: string) =>
+        list.map((fx) => {
+          const params: Record<string, number> = {};
+          for (const [k, v] of Object.entries(fx.params)) {
+            if (isKeyframes(v)) {
+              innerTracks.push({ layerId: target.id, paramName: `${prefix}:${fx.id}:${k}`, enabled: true, keys: dedupe(v.keys.map(([kt, kv, e]) => keyOf(kt, kv, e))) });
+              params[k] = Number(v.keys[0]![1]);
+            } else params[k] = Number(v);
+          }
+          return { id: fx.id, type: fx.type, enabled: fx.enabled ?? true, params };
+        });
+      if (o.effects) target.effects = o.effects.length ? stackIn(o.effects, "fx") : undefined;
+      if (o.animators) target.animators = o.animators.length ? stackIn(o.animators, "anim") : undefined;
       applyInner(target, o.params, innerTracks);
     }
     // Inner order: shot layers on top, camera, content at the bottom (the camera films the content).
