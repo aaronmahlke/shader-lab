@@ -262,7 +262,9 @@ export function useFrameCache(opts: FrameCacheOptions) {
       try {
         await opts.renderAt(f / opts.fps());
       } catch (err) {
-        console.error("[frame cache] render failed", err);
+        // Not ready yet (a component still mounting): no frame, try again shortly.
+        if (String(err).includes("not captured yet")) setTimeout(() => void work(), 300);
+        else console.error("[frame cache] render failed", err);
         return false;
       }
       if (gen !== generation) return false;

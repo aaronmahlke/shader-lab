@@ -1084,6 +1084,16 @@ if (import.meta.client) {
     transport: () => ({ time: currentTime.value, marker: startMarker.value, playing: playing.value }),
     selection: () => ({ ids: [...selectedLayerIds.value], id: selectedLayerId.value, name: selectedLayer.value?.name ?? null }),
     cacheFill: (a: number, b: number) => frameCache.debugFill(a, b),
+    /** Tests: the cached frame at `t` as a small PNG data URL (null = not cached). */
+    cachedFrame: (t: number) => {
+      const bmp = frameCache.get(frameCache.frameOf(t));
+      if (!bmp) return null;
+      const c = document.createElement("canvas");
+      c.width = 320;
+      c.height = Math.round((320 * bmp.height) / bmp.width);
+      c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
+      return c.toDataURL("image/png");
+    },
     cached: () => frameCache.ranges(),
     doc: () => ({ layers: layers.value, tracks: tracks.value, settings: settings.value, lfos: lfos.value, assignments: assignments.value, record: () => history.record() }),
     /** Comp basics for the CLI (frame ranges for parallel workers). */
@@ -1914,6 +1924,12 @@ const frameCache = useFrameCache({
     await nextTick();
     if (layers.value.some((l) => l.type === "video")) await mediaSources.syncForExport(time);
     await componentCapture.captureAll(time);
+    // A component not captured yet (still mounting) would be cached as an empty frame: wait a moment, else skip it.
+    for (let i = 0; i < 10 && !componentCapture.framesReady(time); i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      await componentCapture.captureAll(time);
+    }
+    if (!componentCapture.framesReady(time)) throw new Error("components not captured yet");
     // Cached frames are kept: render them at export quality (all blur samples).
     fullQualityRender = true;
     try {

@@ -306,5 +306,17 @@ export function useComponentCapture(options: ComponentCaptureOptions) {
     contentSizes.clear();
   });
 
-  return { captureAll, viewsSatisfied, pause, resume, contentSizes };
+  /**
+   * Does every component on screen at `time` have a captured frame (mounted, captured, not failed)? A frame
+   * rendered before that shows the component empty, and the RAM preview must never keep such a frame.
+   */
+  function framesReady(time?: number): boolean {
+    for (const l of componentLayers()) {
+      if (options.isActive && !options.isActive(l.id, time)) continue;
+      if (!options.getElement(l.id) || !pushed.has(l.id) || failures.has(l.id)) return false;
+    }
+    return true;
+  }
+
+  return { captureAll, viewsSatisfied, framesReady, pause, resume, contentSizes };
 }
