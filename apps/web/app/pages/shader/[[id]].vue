@@ -3971,23 +3971,7 @@ registerKeyboard({
         </div>
         <div class="flex shrink-0 flex-col overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]" :style="{ height: `${timelineHeight}px` }">
           <div class="min-h-0 flex-1">
-          <!-- Scoring mode: Ableton-like Arrangement (every sound is a track). -->
-          <ScoreArrangement
-            v-if="false"
-            v-model:layers="layers"
-            v-model:settings="settings"
-            v-model:current-time="currentTime"
-            v-model:playing="playing"
-            v-model:selected="selectedLayerIds"
-            :markers="scoreMarkers"
-            :scene-hits="sceneHits"
-            :scene-muted="sceneSoundsMuted"
-            @record="history.record()"
-            @drop-clip="onDropClip"
-            @toggle-scene="sceneSoundsMuted = !sceneSoundsMuted"
-          />
           <EditorTimeline
-            v-else
             ref="timelineRef"
             v-model:layers="layers"
             v-model:tracks="tracks"
