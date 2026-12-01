@@ -628,7 +628,7 @@ const audioTracks = computed(() => settings.audioTracks ?? []);
 const audioTrackIds = computed(() => new Set(audioTracks.value.map((t) => t.id)));
 /** Sound tracks show in every view (one world): one row per track with its clips, compact outside scoring. */
 const trackRows = computed(() => audioTracks.value.length > 0);
-const trackRowH = (t: { height?: number }) => (scoring ? (t.height ?? 40) : 26);
+const trackRowH = (t: { height?: number }) => (typeof t.height === "number" && t.height > LAYER_ROW_H ? Math.min(MAX_LAYER_ROW_H, t.height) : LAYER_ROW_H);
 /** Track header click: the track row selects its clips, through the same primitive as layer rows. */
 function selectTrackClips(trackId: string, e: MouseEvent) {
   selectRow(clipsOn(trackId).map((l) => l.id), e);
@@ -729,6 +729,19 @@ function onRowResizeUp() {
   if (!rowResize) return;
   if (rowHeight(rowResize.layer) !== rowResize.startH) history?.record();
   rowResize = null;
+}
+let trackResize: { id: string; startY: number; startH: number } | null = null;
+function onTrackResizeDown(t: { id: string; height?: number }, e: PointerEvent) {
+  trackResize = { id: t.id, startY: e.clientY, startH: trackRowH(t) };
+  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+}
+function onTrackResizeMove(e: PointerEvent) {
+  if (!trackResize) return;
+  const h = Math.round(Math.max(LAYER_ROW_H, Math.min(MAX_LAYER_ROW_H, trackResize.startH + e.clientY - trackResize.startY)));
+  emit("update-track", trackResize.id, { height: h === LAYER_ROW_H ? undefined : h });
+}
+function onTrackResizeUp() {
+  trackResize = null;
 }
 function resetRowHeight(layer: LayerInstance) {
   if (layer.rowHeight === undefined) return;
@@ -3073,105 +3086,65 @@ function selectAllLayers() {
                 draggingIndices.has(i) && 'z-50 scale-[1.01] shadow-lg',
               ]"
             >
-              <!-- No hover (Live): rows are split by a dark line; selected = raised. -->
-              <div
-                class="w-full"
-                :class="isLayerSelected(layer.id) || draggingIndices.has(i) ? 'bg-[var(--s-raise)]' : 'bg-[var(--s-tile)]'"
+              <EditorTimelineRow
+                :ref="(el) => bindLayerNameRef(layer.id, el)"
+                :name="layerLabel(layer)"
+                :selected="isLayerSelected(layer.id)"
+                :dragging="draggingIndices.has(i)"
+                :height="rowHeight(layer)"
+                :min-height="LAYER_ROW_H"
+                :expanded="isLayerChevronOpen(layer.id)"
+                :highlight="!!pickWhip && pickWhipTargetId === layer.id"
+                :row-id="layer.id"
+                :title="layer.type === 'composition' ? 'Double-click to open the composition' : undefined"
+                @select="selectLayer(layer.id, $event)"
+                @dblclick="onLayerRowDblClick(layer, $event)"
+                @rename="setLayerName(layer, $event)"
+                @toggle-expand="toggleExpand(layer.id)"
+                @resize-down="onRowResizeDown(layer, $event)"
+                @resize-move="onRowResizeMove"
+                @resize-up="onRowResizeUp"
+                @resize-reset="resetRowHeight(layer)"
               >
-                <div
-                  data-drag-handle
-                  class="relative flex w-full cursor-default items-center gap-0.5 border-b border-[var(--s-frame)] px-1 select-none"
-                  :style="{ height: `${rowHeight(layer)}px`, paddingBottom: `${rowHeight(layer) - LAYER_ROW_H}px` }"
-                  :data-layer-id="layer.id"
-                  :class="pickWhip && pickWhipTargetId === layer.id && 'ring-1 ring-inset ring-[var(--s-select)]'"
-                  :title="layer.type === 'composition' ? 'Double-click to open the composition' : undefined"
-                  @click="selectLayer(layer.id, $event)"
-                  @dblclick.capture="onLayerRowDblClick(layer, $event)"
-                >
-                  <!-- Bottom edge: drag to make the track taller (waveforms), double-click resets. -->
-                  <div
-                    class="absolute inset-x-0 -bottom-[3px] z-10 h-[6px]"
-                    data-drag-exclude
-                    title="Drag to resize the track · double-click to reset"
-                    @pointerdown.stop.prevent="onRowResizeDown(layer, $event)"
-                    @pointermove="onRowResizeMove"
-                    @pointerup="onRowResizeUp"
-                    @pointercancel="onRowResizeUp"
-                    @click.stop
-                    @dblclick.stop="resetRowHeight(layer)"
-                  />
-                  <!-- Same 60px block as the property rows' key navigator, so the
-                       chevrons and names line up as a tree. -->
-                  <div class="flex w-[60px] shrink-0 items-center">
-                    <button
-                      type="button"
-                      data-drag-exclude
-                      class="flex size-6 shrink-0 items-center justify-center rounded-none outline-none transition-colors hover:bg-[var(--s-inset-hover)]"
-                      :class="layer.enabled ? 'text-[var(--s-dim)] hover:text-[var(--s-bright)]' : 'text-[var(--s-dim)]'"
-                      :aria-label="layer.enabled ? 'Hide layer' : 'Show layer'"
-                      @click.stop="toggleLayerEnabled(layer)"
-                    >
-                      <StudioIcon :name="layer.enabled ? 'eye' : 'eye-off'" />
-                    </button>
-                  </div>
+                <template #lead>
                   <button
                     type="button"
-                    data-drag-exclude
-                    class="flex size-5 shrink-0 items-center justify-center text-[var(--s-dim)] outline-none"
-                    @click.stop="toggleExpand(layer.id)"
+                    class="flex size-6 shrink-0 items-center justify-center rounded-none outline-none transition-colors hover:bg-[var(--s-inset-hover)]"
+                    :class="layer.enabled ? 'text-[var(--s-dim)] hover:text-[var(--s-bright)]' : 'text-[var(--s-dim)]'"
+                    :aria-label="layer.enabled ? 'Hide layer' : 'Show layer'"
+                    @click.stop="toggleLayerEnabled(layer)"
                   >
-                    <ChevronRightIcon
-                      class="size-3 transition-transform"
-                      :class="isLayerChevronOpen(layer.id) && 'rotate-90'"
-                    />
+                    <StudioIcon :name="layer.enabled ? 'eye' : 'eye-off'" />
                   </button>
-                  <span class="flex size-3 shrink-0 items-center justify-center">
-                    <StudioIcon v-if="studioTypeIcon(layer)" :name="studioTypeIcon(layer)!" class="text-[var(--s-dim)]" />
-                    <component
-                      :is="layerTypeIcon(layer)"
-                      v-else-if="layerTypeIcon(layer)"
-                      class="size-3 text-[var(--s-dim)]"
-                      aria-hidden="true"
+                </template>
+                <template #icon>
+                  <StudioIcon v-if="studioTypeIcon(layer)" :name="studioTypeIcon(layer)!" class="text-[var(--s-dim)]" />
+                  <component :is="layerTypeIcon(layer)" v-else-if="layerTypeIcon(layer)" class="size-3 text-[var(--s-dim)]" aria-hidden="true" />
+                </template>
+                <template #trailing>
+                  <!-- AE pick-whip: drag onto another layer row to parent. -->
+                  <button
+                    type="button"
+                    class="flex size-5 shrink-0 cursor-default items-center justify-center rounded-none transition-colors"
+                    :class="pickWhip?.childId === layer.id
+                      ? 'bg-[var(--s-accent)] text-[var(--s-on-txt)]'
+                      : 'text-[var(--s-dim)] hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-bright)]'"
+                    aria-label="Pick whip: drag onto a layer to parent"
+                    title="Drag onto a layer to parent"
+                    @pointerdown.stop.prevent="startPickWhip(layer.id, $event)"
+                  >
+                    <StudioIcon name="pickwhip" />
+                  </button>
+                  <!-- reka can't hold "" as a value: "none" stands for no parent. -->
+                  <div class="grid min-w-0 flex-1" :class="!layer.parent && '[&_button]:text-[var(--s-dim)]'">
+                    <StudioSelect
+                      :model-value="layer.parent ?? 'none'"
+                      :options="parentSelectOptions.get(layer.id) ?? []"
+                      @update:model-value="emit('set-parent', layer.id, $event === 'none' ? null : String($event))"
                     />
-                  </span>
-                  <UiEditableText
-                    :ref="(el) => bindLayerNameRef(layer.id, el)"
-                    :model-value="layerLabel(layer)"
-                    fill
-                    data-drag-exclude
-                    class="min-w-0 flex-1 px-1"
-                    :class="
-                      isLayerSelected(layer.id)
-                        ? 'text-[var(--s-bright)]'
-                        : 'text-[var(--s-dim)] group-hover/h:text-[var(--s-bright)] group-data-[active=true]/h:text-[var(--s-bright)] group-focus-within/h:text-[var(--s-bright)]'
-                    "
-                    @update:model-value="setLayerName(layer, $event)"
-                  />
-                  <div class="flex w-28 shrink-0 items-center" data-drag-exclude @click.stop @pointerdown.stop>
-                    <!-- AE pick-whip: drag onto another layer row to parent. -->
-                    <button
-                      type="button"
-                      class="flex size-5 shrink-0 cursor-default items-center justify-center rounded-none transition-colors"
-                      :class="pickWhip?.childId === layer.id
-                        ? 'bg-[var(--s-accent)] text-[var(--s-on-txt)]'
-                        : 'text-[var(--s-dim)] hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-bright)]'"
-                      aria-label="Pick whip: drag onto a layer to parent"
-                      title="Drag onto a layer to parent"
-                      @pointerdown.stop.prevent="startPickWhip(layer.id, $event)"
-                    >
-                      <StudioIcon name="pickwhip" />
-                    </button>
-                    <!-- reka can't hold "" as a value: "none" stands for no parent. -->
-                    <div class="grid min-w-0 flex-1" :class="!layer.parent && '[&_button]:text-[var(--s-dim)]'">
-                      <StudioSelect
-                        :model-value="layer.parent ?? 'none'"
-                        :options="parentSelectOptions.get(layer.id) ?? []"
-                        @update:model-value="emit('set-parent', layer.id, $event === 'none' ? null : String($event))"
-                      />
-                    </div>
                   </div>
-                </div>
-              </div>
+                </template>
+              </EditorTimelineRow>
 
               <div
                 v-for="row in rowsForLayer(layer)"
@@ -3322,31 +3295,55 @@ function selectAllLayers() {
             <template v-if="trackRows">
             <div ref="trackListRef">
               <div
-                v-for="t in audioTracks"
+                v-for="(t, ti) in audioTracks"
                 :key="`th-${t.id}`"
-                class="flex w-full cursor-default items-center gap-[4px] border-b border-[var(--s-frame)] px-1 select-none"
-                :class="[clipsOn(t.id).some((c) => selectedLayerIds.has(c.id)) || draggingTrackIndices.has(audioTracks.indexOf(t)) ? 'bg-[var(--s-raise)]' : 'bg-[var(--s-tile)]', draggingTrackIndices.has(audioTracks.indexOf(t)) && 'relative z-50 scale-[1.01] shadow-lg']"
-                data-drag-handle
-                @click="selectTrackClips(t.id, $event)"
-                :style="{ height: `${trackRowH(t)}px` }"
+                class="relative"
+                :class="[t.muted && 'opacity-50', draggingTrackIndices.has(ti) && 'z-50 scale-[1.01] shadow-lg']"
                 @dragover.prevent="trackDropKey = t.id"
                 @dragleave="trackDropKey === t.id && (trackDropKey = null)"
                 @drop.prevent="onTrackDrop($event, t.id)"
               >
-                <span class="flex w-[60px] shrink-0 items-center gap-[2px]" data-drag-exclude>
-                  <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.muted ? 'bg-[#e8a33a] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Mute" @click.stop="emit('update-track', t.id, { muted: !t.muted })">M</button>
-                  <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Solo (⌘-click adds)" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
-                </span>
-                <span class="h-[60%] w-[3px] shrink-0 rounded-full" :style="{ background: t.color ?? 'var(--s-accent)' }" />
-                <UiEditableText :model-value="t.name" fill data-drag-exclude class="min-w-0 flex-1 px-1 text-[var(--s-bright)]" title="Double-click to rename" @click.stop="selectTrackClips(t.id, $event)" @update:model-value="(name: string) => name !== t.name && emit('update-track', t.id, { name })" />
-                <span
-                  class="s-num w-[52px] shrink-0 cursor-ew-resize rounded-[2px] bg-[var(--s-inset)] px-[4px] text-right text-[var(--s-txt)]"
-                  title="Track volume: drag (⇧ fine), double-click = 0 dB"
-                  data-drag-exclude
-                  @pointerdown="onTrackVolumeDown(t, $event)"
-                  @dblclick.stop="emit('update-track', t.id, { volume: 0 })"
-                >{{ (t.volume ?? 0) > 0 ? "+" : "" }}{{ (t.volume ?? 0).toFixed(1) }}</span>
-                <span class="s-num w-[16px] shrink-0 text-right text-[var(--s-dim)]">{{ clipsOn(t.id).length }}</span>
+                <EditorTimelineRow
+                  :name="t.name"
+                  :selected="clipsOn(t.id).some((c) => selectedLayerIds.has(c.id))"
+                  :dragging="draggingTrackIndices.has(ti)"
+                  :height="trackRowH(t)"
+                  :min-height="LAYER_ROW_H"
+                  :expandable="false"
+                  :highlight="trackDropKey === t.id"
+                  :row-id="`track:${t.id}`"
+                  @select="selectTrackClips(t.id, $event)"
+                  @rename="(name: string) => emit('update-track', t.id, { name })"
+                  @resize-down="onTrackResizeDown(t, $event)"
+                  @resize-move="onTrackResizeMove"
+                  @resize-up="onTrackResizeUp"
+                  @resize-reset="emit('update-track', t.id, { height: undefined })"
+                >
+                  <template #lead>
+                    <!-- Eye = on/off (mute), like a layer's eye; S = solo (⌘-click adds). -->
+                    <button
+                      type="button"
+                      class="flex size-6 shrink-0 items-center justify-center rounded-none outline-none transition-colors hover:bg-[var(--s-inset-hover)] text-[var(--s-dim)] hover:text-[var(--s-bright)]"
+                      :aria-label="t.muted ? 'Unmute track' : 'Mute track'"
+                      @click.stop="emit('update-track', t.id, { muted: !t.muted })"
+                    >
+                      <StudioIcon :name="t.muted ? 'eye-off' : 'eye'" />
+                    </button>
+                    <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Solo (⌘-click adds)" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
+                  </template>
+                  <template #icon>
+                    <span class="size-[8px] rounded-full" :style="{ background: t.color ?? 'var(--s-accent)' }" />
+                  </template>
+                  <template #trailing>
+                    <span
+                      class="s-num ml-auto w-[52px] shrink-0 cursor-ew-resize rounded-[2px] bg-[var(--s-inset)] px-[4px] text-right text-[var(--s-txt)]"
+                      title="Track volume: drag (⇧ fine), double-click = 0 dB"
+                      @pointerdown="onTrackVolumeDown(t, $event)"
+                      @dblclick.stop="emit('update-track', t.id, { volume: 0 })"
+                    >{{ (t.volume ?? 0) > 0 ? "+" : "" }}{{ (t.volume ?? 0).toFixed(1) }}</span>
+                    <span class="s-num w-[20px] shrink-0 text-right text-[var(--s-dim)]">{{ clipsOn(t.id).length }}</span>
+                  </template>
+                </EditorTimelineRow>
               </div>
             </div>
               <div

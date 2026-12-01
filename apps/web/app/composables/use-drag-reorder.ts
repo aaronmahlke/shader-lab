@@ -600,6 +600,9 @@ export function useDragReorder<T>(
 
   function onPointerUp(e: PointerEvent) {
     if (e.pointerId !== activePointerId) return;
+    // Only the click this release produces is the drag's own; if none comes (the row moved away under the pointer),
+    // the next real click must not be swallowed.
+    if (didDrag) setTimeout(() => (didDrag = false), 0);
     if (stackPhase) {
       cancelStackRaf();
       stackProgress = 1;
