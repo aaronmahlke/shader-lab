@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useResizeObserver } from "@vueuse/core";
 /**
  * Sounds panel (editor): audition sounds for the film's sound moments with the keyboard. The selected moment
  * loops in the editor's own playback with the candidate swapped in (in memory, never saved); Enter puts it into the current pack (music: picked for the film)
@@ -310,6 +311,22 @@ watch(list, (l, prev) => {
 
 const listRef = ref<HTMLElement | null>(null);
 const ROW = 19;
+/** Virtual list: only the rows in view (+ a margin) exist; each row carries two dropdowns, 363 rows of them froze the editor. */
+const listScroll = ref(0);
+const listHeight = ref(600);
+const OVERSCAN = 12;
+const windowStart = computed(() => Math.max(0, Math.floor(listScroll.value / ROW) - OVERSCAN));
+const windowEnd = computed(() => Math.min(list.value.length, Math.ceil((listScroll.value + listHeight.value) / ROW) + OVERSCAN));
+const visibleRows = computed(() => list.value.slice(windowStart.value, windowEnd.value).map((it, k) => ({ it, i: windowStart.value + k })));
+function onListScroll() {
+  const el = listRef.value;
+  if (el) {
+    listScroll.value = el.scrollTop;
+    listHeight.value = el.clientHeight;
+  }
+  requestVisiblePeaks();
+}
+useResizeObserver(listRef, () => listRef.value && (listHeight.value = listRef.value.clientHeight));
 function scrollToCursor() {
   const el = listRef.value;
   if (!el) return;
@@ -868,10 +885,11 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
         <StudioButton v-if="family" variant="ghost" class="!h-[15px]" @click="family = null">G · clear ×</StudioButton>
         <StudioButton v-else-if="!query" variant="ghost" :active="allCategories" class="!h-[15px]" @click="allCategories = !allCategories">A · all</StudioButton>
       </div>
-      <div ref="listRef" class="sounds-panel-list min-h-0 flex-1 overflow-y-auto bg-[var(--s-inset)]" :class="wide && 'is-wide'" @scroll.passive="requestVisiblePeaks">
+      <div ref="listRef" class="sounds-panel-list min-h-0 flex-1 overflow-y-auto bg-[var(--s-inset)]" :class="wide && 'is-wide'" @scroll.passive="onListScroll">
         <div v-if="!items.length" class="flex h-full items-center justify-center"><UiGridLoader /></div>
+        <div :style="{ height: `${windowStart * ROW}px` }" aria-hidden="true" />
         <SoundsRow
-          v-for="(it, i) in list"
+          v-for="{ it, i } in visibleRows"
           :key="it.id"
           :item="it"
           :selected="i === cursor"
@@ -889,6 +907,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
             <div class="w-[86px] shrink-0" :title="packsOf(it.id).length ? `In: ${packsOf(it.id).join(', ')}` : 'Add to a pack'"><StudioSelect :model-value="undefined" :options="packOptionsFor(it)" :placeholder="packsOf(it.id).length ? `✓ ${packsOf(it.id).length === 1 ? packsOf(it.id)[0] : `${packsOf(it.id).length} packs`}` : '+ pack'" @update:model-value="(p) => intoPack(it, String(p))" /></div>
           </template>
         </SoundsRow>
+        <div :style="{ height: `${Math.max(0, list.length - windowEnd) * ROW}px` }" aria-hidden="true" />
       </div>
       </div>
       </div>
