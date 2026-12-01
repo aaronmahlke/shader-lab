@@ -333,6 +333,9 @@ function compileStack(
       }
 
       const plateId = previousLayerId;
+      // The plate keeps its coverage alpha (also at the root): where nothing is filmed the camera shows its
+      // background (AE: a precomp opened on its own shows the comp background, nested it stays transparent).
+      for (const p of result) if (p.layerType === "layerComposite" || p.layerType === "layerComposite3d") p.preserveAlpha = true;
       const uniforms = buildLayerUniforms(layer, modFn);
       const stageId = `${layer.id}-stage`;
       const dofId = `${layer.id}-dof`;

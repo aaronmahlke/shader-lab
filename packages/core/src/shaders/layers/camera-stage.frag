@@ -82,8 +82,14 @@ void main() {
   float coverage = inside.x * inside.y;
 
   vec4 plateSample = texture2D(u_input, clamp(plateUv, 0.0, 1.0));
-  vec3 plate = srgbToLinear(plateSample.rgb) * emission;
   // Nested: the plate is premultiplied over transparency — keep its alpha.
   float alpha = mix(1.0, plateSample.a * coverage, u_keepAlpha);
+  if (u_keepAlpha < 0.5) {
+    // Root: the plate (premultiplied, coverage alpha) over the camera background.
+    vec3 straight = plateSample.a > 0.0 ? plateSample.rgb / plateSample.a : vec3(0.0);
+    gl_FragColor = vec4(mix(bg, srgbToLinear(straight) * emission, coverage * plateSample.a), 1.0);
+    return;
+  }
+  vec3 plate = srgbToLinear(plateSample.rgb) * emission;
   gl_FragColor = vec4(mix(bg, plate, coverage), alpha);
 }

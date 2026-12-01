@@ -3560,9 +3560,9 @@ function selectAllLayers() {
                       ? 'bg-[var(--s-fill)] ring-1 ring-inset ring-[var(--s-select)]'
                       : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
                     :style="layerBarStyle(layer)"
-                    :title="`${layerInPoint(layer).toFixed(2)}s – ${layerOutPoint(layer).toFixed(2)}s (double-click to reset)`"
+                    :title="`${layerInPoint(layer).toFixed(2)}s – ${layerOutPoint(layer).toFixed(2)}s (double-click to ${layer.type === 'composition' ? 'open' : 'reset'})`"
                     @pointerdown.stop.prevent="onLayerBarPointerDown(layer, 'move', $event)"
-                    @dblclick.stop="resetLayerTiming(layer)"
+                    @dblclick.stop="layer.type === 'composition' ? onLayerRowDblClick(layer, $event) : resetLayerTiming(layer)"
                   >
                     <svg
                       v-if="waveformPath(layer)"

@@ -364,6 +364,12 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
     }
   };
 
+  /** The scene's bottom solid color (a shot opened on its own shows it where its camera reveals nothing). */
+  const sceneBackdrop = (() => {
+    const solid = [...below].reverse().find((l) => l.type === "solid" && typeof l.values.u_color === "string");
+    return (solid?.values.u_color as string | undefined) ?? "#00000000";
+  })();
+
   // ---- every shot is a precomp: content + camera + its layers on the shot's clock
   const subcomps: Record<string, CompositionConfig> = {};
   const CONTENT_VALUE_KEYS = new Set(["componentName", "stageWidth", "captureScale", "props", "compRefId", "pointer"]);
@@ -385,7 +391,8 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
       const z = [keyOf(0, mv.z0, mv.ease), keyOf(d, mv.z1)], x = [keyOf(0, mv.p0[0], mv.ease), keyOf(d, mv.p1[0])], y = [keyOf(0, -mv.p0[1], mv.ease), keyOf(d, -mv.p1[1])];
       const moves = [mv.z0 - 1, mv.z1 - 1, mv.p0[0], mv.p1[0], mv.p0[1], mv.p1[1]].some((v) => Math.abs(v) > 1e-6);
       if (moves) {
-        inner.push({ id: "camera", type: "camera", name: "Camera", enabled: true, values: defaults("camera") });
+        // Backdrop when the shot is opened on its own: the scene's background (in the scene the precomp is transparent there).
+        inner.push({ id: "camera", type: "camera", name: "Camera", enabled: true, values: { ...defaults("camera"), background: sceneBackdrop } });
         innerTracks.push({ layerId: "camera", paramName: "zoom", enabled: true, keys: z }, { layerId: "camera", paramName: "panX", enabled: true, keys: x }, { layerId: "camera", paramName: "panY", enabled: true, keys: y });
         origins.set(`${subId}::camera`, { kind: "shot", shot: s.id, part: "camera" });
       }

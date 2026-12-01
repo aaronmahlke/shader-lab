@@ -134,6 +134,8 @@ export async function openSession(o: SessionOptions): Promise<Session> {
     const q = o.comp?.toLowerCase();
     const comp =
       (o.comp && full.compositions.find((c) => c.id === o.comp || c.name === o.comp)) ||
+      // A shot of a scene document: "<scene comp id>--shot-<shot id>" (a virtual comp the server expands).
+      (o.comp?.includes("--shot-") ? { id: o.comp, name: o.comp } : undefined) ||
       (q && full.compositions.find((c) => c.name.toLowerCase().includes(q))) ||
       (!o.comp ? full.compositions[0] : undefined);
     if (!comp) throw new Error(`No comp "${o.comp}" in ${project.name}. Comps: ${full.compositions.map((c) => c.name).join(", ")}`);
