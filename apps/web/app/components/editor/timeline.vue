@@ -84,14 +84,9 @@ import {
   parseCompositionDuration,
 } from "#shared/editor/timeline-window";
 import {
-  collectBarSnapTargets,
-  snapBarMoveDelta,
-  snapEdgeTime,
-  TIMELINE_GUIDE_COLOR,
-  TIMELINE_SNAP_RELEASE_PX,
   TIMELINE_SNAP_THRESHOLD_PX,
 } from "#shared/editor/timeline-snapping";
-import { beatTimes, nearestBeat } from "#shared/editor/beat-grid";
+import { adaptiveGrid, beatTimes, nearestBeat, snapToGrid } from "#shared/editor/beat-grid";
 import UIcon from "../UIcon.vue";
 import { PEAKS_PER_SECOND, peaksVersion, waveformPeaks } from "~/composables/use-audio-playback";
 import {
@@ -2043,6 +2038,23 @@ function snapTime(time: number): number {
   return Math.round(time / step) * step;
 }
 
+/** Ableton's adaptive grid (clips snap to it); finer than the ruler, follows the zoom. */
+const grid = computed(() => adaptiveGrid(settings, pxPerSecond.value));
+/** Faint grid lines between the beat lines (what clips snap to). */
+const gridLines = computed(() => {
+  const { step, offset } = grid.value;
+  const beats = beatTimes(settings, settings.duration);
+  const beatSet = new Set(beats.map((b) => Math.round(b.time * 1000)));
+  const out: number[] = [];
+  const n = Math.min(4000, Math.floor((settings.duration - offset) / step) + 1);
+  for (let i = Math.ceil(-offset / step); i < n; i++) {
+    const t = offset + i * step;
+    if (t < 0 || beatSet.has(Math.round(t * 1000))) continue;
+    out.push(t * pxPerSecond.value);
+  }
+  return out;
+});
+
 /** Bar / beat lines when the comp has a BPM (bars brighter). */
 const beatLines = computed(() =>
   beatTimes(settings, settings.duration).map((b) => ({ x: b.time * pxPerSecond.value, bar: b.bar })),
@@ -2507,8 +2519,6 @@ function toggleUniversalPropertyReveal(params: string[]): boolean {
 
 type LayerBarDragMode = "move" | "in" | "out";
 
-/** Time of the active edge-snap guide while a bar drag is locked on. */
-const snapGuideTime = ref<number | null>(null);
 
 function layerInPoint(layer: LayerInstance): number {
   return layer.timing?.in ?? 0;
@@ -2579,23 +2589,8 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
   );
   const startWindowList = [...startWindows.values()];
 
-  // Edge snapping like the canvas: comp bounds, playhead, other bars' edges.
-  const snapTargets = [
-    ...collectBarSnapTargets(
-      layers.value.map((l) => ({ id: l.id, in: layerInPoint(l), out: layerOutPoint(l) })),
-      movedIds,
-      settings.duration,
-      currentTime.value,
-    ),
-    // BPM grid: layer edges snap to beats too.
-    ...beatTimes(settings, settings.duration).map((b) => b.time),
-    // Scoring: picture events (cuts, clicks, cues…): a clip snapped to one belongs to it.
-    ...eventMarkers.map((m) => m.time),
-  ];
-  const snapThreshold = () => TIMELINE_SNAP_THRESHOLD_PX / pxPerSecond.value;
-  const snapRelease = () => TIMELINE_SNAP_RELEASE_PX / pxPerSecond.value;
-  // The currently held target (hysteresis), kept across pointermoves.
-  let snapLock: number | null = null;
+  // Ableton: the dragged edge (or the clip start, when moving) lands on the adaptive grid; ⌥ / ⌘ = free (frames).
+  const toGrid = (t: number, free: boolean) => (free ? Math.round(t * settings.fps) / settings.fps : snapToGrid(t, grid.value));
 
   // Moving a bar shifts the layer in time: keyframes travel with it.
   const startKeyTimes = new Map(
@@ -2624,60 +2619,23 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
     }
 
     const deltaTime = (ev.clientX - startX) / pxPerSecond.value;
-    // Frames quantize the drag; an edge snap in range takes over. Holding
-    // ⌥/Alt bypasses snapping for this move. When the clamp then moves the
-    // result, the guide would lie, so it is dropped.
-    const snapActive = snapping.value && !ev.altKey;
-    if (!snapActive) snapLock = null;
-    let guide: number | null = null;
+    const free = !snapping.value || ev.altKey || ev.metaKey;
     if (mode === "move") {
-      let delta = snapTime(startIn + deltaTime) - startIn;
-      if (snapActive) {
-        const snapped = snapBarMoveDelta(
-          deltaTime,
-          startWindowList,
-          snapTargets,
-          snapThreshold(),
-          snapLock,
-          snapRelease(),
-        );
-        if (snapped.guide !== null) {
-          delta = snapped.delta;
-          guide = snapped.guide;
-        }
-      }
-      snapLock = guide;
-      // Clamp one shared delta so every moved bar keeps a grabbable slice
-      // inside the composition.
+      const delta = toGrid(startIn + deltaTime, free) - startIn;
+      // Clamp one shared delta so every moved bar keeps a grabbable slice inside the composition.
       const clamped = clampGroupBarMoveDelta(delta, startWindowList, settings.duration);
-      if (clamped !== delta) guide = null;
       for (const moved of movedLayers) {
         const w = startWindows.get(moved.id)!;
         writeLayerTiming(moved, w.in + clamped, w.out + clamped);
       }
       shiftLayerKeyframes(clamped);
     } else if (mode === "in") {
-      let nextIn = snapTime(startIn + deltaTime);
-      if (snapActive) {
-        const snapped = snapEdgeTime(
-          startIn + deltaTime,
-          snapTargets,
-          snapThreshold(),
-          snapLock,
-          snapRelease(),
-        );
-        if (snapped.guide !== null) {
-          nextIn = snapped.time;
-          guide = snapped.guide;
-        }
-      }
-      snapLock = guide;
+      const nextIn = toGrid(startIn + deltaTime, free);
       // Trim stops at 0 as before, but keeps an existing left overhang reachable.
       const clamped = Math.max(
         Math.min(0, startIn),
         Math.min(nextIn, startOut - frame, settings.duration - frame),
       );
-      if (clamped !== nextIn) guide = null;
       if (layer.type === "audio") {
         // Not before the sound's own start (offset 0).
         const minIn = startIn - startSkip / clipRate;
@@ -2688,33 +2646,15 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
         layer.values = { ...layer.values, startOffset: Math.round(skip * 10000) / 10000 };
       } else writeLayerTiming(layer, clamped, startOut);
     } else {
-      let nextOut = snapTime(startOut + deltaTime);
-      if (snapActive) {
-        const snapped = snapEdgeTime(
-          startOut + deltaTime,
-          snapTargets,
-          snapThreshold(),
-          snapLock,
-          snapRelease(),
-        );
-        if (snapped.guide !== null) {
-          nextOut = snapped.time;
-          guide = snapped.guide;
-        }
-      }
-      snapLock = guide;
+      const nextOut = toGrid(startOut + deltaTime, free);
       // The out point may pass the composition end; that tail never plays.
-      const clamped = Math.max(nextOut, startIn + frame, frame);
-      if (clamped !== nextOut) guide = null;
-      writeLayerTiming(layer, startIn, clamped);
+      writeLayerTiming(layer, startIn, Math.max(nextOut, startIn + frame, frame));
     }
-    snapGuideTime.value = guide;
   }
 
   function onUp() {
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
-    snapGuideTime.value = null;
     if (dragging) history?.commitGesture();
   }
 
@@ -3799,6 +3739,13 @@ function selectAllLayers() {
               :style="marqueeStyle"
             />
 
+            <!-- Adaptive grid (clips snap to it). -->
+            <div
+              v-for="(x, i) in gridLines"
+              :key="`grid-${i}`"
+              class="pointer-events-none absolute top-0 bottom-0 z-[1] w-px bg-white/[0.035]"
+              :style="{ left: `${x}px` }"
+            />
             <!-- BPM grid: bar / beat lines. -->
             <div
               v-for="(b, i) in beatLines"
@@ -3806,15 +3753,6 @@ function selectAllLayers() {
               class="pointer-events-none absolute top-0 bottom-0 z-[1] w-px"
               :class="b.bar ? 'bg-white/[0.14]' : 'bg-white/[0.05]'"
               :style="{ left: `${b.x}px` }"
-            />
-
-            <div
-              v-if="snapGuideTime !== null"
-              class="pointer-events-none absolute -top-px bottom-0 z-30 w-px -translate-x-1/2"
-              :style="{
-                left: `${snapGuideTime * pxPerSecond}px`,
-                backgroundColor: TIMELINE_GUIDE_COLOR,
-              }"
             />
 
             <!-- Drilled into a nested comp: dim what the parent does NOT show (Live-style). -->

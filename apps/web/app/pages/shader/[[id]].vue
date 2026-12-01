@@ -1654,27 +1654,27 @@ watch(
     }
     // Wait for the film (components emit the cue events), else clips anchor to a partial event list.
     if (import.meta.server || !scoreMarkers.value.length || !(window as unknown as { __shaderlab?: { ready?: () => boolean } }).__shaderlab?.ready?.()) return;
-    let changed = false;
-    const next = layers.value.map((l) => {
-      if (!l.track) return l;
+    // In place: a clip being dragged must stay the same object (the drag writes into it).
+    for (const l of layers.value) {
+      if (!l.track) continue;
       const t = l.timing?.in ?? 0;
       const seen = anchorSeenIn.get(l.id);
       anchorSeenIn.set(l.id, t);
       const isNew = seen === undefined;
       // Anchored clips that didn't move keep their anchor (also the first time we see them: loaded from the scene file).
       // Clips that didn't move keep what they have (anchored or not): opening a scene never rewrites it.
-      if (!isNew && Math.abs(seen - t) < 2e-3) return l;
+      if (!isNew && Math.abs(seen - t) < 2e-3) continue;
       // Moved with its event (the scene was re-expanded): same anchor, same offset.
-      if (l.score && scoreMarkers.value.some((m) => m.label === l.score!.label && Math.abs(t - m.time - l.score!.offset) < 2e-3)) return l;
+      if (l.score && scoreMarkers.value.some((m) => m.label === l.score!.label && Math.abs(t - m.time - l.score!.offset) < 2e-3)) continue;
       // Beds (music, long textures) don't belong to one picture event.
-      if ((l.timing?.out ?? settings.value.duration) - t > 4) return l.score ? (((changed = true), { ...l, score: undefined }) as LayerInstance) : l;
+      if ((l.timing?.out ?? settings.value.duration) - t > 4) {
+        if (l.score) l.score = undefined;
+        continue;
+      }
       const best = anchorFor(t);
       const score = best ? { kind: best.kind, label: best.label, time: Math.round(best.time * 1000) / 1000, offset: Math.round((t - best.time) * 1000) / 1000 } : undefined;
-      if (JSON.stringify(score) === JSON.stringify(l.score)) return l;
-      changed = true;
-      return { ...l, score } as LayerInstance;
-    });
-    if (changed) layers.value = next;
+      if (JSON.stringify(score) !== JSON.stringify(l.score)) l.score = score;
+    }
   },
   { immediate: true },
 );
