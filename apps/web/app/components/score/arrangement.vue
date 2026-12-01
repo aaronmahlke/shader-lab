@@ -376,10 +376,6 @@ function onVolumeDown(e: PointerEvent, t: Track) {
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
 }
-function rename(t: Track) {
-  const name = window.prompt("Track name:", t.name)?.trim();
-  if (name) patchTrack(t.id, { name });
-}
 const dropRow = ref<string | null>(null);
 function onDrop(e: DragEvent, trackId: string | null) {
   dropRow.value = null;
@@ -449,7 +445,8 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart
             @drop.prevent="r.kind === 'track' && onDrop($event, r.id)"
           >
             <div class="flex w-[118px] shrink-0 items-start gap-[4px] overflow-hidden px-[6px] pt-[4px]" :style="{ background: selectedRow === r.id ? r.color : `${r.color}cc`, color: '#111' }">
-              <span class="truncate font-semibold" :title="r.kind === 'track' ? 'Double-click to rename' : r.name" @dblclick.stop="r.kind === 'track' && rename(r.track)">{{ r.name }}</span>
+              <UiEditableText v-if="r.kind === 'track'" :model-value="r.name" fill class="min-w-0 truncate font-semibold" title="Double-click to rename" @update:model-value="(name: string) => name !== r.track.name && patchTrack(r.id, { name })" />
+              <span v-else class="truncate font-semibold" :title="r.name">{{ r.name }}</span>
             </div>
             <div class="flex min-w-0 flex-1 flex-col justify-start gap-[3px] px-[5px] pt-[3px]">
               <div class="flex items-center gap-[3px]">

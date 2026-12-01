@@ -64,7 +64,7 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
       if (n.startsWith("fx:") || n === "pointer") continue;
       const et = eT.get(`${id}\u0000${n}`), bt = bT.get(`${id}\u0000${n}`);
       if (et?.keys.length && et.enabled !== false) {
-        if (!bt || !same(et.keys, bt.keys)) changes[n] = toKeys(et.keys, t0);
+        if (!bt || !keysEq(et.keys, bt.keys)) changes[n] = toKeys(et.keys, t0);
       } else if (bt) changes[n] = e.values[n];
       else if (!same(e.values[n], b.values[n])) changes[n] = e.values[n];
     }
@@ -111,7 +111,7 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
     const e = eL.get(id), b = bL.get(id)!;
     if (origin.kind === "rig") {
       if (!e) continue;
-      for (const p of ["layerPositionX", "layerPositionY"]) if (!same(eT.get(`${id}\u0000${p}`)?.keys, bT.get(`${id}\u0000${p}`)?.keys)) cameraDirty = true;
+      for (const p of ["layerPositionX", "layerPositionY"]) if (!keysEq(eT.get(`${id}\u0000${p}`)?.keys, bT.get(`${id}\u0000${p}`)?.keys)) cameraDirty = true;
       continue;
     }
     if (origin.kind === "layer" || origin.kind === "camera") {
@@ -234,8 +234,8 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
       keys.push(key);
     });
     // A cut is written as one key with cut: true (the hold key one frame before is implied).
-    const compact = keys.filter((k, i) => !(keys[i + 1]?.cut));
-    out.camera = { ...(out.camera ?? {}), keys: compact };
+    // Every key stays: the one a frame before a cut is the END of the previous move (dropping it froze every move).
+    out.camera = { ...(out.camera ?? {}), keys };
     for (const s of out.shots) delete s.camera;
   }
 
@@ -307,6 +307,13 @@ function layerFields(src: Layer, b: LayerInstance, e: LayerInstance, end: number
   const [ea, eb] = [e.timing?.in ?? t0, e.timing?.out ?? end], [ba, bb] = [b.timing?.in ?? t0, b.timing?.out ?? end];
   if (!close(ea, ba)) src.in = r4(ea - t0);
   if (!close(eb, bb)) src.out = r4(eb - t0);
+}
+
+/** Same keyframes (times/values within 0.1 ms / 1e-4, same ease): editor load normalization isn't an edit. */
+function keysEq(a: Key[] | undefined, b: Key[] | undefined): boolean {
+  if (!a?.length && !b?.length) return true;
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((k, i) => close(k.time, b[i]!.time) && close(Number(k.value), Number(b[i]!.value)) && easeOf(k) === easeOf(b[i]!) || (Array.isArray(easeOf(k)) && same(easeOf(k), easeOf(b[i]!)) && close(k.time, b[i]!.time) && close(Number(k.value), Number(b[i]!.value))));
 }
 
 function lastAt(keys: Key[], t: number): Key | undefined {

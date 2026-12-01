@@ -642,10 +642,6 @@ function onTrackVolumeDown(t: { id: string; volume?: number }, e: PointerEvent) 
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
 }
-function renameTrack(t: { id: string; name: string }) {
-  const name = window.prompt("Track name:", t.name)?.trim();
-  if (name && name !== t.name) emit("update-track", t.id, { name });
-}
 /** Clip fades like Ableton: drag the handle at a top corner; the fade shape is drawn on the clip. */
 const fadeOf = (clip: LayerInstance, k: "fadeIn" | "fadeOut") => (typeof clip.values[k] === "number" ? (clip.values[k] as number) : 0);
 function onFadeHandleDown(clip: LayerInstance, k: "fadeIn" | "fadeOut", e: PointerEvent) {
@@ -3302,7 +3298,7 @@ function selectAllLayers() {
                 v-for="t in audioTracks"
                 :key="`th-${t.id}`"
                 class="flex w-full cursor-default items-center gap-[4px] border-b border-[var(--s-frame)] px-1 select-none"
-                :class="clipsOn(t.id).length && clipsOn(t.id).every((c) => selectedLayerIds.has(c.id)) ? 'bg-[var(--s-fill)]' : 'bg-[var(--s-tile)]'"
+                :class="clipsOn(t.id).some((c) => selectedLayerIds.has(c.id)) ? 'bg-[var(--s-raise)]' : 'bg-[var(--s-tile)]'"
                 @click="selectTrackClips(t.id, $event)"
                 :style="{ height: `${trackRowH(t)}px` }"
                 @dragover.prevent="trackDropKey = t.id"
@@ -3314,7 +3310,7 @@ function selectAllLayers() {
                   <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Solo (⌘-click adds)" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
                 </span>
                 <span class="h-[60%] w-[3px] shrink-0 rounded-full" :style="{ background: t.color ?? 'var(--s-accent)' }" />
-                <span class="min-w-0 flex-1 truncate px-1 text-[var(--s-bright)]" title="Double-click to rename" @dblclick.stop="renameTrack(t)">{{ t.name }}</span>
+                <UiEditableText :model-value="t.name" fill class="min-w-0 flex-1 px-1 text-[var(--s-bright)]" title="Double-click to rename" @click.stop="selectTrackClips(t.id, $event)" @update:model-value="(name: string) => name !== t.name && emit('update-track', t.id, { name })" />
                 <span
                   class="s-num w-[52px] shrink-0 cursor-ew-resize rounded-[2px] bg-[var(--s-inset)] px-[4px] text-right text-[var(--s-txt)]"
                   title="Track volume: drag (⇧ fine), double-click = 0 dB"

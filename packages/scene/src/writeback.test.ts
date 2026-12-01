@@ -78,6 +78,18 @@ describe("writeBack", () => {
     const again = expandScene(r.scene).comp;
     expect(T(again, "camera", "zoom").keys.find((k: any) => Math.abs(k.time - 2) < 1e-6).value).toBe(1.5);
   });
+  test("camera edit keeps every move (the key before a cut is the end of a move)", () => {
+    const before = expandScene(scene).comp;
+    const r = edit((c) => (T(c, "camera", "zoom").keys[1].value = 1.5));
+    const after = expandScene(r.scene).comp;
+    const z = (c: any) => T(c, "camera", "zoom").keys.map((k: any) => [Math.round(k.time * 1000) / 1000, Math.round(k.value * 1000) / 1000]);
+    const changedAt = T(before, "camera", "zoom").keys[1].time;
+    expect(z(after).filter(([t]: number[]) => Math.abs(t - changedAt) > 1e-3)).toEqual(z(before).filter(([t]: number[]) => Math.abs(t - changedAt) > 1e-3));
+  });
+  test("re-normalized keys (same values) are not a camera edit", () => {
+    const r = edit((c) => (T(c, "camera", "zoom").keys = T(c, "camera", "zoom").keys.map((k: any) => ({ ...k, time: k.time + 1e-7 }))));
+    expect(r.changed).toBe(false);
+  });
   test("round trip is stable", () => {
     const r1 = edit((c) => (L(c, "grain").values.grainIntensity = 0.03));
     const c2 = expandScene(r1.scene).comp;
