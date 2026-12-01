@@ -11,9 +11,14 @@ export function useCompActions(projectId: MaybeRefOrGetter<string>, activeCompId
     if (busy.value) return;
     busy.value = true;
     try {
+      // The next free "Comp N" from the fresh list (the cached one can be empty or stale).
+      await refresh();
+      const names = new Set(comps.value.map((c) => c.name));
+      let n = comps.value.length + 1;
+      while (names.has(`Comp ${n}`)) n++;
       const created = await $fetch<CompositionMeta>(base(), {
         method: "POST",
-        body: { name: `Comp ${comps.value.length + 1}` },
+        body: { name: `Comp ${n}` },
       });
       await refresh();
       if (open) await navigateTo(`/shader/${created.id}`);

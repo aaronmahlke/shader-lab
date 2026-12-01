@@ -688,7 +688,8 @@ const audioPlayback = useAudioPlayback({
 // mount keeps every consumer fresh without triple-fetching.
 const { project, comps: projectComps, refresh: refreshProjectComps } =
   useProjectCompositions(projectId);
-onMounted(refreshProjectComps);
+// The project id arrives with the comp (not at mount): load the list whenever it's known / changes.
+watch(projectId, (id) => id && void refreshProjectComps(), { immediate: true });
 
 const projectName = computed(() => project.value?.name);
 const compNames = computed<Record<string, string>>(() =>

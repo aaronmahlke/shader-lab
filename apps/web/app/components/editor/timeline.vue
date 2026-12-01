@@ -87,17 +87,12 @@ import {
   TIMELINE_SNAP_THRESHOLD_PX,
 } from "#shared/editor/timeline-snapping";
 import { adaptiveGrid, beatTimes, nearestBeat, snapToGrid } from "#shared/editor/beat-grid";
-import UIcon from "../UIcon.vue";
 import { PEAKS_PER_SECOND, peaksVersion, waveformPeaks } from "~/composables/use-audio-playback";
 import {
   isKeyframeInSelection,
   toggleKeyframeInSelection,
 } from "#shared/editor/keyframe-selection";
 
-/** Lucide magnet as a component so UiButton can take it as icon-left. */
-const MagnetIcon = () => h(UIcon, { name: "i-lucide-magnet" });
-/** Lucide "wind" for the motion blur switch (AE's motion blur toggle). */
-const MotionBlurIcon = () => h(UIcon, { name: "i-lucide-wind" });
 
 function toggleMotionBlur() {
   settings.motionBlur = !settings.motionBlur;
