@@ -1,4 +1,5 @@
 import type { GradientStop } from "../types";
+import { effectParam, LAYER_EFFECTS } from "../compiler/layer-effects";
 import type { LayerInstance, LayerType, RenderPass } from "../types/editor";
 import type { ModulationFn } from "../compiler/compile-passes";
 import { buildLayerUniforms } from "../compiler/compile-passes";
@@ -122,6 +123,16 @@ function resolvePassUniformValues(
 
   const layer = ctx.findLayer?.(pass);
   if (!layer) return { ...pass.uniforms };
+  if (pass.effectId) {
+    // A layer effect: its params at this frame (keys / LFOs), in this buffer's px.
+    const fx = layer.effects?.find((e) => e.id === pass.effectId);
+    const def = fx ? LAYER_EFFECTS[fx.type] : undefined;
+    const out: Record<string, unknown> = { ...pass.uniforms };
+    if (fx && def) for (const p of def.params) out[`u_${p.name}`] = effectParam(layer, fx, p, ctx.getModulatedValue ?? null);
+    out.u_blurScale = ctx.contentScale ?? 1;
+    out.u_window = ctx.contentWindows?.get(pass.effectSourceId ?? "") ?? FULL_WINDOW;
+    return out;
+  }
 
   // Pass-graph only — not stored on layer templates.
   const isComposite = pass.layerType === "layerComposite" || pass.layerType === "layerComposite3d";
@@ -559,6 +570,11 @@ function setPassUniforms(
     if (uInput) {
       gl.activeTexture(gl.TEXTURE0 + texUnit);
       gl.bindTexture(gl.TEXTURE_2D, inputTexture);
+      if (pass.effectId) {
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        mipmappedTexture = inputTexture;
+      }
       gl.uniform1i(uInput, texUnit);
       texUnit++;
     }
@@ -992,13 +1008,18 @@ export function renderPasses(
   const windows = new Map<string, ContentWindow>();
   for (const pass of execPasses) {
     if (pass.layerType !== "layerComposite" && pass.layerType !== "layerComposite3d") continue;
-    const src = pass.colorSourceLayerId;
+    // Through a layer's effects: the window belongs to its content (the effect passes share it).
+    const viaFx = execPasses.find((p) => p.layerId === pass.colorSourceLayerId)?.effectSourceId;
+    const src = viaFx ?? pass.colorSourceLayerId;
     if (!src || !WINDOWED_SOURCE_TYPES.has(sourceTypes.get(src) ?? "")) continue;
     // Shared sources (e.g. cloner copies with different transforms) keep the whole layer.
     if ((consumers.get(src) ?? 0) > 1) continue;
     const u = resolvePassUniformValues(pass, ctx);
     const win = computeContentWindow(u, pass.layerType === "layerComposite3d", width, height, ctx.contentScale ?? 1);
-    if (win !== FULL_WINDOW) windows.set(src, win);
+    if (win !== FULL_WINDOW) {
+      windows.set(src, win);
+      if (viaFx) for (const p of execPasses) if (p.effectSourceId === src) windows.set(p.layerId, win);
+    }
     if (sourceTypes.get(src) === "component" && ctx.componentViews) recordComponentView(src, u, win, pass.layerType === "layerComposite3d");
   }
   // Shared component sources (cloners) still report their scale, whole element.

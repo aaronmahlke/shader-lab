@@ -1,4 +1,5 @@
 import { applyCompProps } from "./comp-props";
+import { emitLayerEffects } from "./layer-effects";
 import type { CompositionConfig } from "../types/composition";
 import type { LayerInstance, RenderPass } from "../types/editor";
 import LAYER_TEMPLATES from "./layer-templates";
@@ -473,6 +474,8 @@ function compileStack(
       // then the normal composite pass applies transform/opacity/blend.
       if (emitNestedComposition(layer, result, modFn, opts)) {
         const host = makeCompositePass(layer, previousLayerId, modFn, opts?._nested);
+        // The precomp's own effects (premultiplied stack).
+        host.colorSourceLayerId = emitLayerEffects(layer, layer.id, modFn, result, true);
         if (nestedFoldable.has(layer.id)) host.foldsContent = true;
         result.push(host);
         previousLayerId = compositePassId(layer.id);
@@ -497,9 +500,12 @@ function compileStack(
     });
 
     if (isGenerator) {
-      // Generators render pure content (alpha = coverage); the composite pass
+      // Generators render pure content (alpha = coverage); the layer's effects run on it, then the composite pass
       // applies universal transform + opacity and blends onto the stack below.
-      result.push(makeCompositePass(layer, previousLayerId, modFn, opts?._nested));
+      const fxOut = emitLayerEffects(layer, layer.id, modFn, result, false);
+      const composite = makeCompositePass(layer, previousLayerId, modFn, opts?._nested);
+      composite.colorSourceLayerId = fxOut;
+      result.push(composite);
       previousLayerId = compositePassId(layer.id);
     } else {
       previousLayerId = layer.id;

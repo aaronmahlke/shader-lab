@@ -55,6 +55,9 @@ export type LayerTiming = {
   out?: number;
 };
 
+/** One effect on a layer: params animate as `fx:<id>:<param>`. */
+export type LayerEffect = { id: string; type: string; enabled?: boolean; values: Record<string, unknown> };
+
 export type LayerInstance = {
   id: string;
   type: LayerType;
@@ -79,6 +82,8 @@ export type LayerInstance = {
    * audio-effects definitions. Params automate via `fx:<id>:<param>` tracks.
    */
   audioEffects?: { id: string; type: string; enabled?: boolean; params: Record<string, number>; source?: string }[];
+  /** Picture effects (AE's Effect Controls), applied to the layer's pixels in order. See compiler/layer-effects. */
+  effects?: LayerEffect[];
   /** Audio layers: play once per picture event (see the editor's audio-triggers). */
   trigger?: { on: string; [key: string]: unknown };
   /** Mixer: silence this layer's sound (audio layers, precomp buses) without hiding it. */
@@ -142,6 +147,7 @@ export type RenderPassType =
   | "blit"
   | "layerComposite"
   | "layerComposite3d"
+  | "fxGaussianBlur"
   | CameraPassType;
 
 /**
@@ -171,6 +177,10 @@ export type RenderPass = {
   auxSourceLayerId?: string | null;
   /** Layer that owns this pass when layerId is synthetic (e.g. composite passes). Used for live uniform lookup. */
   sourceLayerId?: string | null;
+  /** Effect passes: the layer content pass they (transitively) read (content windows, capture scale follow it). */
+  effectSourceId?: string;
+  /** Effect passes: which of the layer's effects (params re-evaluated per frame). */
+  effectId?: string;
   /** Render target size relative to the frame (bloom mip chain). Default 1. */
   targetScale?: number;
   /** Render into a linear half-float target (camera/lens chain works in linear light). */
