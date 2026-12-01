@@ -57,10 +57,15 @@ backgrounds, text, images, video (`docs layers` lists every type with its params
 backgrounds with `modulation` (LFOs + links, as in the comp).
 
 ## Shots
+**Every shot is a precomp** (like an AE precomp, on the shot's own clock): its content, its camera, its `layers`.
+In the editor, double-click a shot to open it. **A camera films its container**: a shot's camera films that shot, the
+scene's camera films the whole scene (shots included), so they nest. Two cameras in the same container at the same
+time: the topmost wins (AE's rule).
+
 One thing per shot: `ui` (a real product component), `card` (word reveal) or `scene` (a nested scene). `camera` is a
-shorthand move over the shot (`zoom` target or [from, to], `pan`, `ease`, `cut`, `frame` + `size`); for full
-control write `camera.keys` instead (`{ at, zoom, pan, ease, cut }`, the ease is the move INTO the key) and the
-shorthands are ignored. `cursor`, `transition` (whip-left/right/up/down over the previous shot's overlap), `scale`,
+move over the shot (`zoom` target or [from, to], `pan`, `ease`, `cut`, `frame` + `size`): it becomes the camera inside
+the shot's precomp. For a move across cuts write `camera.keys` (`{ at, zoom, pan, ease, cut }`, the ease is the move
+INTO the key): the scene camera, which films the shots (with their own cameras) like a camera filming screens. `cursor`, `transition` (whip-left/right/up/down over the previous shot's overlap), `scale`,
 `hold`. Extra layers inside a shot go in its `layers` (shot-relative times).
 
 **Overrides**: a shot generates layers (`content`, `cursor`, `pointer`, its `layers`). A change to one of them is stored

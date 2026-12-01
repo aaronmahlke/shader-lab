@@ -13,7 +13,13 @@ export { isSceneDoc, registerScenes } from "../../../../packages/scene/src/index
 const revisions = new Map<string, { text: string; at: number }>();
 const lastGood = new Map<string, unknown>();
 const rev = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 12);
-const context = projectContext;
+/** A shot's precomp id: unique per scene comp (`<scene comp id>--shot-<shot id>`). */
+export const SHOT_SEP = "--shot-";
+const compIdOf = (file: string, comps: { id: string; file: string }[]) => comps.find((c) => c.file === file)?.id ?? file;
+function context(folder: string, projectId: string, file: string, comps: { id: string; file: string; name: string }[]) {
+  const sceneComp = compIdOf(file, comps);
+  return { ...projectContext(folder, projectId, file, comps), subcompId: (shotId: string) => `${sceneComp}${SHOT_SEP}${shotId}` };
+}
 
 /** The comp the editor/renderer sees. Invalid scene: the last good expansion + the problems. */
 export function readSceneComp(folder: string, projectId: string, file: string, comps: { id: string; file: string; name: string }[]): Record<string, unknown> {
@@ -32,9 +38,18 @@ export function readSceneComp(folder: string, projectId: string, file: string, c
   revisions.set(id, { text, at: Date.now() });
   while (revisions.size > 50) revisions.delete(revisions.keys().next().value!);
   const comp = r.comp as unknown as { settings: Record<string, unknown> };
-  comp.settings = { ...comp.settings, sceneDoc: file, sceneRev: id, ...(errors.length ? { sceneProblems: errors } : {}), ...(warnings.length ? { sceneWarnings: warnings } : {}) };
+  // The shots' precomps travel with the scene (the editor registers them; no extra fetch per shot).
+  comp.settings = { ...comp.settings, sceneDoc: file, sceneRev: id, sceneSubcomps: r.subcomps, ...(errors.length ? { sceneProblems: errors } : {}), ...(warnings.length ? { sceneWarnings: warnings } : {}) };
   if (!errors.length) lastGood.set(join(folder, file), comp);
   return comp;
+}
+
+/** One shot's precomp, opened on its own (double-click a shot): the same expansion, marked as part of the scene. */
+export function readSceneShot(folder: string, projectId: string, file: string, comps: { id: string; file: string; name: string }[], subId: string): Record<string, unknown> | null {
+  const comp = readSceneComp(folder, projectId, file, comps) as { settings: Record<string, unknown> };
+  const sub = (comp.settings.sceneSubcomps as Record<string, { settings?: Record<string, unknown> }> | undefined)?.[subId];
+  if (!sub) return null;
+  return { ...sub, settings: { ...(sub.settings ?? {}), sceneDoc: file, sceneRev: comp.settings.sceneRev, sceneShotOf: subId } };
 }
 
 function withProblems(comp: unknown, problems: string[], file: string) {
@@ -43,14 +58,17 @@ function withProblems(comp: unknown, problems: string[], file: string) {
 }
 
 /** An editor save → the scene file (only the changes, at their origins; merged if the file changed meanwhile). */
-export function writeSceneComp(folder: string, projectId: string, file: string, data: unknown, comps: { id: string; file: string; name: string }[]): { wrote: boolean; notes: string[] } {
+export function writeSceneComp(folder: string, projectId: string, file: string, data: unknown, comps: { id: string; file: string; name: string }[], editedSubcomps: Record<string, unknown> = {}): { wrote: boolean; notes: string[] } {
   const abs = join(folder, file);
   const current = readFileSync(abs, "utf8");
-  const baseRev = (data as { settings?: { sceneRev?: string } })?.settings?.sceneRev;
+  const baseRev = ((data ?? Object.values(editedSubcomps)[0]) as { settings?: { sceneRev?: string } } | undefined)?.settings?.sceneRev;
   const baseText = baseRev && revisions.get(baseRev)?.text;
   const based = Scene.safeParse(JSON.parse(baseText || current));
   if (!based.success) return { wrote: false, notes: ["scene file invalid; not saving over it"] };
-  const r = writeBack(based.data, data as never, context(folder, projectId, file, comps));
+  const ctx = context(folder, projectId, file, comps);
+  // A save from inside a shot: the scene comp itself is unchanged (its own expansion).
+  const main = data ?? expandScene(based.data, ctx).comp;
+  const r = writeBack(based.data, main as never, ctx, editedSubcomps as never);
   if (!r.changed) return { wrote: false, notes: r.notes };
   let next: unknown = r.scene;
   if (baseText && baseText !== current) next = merge3(JSON.parse(baseText), r.scene, JSON.parse(current)); // agent edited meanwhile

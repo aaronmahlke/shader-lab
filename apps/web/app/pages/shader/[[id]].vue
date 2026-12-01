@@ -578,6 +578,21 @@ const { registry, registryVersion, resolveComposition, refetch: refetchNestedCom
   projectId,
   layers,
 });
+// Scene documents: the shots' precomps come with the scene (settings.sceneSubcomps) → straight into the registry.
+watch(
+  () => (settings.value as { sceneSubcomps?: Record<string, CompositionConfig> }).sceneSubcomps,
+  (subs) => {
+    if (!subs) return;
+    let changed = false;
+    for (const [id, sub] of Object.entries(subs)) {
+      if (JSON.stringify(registry.value[id]) === JSON.stringify(sub)) continue;
+      registry.value[id] = sub;
+      changed = true;
+    }
+    if (changed) registryVersion.value++;
+  },
+  { immediate: true },
+);
 /** Mixer panel above the timeline (remembered). */
 const MIXER_KEY = "shaderlab.mixerOpen";
 const mixerOpen = ref(false);
@@ -1081,6 +1096,20 @@ if (import.meta.client) {
     cacheSig: () => { const t = JSON.stringify(frameSignature()); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; },
     select: (id: string | null) => { selectedLayerIds.value = new Set(id ? [id] : []); selectedLayerId.value = id ?? null; },
     captureStats: () => lastCaptureStats,
+    /** Bench one preview frame at `t`: seek, component capture, render (ms per phase, no readback). */
+    benchFrame: async (t: number) => {
+      const a = performance.now();
+      seekStageToCompTime(t);
+      await nextTick();
+      const b = performance.now();
+      await componentCapture.captureAll(t);
+      const c = performance.now();
+      renderFrame(t);
+      const gl = (getCanvas() as HTMLCanvasElement | null)?.getContext("webgl2") ?? (getCanvas() as HTMLCanvasElement | null)?.getContext("webgl");
+      if (gl) { const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
+      const d = performance.now();
+      return { seek: Math.round(b - a), capture: Math.round(c - b), render: Math.round(d - c), cap: lastCaptureStats };
+    },
     transport: () => ({ time: currentTime.value, marker: startMarker.value, playing: playing.value }),
     selection: () => ({ ids: [...selectedLayerIds.value], id: selectedLayerId.value, name: selectedLayer.value?.name ?? null }),
     cacheFill: (a: number, b: number) => frameCache.debugFill(a, b),
@@ -1678,7 +1707,7 @@ async function onDropClip(trackId: string | null, time: number, soundId: string)
 // The events the editor sees → the compiler (anchored clips follow the picture). Debounced, only when they change.
 let eventsSent = "";
 watch(
-  () => (sceneFile.value && scoreLoaded.value ? JSON.stringify(scoreMarkers.value.map((m) => ({ label: m.label, time: Math.round(m.time * 1000) / 1000 }))) : ""),
+  () => (sceneFile.value && scoreLoaded.value && !(settings.value as { sceneShotOf?: string }).sceneShotOf ? JSON.stringify(scoreMarkers.value.map((m) => ({ label: m.label, time: Math.round(m.time * 1000) / 1000 }))) : ""),
   function post(json: string) {
     if (!json || json === eventsSent || !projectId.value || !sceneFile.value) return;
     // Only the full list (components mounted), else a partial list would move anchored clips.
@@ -1896,7 +1925,7 @@ if (import.meta.client) {
 
 const cacheCanvasRef = ref<HTMLCanvasElement | null>(null);
 /** Settings that change the picture (not sound, mixes, notes or scene bookkeeping): only these invalidate cached frames. */
-const NON_PICTURE_SETTINGS = new Set(["audioTracks", "masterVolume", "masterEffects", "mixVersions", "activeMix", "soundRules", "comments", "markers", "loudnessTarget", "intentionalHolds", "bpm", "bpmOffset", "beatsPerBar", "sceneDoc", "sceneRev", "sceneProblems", "sceneWarnings", "sceneId", "generatedFrom"]);
+const NON_PICTURE_SETTINGS = new Set(["sceneSubcomps", "sceneShotOf", "audioTracks", "masterVolume", "masterEffects", "mixVersions", "activeMix", "soundRules", "comments", "markers", "loudnessTarget", "intentionalHolds", "bpm", "bpmOffset", "beatsPerBar", "sceneDoc", "sceneRev", "sceneProblems", "sceneWarnings", "sceneId", "generatedFrom"]);
 const pictureSettings = computed(() => Object.fromEntries(Object.entries(settings.value).filter(([k]) => !NON_PICTURE_SETTINGS.has(k))));
 /** What the cached frames depend on (picture only: sound, mixes and notes never invalidate them). */
 const frameSignature = () => [

@@ -65,30 +65,40 @@ describe("expand", () => {
   test("no problems", () => expect(r.problems.filter((p) => p.level === "error")).toEqual([]));
   const L = (id: string) => r.comp.layers.find((l) => l.id === id)!;
   const T = (id: string, p: string) => r.comp.tracks!.find((t) => t.layerId === id && t.paramName === p);
+  /** Inside a shot's precomp. */
+  const SL = (shot: string, id: string) => r.subcomps[`shot-${shot}`]!.layers.find((l) => l.id === id)!;
+  const ST = (shot: string, id: string, p: string) => r.subcomps[`shot-${shot}`]!.tracks!.find((t) => t.layerId === id && t.paramName === p);
   test("placement + duration", () => {
     expect(L("shot:merge").timing).toEqual({ in: 2, out: 4 });
     expect(L("shot:claim").timing).toEqual({ in: 3.5, out: 6.5 });
     expect(r.comp.settings!.duration).toBe(6.5);
   });
-  test("order: grain, cursor above camera, shots, background; the camera pans (no rig)", () => {
+  test("order: grain, cursor above camera, shots (precomps), background; no rig", () => {
     const ids = r.comp.layers.filter((l) => l.type !== "audio").map((l) => l.id);
     expect(ids[0]).toBe("grain");
     expect(ids.indexOf("shot:merge/cursor")).toBeLessThan(ids.indexOf("camera"));
     expect(ids.indexOf("camera")).toBeLessThan(ids.indexOf("shot:pr"));
     expect(ids.at(-1)).toBe("bg");
     expect(ids).not.toContain("camera/rig");
-    expect(r.comp.tracks!.some((t) => t.layerId === "camera" && t.paramName === "panX")).toBe(true);
+    expect(L("shot:pr").type).toBe("composition");
+    expect(L("shot:pr").values.compRefId).toBe("shot-pr");
+  });
+  test("a shot's camera move is a camera inside its precomp (shot-relative keys)", () => {
+    expect(SL("pr", "camera").type).toBe("camera");
+    expect(ST("pr", "zoom" === "zoom" ? "camera" : "", "zoom")!.keys.map((k) => [k.time, k.value])).toEqual([[0, 1], [2, 1.08]]);
+    expect(r.subcomps["shot-pr"]!.layers.map((l) => l.id)).toEqual(["camera", "content"]);
+    // no scene camera keys without camera.keys
+    expect(T("camera", "zoom")).toBeUndefined();
   });
   test("params, keys, overrides", () => {
     expect(L("camera").values.bloomIntensity).toBe(0.4);
-    expect(T("camera", "zoom")!.keys[0]!.value).toBe(1);
-    expect(T("shot:merge/glow", "layerOpacity")!.keys.map((k) => k.time)).toEqual([2, 2.5]);
+    expect(ST("merge", "glow", "layerOpacity")!.keys.map((k) => k.time)).toEqual([0, 0.5]);
     expect(L("shot:merge").values.layerPositionX).toBe(0.1);
-    expect(L("shot:merge").values.pointer).toBe("shot:merge/pointer");
+    expect(SL("merge", "content").values.pointer).toBe("shot:merge/pointer");
     expect(T("shot:merge/pointer", "press")!.keys[1]!.time).toBe(3.2);
   });
   test("card, transition", () => {
-    expect(L("shot:claim").values.componentName).toBe("SceneCardX");
+    expect(SL("claim", "content").values.componentName).toBe("SceneCardX");
     expect(T("shot:claim", "layerPositionX")!.keys.map((k) => k.value)).toEqual([1, 0]);
     expect(T("shot:merge", "layerPositionX")!.keys.map((k) => k.value)).toEqual([0, -1]);
   });
@@ -102,7 +112,8 @@ describe("expand", () => {
   });
   test("origins", () => {
     expect(r.origins.get("shot:merge")).toEqual({ kind: "shot", shot: "merge", part: "content" });
-    expect(r.origins.get("shot:merge/glow")).toEqual({ kind: "shot-layer", shot: "merge", layer: "glow" });
+    expect(r.origins.get("shot-merge::glow")).toEqual({ kind: "shot-layer", shot: "merge", layer: "glow" });
+    expect(r.origins.get("shot-pr::camera")).toEqual({ kind: "shot", shot: "pr", part: "camera" });
     expect(r.origins.get("clip:w1")).toEqual({ kind: "clip", track: "whoosh", clip: "w1" });
   });
   test("anchored clip follows its event", () => {

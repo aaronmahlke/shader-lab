@@ -215,11 +215,24 @@ export function createFileStore(): ProjectStore {
       const comp = entry.manifest.compositions.find((c) => c.id === compId);
       if (comp) return { ...entry, comp };
     }
+    // A shot's precomp (`<scene comp>--shot-<shot>`): a virtual comp inside its scene document.
+    const at = compId.indexOf(SHOT_SEP);
+    if (at > 0) {
+      const parent = await locateComp(compId.slice(0, at));
+      if (parent && isSceneDoc(parent.comp.file)) {
+        const shot = compId.slice(at + SHOT_SEP.length);
+        return { ...parent, comp: { ...parent.comp, id: compId, name: `${parent.comp.name} · ${shot}`, file: `${parent.comp.file}#${compId}` } };
+      }
+    }
     return null;
   }
 
   async function readComp(folder: string, projectId: string, c: ManifestComp, comps: ManifestComp[] = []): Promise<StoredComposition> {
     // Scene documents (scenes/*.json) are comps too: expanded in memory, never stored expanded.
+    if (c.file.includes("#")) {
+      const [file, subId] = c.file.split("#") as [string, string];
+      return { ...toMeta(c), projectId, data: (readSceneShot(folder, projectId, file, comps, subId) ?? emptyCompositionData()) as never };
+    }
     if (isSceneDoc(c.file)) return { ...toMeta(c), projectId, data: readSceneComp(folder, projectId, c.file, comps) as never };
     const data = (await readJson(join(folder, c.file))) ?? emptyCompositionData();
     return { ...toMeta(c), projectId, data };
@@ -315,6 +328,16 @@ export function createFileStore(): ProjectStore {
       const comp = found.comp;
       if (input.name !== undefined) comp.name = input.name;
       if (input.sortIndex !== undefined) comp.sortIndex = input.sortIndex;
+      if (input.data !== undefined && comp.file.includes("#")) {
+        // Saved from inside a shot: write its changes into the scene (the shot's layers / overrides).
+        const [file, subId] = comp.file.split("#") as [string, string];
+        try {
+          writeSceneComp(found.folder, found.manifest.id, file, null, found.manifest.compositions, { [subId]: input.data });
+        } catch (e) {
+          console.warn("[scene] couldn't write the shot's changes into the scene", e);
+        }
+        return readComp(found.folder, found.manifest.id, comp, found.manifest.compositions);
+      }
       if (input.data !== undefined && isSceneDoc(comp.file)) {
         try {
           writeSceneComp(found.folder, found.manifest.id, comp.file, input.data, found.manifest.compositions);

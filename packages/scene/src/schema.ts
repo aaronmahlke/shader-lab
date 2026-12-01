@@ -74,7 +74,7 @@ export const ShotCamera = z
     size: z.enum(["wide", "medium", "close", "detail"]).optional(),
   })
   .strict()
-  .describe("Shorthand camera move over this shot. Ignored when the scene has camera.keys.");
+  .describe("The shot's camera move: a camera inside the shot's precomp, filming only this shot (nests with the scene camera).");
 
 export const Cursor = z
   .object({
@@ -140,7 +140,7 @@ export const CameraKey = z
 
 export const Camera = z
   .object({
-    keys: z.array(CameraKey).optional().describe("The camera track. When set it drives the camera; shot camera shorthands are ignored."),
+    keys: z.array(CameraKey).optional().describe("The scene camera's track: films the whole scene (moves across cuts); shot cameras still film their shots inside."),
     drift: z.boolean().optional().describe("Slow idle push on shots without a camera move (default true)."),
     params: z.record(z.string(), Param).optional().describe("Camera layer params: bloomIntensity, aperture, blurRadius, …"),
   })

@@ -18,7 +18,7 @@ export type Problem = { path: string; message: string; level: "error" | "warning
 export type Origin =
   | { kind: "layer"; layer: string }
   | { kind: "camera"; layer: string }
-  | { kind: "shot"; shot: string; part: "content" | "cursor" | "pointer" }
+  | { kind: "shot"; shot: string; part: "content" | "cursor" | "pointer" | "camera" | "inner" }
   | { kind: "shot-layer"; shot: string; layer: string }
   | { kind: "clip"; track: string; clip: string };
 
@@ -37,10 +37,14 @@ export type ExpandContext = {
   sceneRef?: (id: string) => string | null;
   /** Known component names (ui), for checks. */
   components?: Set<string>;
+  /** Comp id of a shot's precomp (default: shot-<id>); the editor server makes these unique per scene. */
+  subcompId?: (shotId: string) => string;
 };
 
 export type Expanded = {
   comp: CompositionConfig;
+  /** Every shot is a precomp (like an AE precomp): its content, its camera, its layers, on the shot's own clock. */
+  subcomps: Record<string, CompositionConfig>;
   origins: Map<string, Origin>;
   shots: Placed[];
   problems: Problem[];
@@ -88,7 +92,7 @@ export function expandScene(input: unknown, ctx: ExpandContext = {}): Expanded &
   const parsed = SceneSchema.safeParse(input);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => ({ path: i.path.join(".") || "(scene)", message: i.message, level: "error" as const }));
-    return { scene: null, comp: emptyComp(), origins: new Map(), shots: [], problems };
+    return { scene: null, comp: emptyComp(), subcomps: {}, origins: new Map(), shots: [], problems };
   }
   return { scene: parsed.data, ...expand(parsed.data, ctx) };
 }
@@ -211,15 +215,21 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
   const camOut = camId ? [...above, ...below].find((l) => l.id === camId)! : null;
   if (camOut && scene.camera?.params) applyParams(camOut, scene.camera.params, 0, "camera");
   const group: LayerInstance[] = [];
-  // The camera itself zooms and pans (pan: where it looks; scene y is down, the camera's y is up).
+  // Camera moves (pan: where it looks; scene y is down, the camera's y is up). The scene's camera track
+  // (camera.keys) drives the scene camera across cuts; per-shot moves belong to each shot's own camera.
   let panXKeys: Key[] = [], panYKeys: Key[] = [];
-  if (hasShots && camOut) {
-    const { zoomKeys, panX, panY } = cameraKeys(scene, shots, fps, ctx, tctx, err);
-    setTrack(camOut.id, "zoom", zoomKeys);
-    panXKeys = panX;
-    panYKeys = panY.map((k) => ({ ...k, value: -(k.value as number) }));
-    setTrack(camOut.id, "panX", panXKeys);
-    setTrack(camOut.id, "panY", panYKeys);
+  let shotMoves: ReturnType<typeof cameraKeys>["perShot"] | null = null;
+  if (hasShots) {
+    // Cameras nest like precomps: each shot's camera films its shot, the scene camera (camera.keys) films the scene.
+    if (scene.camera?.keys?.length && camOut) {
+      const { zoomKeys, panX, panY } = cameraKeys(scene, shots, fps, ctx, tctx, err);
+      setTrack(camOut.id, "zoom", zoomKeys);
+      panXKeys = panX;
+      panYKeys = panY.map((k) => ({ ...k, value: -(k.value as number) }));
+      setTrack(camOut.id, "panX", panXKeys);
+      setTrack(camOut.id, "panY", panYKeys);
+    }
+    shotMoves = cameraKeys({ ...scene, camera: scene.camera ? { ...scene.camera, keys: undefined } : undefined }, shots, fps, ctx, tctx, err).perShot;
   }
 
   // ---- shots
@@ -286,6 +296,7 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
     }
     // Overrides on generated layers (shot-relative times).
     for (const [key, o] of Object.entries(s.override ?? {})) {
+      if (key === "camera" || key === "inner") continue; // inside the shot's precomp (applied there)
       const id = key === "content" ? sid : key === "cursor" || key === "pointer" ? `${sid}/${key}` : `${sid}/${key}`;
       const target = [...local, ...cursors].find((l) => l.id === id);
       const op = `${path}.override.${key}`;
@@ -334,6 +345,109 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
     setTrack(c.id, "layerPositionX", panXKeys.map((k) => ({ ...k, value: -(k.value as number) })));
     setTrack(c.id, "layerPositionY", panYKeys.map((k) => ({ ...k, value: -(k.value as number) })));
   }
+
+  /** Params on a precomp layer (times already precomp-local). */
+  const applyInner = (layer: LayerInstance, params: Record<string, unknown> | undefined, list: PropertyTrack[]) => {
+    for (const [name, v] of Object.entries(params ?? {})) {
+      if (isKeyframes(v)) {
+        const keys = dedupe(v.keys.map(([kt, kv, e]) => keyOf(kt, kv, e)));
+        const i = list.findIndex((t) => t.layerId === layer.id && t.paramName === name);
+        const tr = { layerId: layer.id, paramName: name, enabled: true, keys };
+        if (i >= 0) list[i] = tr;
+        else list.push(tr);
+        layer.values[name] = v.keys[0]![1];
+      } else {
+        layer.values[name] = v;
+        const i = list.findIndex((t) => t.layerId === layer.id && t.paramName === name);
+        if (i >= 0) list.splice(i, 1);
+      }
+    }
+  };
+
+  // ---- every shot is a precomp: content + camera + its layers on the shot's clock
+  const subcomps: Record<string, CompositionConfig> = {};
+  const CONTENT_VALUE_KEYS = new Set(["componentName", "stageWidth", "captureScale", "props", "compRefId", "pointer"]);
+  scene.shots.forEach((s, i) => {
+    const p = shots[i]!;
+    const sid = `shot:${s.id}`;
+    const subId = ctx.subcompId?.(s.id) ?? `shot-${s.id}`;
+    const owned = group.filter((l) => l.id === sid || l.id.startsWith(`${sid}/`));
+    if (!owned.length) return;
+    const shift = (t: { in?: number; out?: number } | undefined) => (t ? { in: r4((t.in ?? p.start) - p.start), out: r4((t.out ?? p.end) - p.start) } : undefined);
+    const inner: LayerInstance[] = [];
+    const innerTracks: PropertyTrack[] = [];
+    const localId = (id: string) => (id === sid ? "content" : id.slice(sid.length + 1));
+    // The shot's own camera (from its camera move), filming only the shot.
+    const mv = shotMoves?.get(s.id);
+    if (mv) {
+      const d = r4(p.end - p.start);
+      // Camera pan: x right, y up (the scene's y is down).
+      const z = [keyOf(0, mv.z0, mv.ease), keyOf(d, mv.z1)], x = [keyOf(0, mv.p0[0], mv.ease), keyOf(d, mv.p1[0])], y = [keyOf(0, -mv.p0[1], mv.ease), keyOf(d, -mv.p1[1])];
+      const moves = [mv.z0 - 1, mv.z1 - 1, mv.p0[0], mv.p1[0], mv.p0[1], mv.p1[1]].some((v) => Math.abs(v) > 1e-6);
+      if (moves) {
+        inner.push({ id: "camera", type: "camera", name: "Camera", enabled: true, values: defaults("camera") });
+        innerTracks.push({ layerId: "camera", paramName: "zoom", enabled: true, keys: z }, { layerId: "camera", paramName: "panX", enabled: true, keys: x }, { layerId: "camera", paramName: "panY", enabled: true, keys: y });
+        origins.set(`${subId}::camera`, { kind: "shot", shot: s.id, part: "camera" });
+      }
+    }
+    for (const l of owned) {
+      if (l.id === sid) {
+        // Content: its own values inside; the shot layer outside keeps the transform (and its keys: scale, transitions).
+        const values: Record<string, unknown> = defaults(l.type);
+        for (const [k, v] of Object.entries(l.values)) if (CONTENT_VALUE_KEYS.has(k)) values[k] = v;
+        inner.push({ ...l, id: "content", timing: { in: 0, out: r4(p.end - p.start) }, values });
+        origins.set(`${subId}::content`, { kind: "shot", shot: s.id, part: "inner" });
+        continue;
+      }
+      const lid = localId(l.id);
+      inner.push({ ...l, id: lid, timing: shift(l.timing), ...(l.parent?.startsWith(`${sid}/`) ? { parent: localId(l.parent) } : l.parent === sid ? { parent: "content" } : {}) });
+      for (const t of tracks.filter((t) => t.layerId === l.id)) innerTracks.push({ ...t, layerId: lid, keys: t.keys.map((k) => ({ ...k, time: r4(k.time - p.start) })) });
+      for (let k = tracks.length - 1; k >= 0; k--) if (tracks[k]!.layerId === l.id) tracks.splice(k, 1);
+      origins.set(`${subId}::${lid}`, origins.get(l.id)!);
+      origins.delete(l.id);
+    }
+    // Overrides inside the shot: its camera, its inner content (shot-relative = precomp times).
+    for (const key of ["camera", "inner"] as const) {
+      const o = s.override?.[key];
+      if (!o) continue;
+      const target = inner.find((l) => l.id === (key === "camera" ? "camera" : "content"));
+      if (!target) {
+        if (key === "camera" && o.params) {
+          // A camera added in the editor on a shot without a move.
+          const cam: LayerInstance = { id: "camera", type: "camera", name: "Camera", enabled: true, values: defaults("camera") };
+          inner.push(cam);
+          origins.set(`${subId}::camera`, { kind: "shot", shot: s.id, part: "camera" });
+          applyInner(cam, o.params, innerTracks);
+        }
+        continue;
+      }
+      if (o.removed) {
+        inner.splice(inner.indexOf(target), 1);
+        for (let k = innerTracks.length - 1; k >= 0; k--) if (innerTracks[k]!.layerId === target.id) innerTracks.splice(k, 1);
+        continue;
+      }
+      if (o.enabled != null) target.enabled = o.enabled;
+      applyInner(target, o.params, innerTracks);
+    }
+    // Inner order: shot layers on top, camera, content at the bottom (the camera films the content).
+    const cam = inner.filter((l) => l.type === "camera"), content = inner.filter((l) => l.id === "content"), rest = inner.filter((l) => l.type !== "camera" && l.id !== "content");
+    subcomps[subId] = {
+      version: 1,
+      layers: [...rest, ...cam, ...content],
+      lfos: [],
+      assignments: [],
+      tracks: innerTracks,
+      settings: { duration: r3(p.end - p.start), fps, width, height, motionBlur: scene.motionBlur ?? true },
+    };
+    // Outside: the shot is a precomp layer (same id, so transitions / scale / card keys stay on it).
+    const shotLayer = owned.find((l) => l.id === sid);
+    const transform: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(shotLayer?.values ?? {})) if (!CONTENT_VALUE_KEYS.has(k)) transform[k] = v;
+    const host: LayerInstance = { id: sid, type: "composition", name: p.name, enabled: shotLayer?.enabled ?? true, timing: { in: r4(p.start), out: r4(p.end) }, values: { ...defaults("composition"), ...transform, compRefId: subId } };
+    const at = group.findIndex((l) => owned.includes(l));
+    for (let k = group.length - 1; k >= 0; k--) if (owned.includes(group[k]!)) group.splice(k, 1);
+    group.splice(at, 0, host);
+  });
 
   // ---- order: above (cursors right above the camera), shot group, below
   const camAt = above.findIndex((l) => l.id === camId);
@@ -399,7 +513,7 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
       ...({ loudnessTarget: scene.loudness ?? -14, sceneId: scene.id, intentionalHolds: scene.shots.flatMap((s, i) => (s.hold ? [[shots[i]!.start, shots[i]!.end]] : [])) } as object),
     },
   };
-  return { comp, origins, shots, problems };
+  return { comp, subcomps, origins, shots, problems };
 }
 
 // ---------------------------------------------------------------- camera
@@ -411,8 +525,9 @@ function cameraKeys(
   ctx: ExpandContext,
   tctx: Parameters<typeof resolveTime>[1],
   err: (path: string, message: string) => void,
-): { zoomKeys: Key[]; panX: Key[]; panY: Key[] } {
+): { zoomKeys: Key[]; panX: Key[]; panY: Key[]; perShot: Map<string, { z0: number; z1: number; p0: [number, number]; p1: [number, number]; ease: EaseT }> } {
   const zoomKeys: Key[] = [], panX: Key[] = [], panY: Key[] = [];
+  const perShot = new Map<string, { z0: number; z1: number; p0: [number, number]; p1: [number, number]; ease: EaseT }>();
   if (scene.camera?.keys?.length) {
     // The camera track: one key per moment, the ease shapes the move INTO a key.
     let prev = { zoom: 1, pan: [0, 0] as [number, number] };
@@ -436,7 +551,7 @@ function cameraKeys(
       panY.push(keyOf(k.t, p[1]));
       prev = { zoom: z, pan: p };
     }
-    return { zoomKeys, panX, panY };
+    return { zoomKeys, panX, panY, perShot };
   }
   // Per-shot shorthands, carried through by default.
   let zoom = 1, pan: [number, number] = [0, 0];
@@ -470,13 +585,14 @@ function cameraKeys(
       panY.push(keyOf(hold, pan[1]));
     }
     const e = c.ease ?? "smooth";
+    perShot.set(s.id, { z0, z1, p0, p1, ease: e });
     zoomKeys.push(keyOf(p.start, z0, e), keyOf(p.end, z1, e));
     panX.push(keyOf(p.start, p0[0], e), keyOf(p.end, p1[0], e));
     panY.push(keyOf(p.start, p0[1], e), keyOf(p.end, p1[1], e));
     zoom = z1;
     pan = p1;
   }
-  return { zoomKeys, panX, panY };
+  return { zoomKeys, panX, panY, perShot };
 }
 
 function setEase(k: Key, e: EaseT) {

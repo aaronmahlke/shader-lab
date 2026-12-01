@@ -39,18 +39,31 @@ function toKeys(keys: Key[], base: number): { keys: [number, unknown, EaseT?][] 
 
 export type WriteBackResult = { scene: Scene; changed: boolean; notes: string[] };
 
-export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandContext = {}): WriteBackResult {
+/**
+ * `editedSubcomps`: shot precomps the editor changed (opened shots), by precomp id. Their layers join the same maps
+ * as `<precomp>::<layer>`, so one diff handles both; precomps not given count as unchanged.
+ */
+export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandContext = {}, editedSubcomps: Record<string, CompositionConfig> = {}): WriteBackResult {
   const base = expand(scene, ctx);
   const out = clone(scene);
   const notes: string[] = [];
   const bL = new Map(base.comp.layers.map((l) => [l.id, l]));
   const eL = new Map(edited.layers.map((l) => [l.id, l]));
-  const trk = (c: CompositionConfig) => {
+  const trk = (c: CompositionConfig, prefix = "") => {
     const m = new Map<string, PropertyTrack>();
-    for (const t of c.tracks ?? []) m.set(`${t.layerId}\u0000${t.paramName}`, t);
+    for (const t of c.tracks ?? []) m.set(`${prefix}${t.layerId}\u0000${t.paramName}`, { ...t, layerId: prefix + t.layerId });
     return m;
   };
   const bT = trk(base.comp), eT = trk(edited);
+  for (const [subId, sub] of Object.entries(base.subcomps)) {
+    const ed = editedSubcomps[subId] ?? sub;
+    for (const l of sub.layers) bL.set(`${subId}::${l.id}`, { ...l, id: `${subId}::${l.id}` });
+    for (const l of ed.layers) eL.set(`${subId}::${l.id}`, { ...l, id: `${subId}::${l.id}` });
+    for (const [k, v] of trk(sub, `${subId}::`)) bT.set(k, v);
+    for (const [k, v] of trk(ed, `${subId}::`)) eT.set(k, v);
+  }
+  /** Inside a shot precomp, times are already shot-relative. */
+  const inSub = (id: string) => id.includes("::");
   const tracksOf = (m: Map<string, PropertyTrack>, id: string) => [...m.values()].filter((t) => t.layerId === id);
   const placed = new Map(base.shots.map((s) => [s.id, s]));
   const duration = base.comp.settings?.duration ?? 5;
@@ -139,17 +152,18 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
         override(s, key).removed = true;
         continue;
       }
-      const ch = paramChanges(id, p.start);
+      const ch = paramChanges(id, inSub(id) ? 0 : p.start);
       // Generated tracks (cursor path, transitions, scale) only count when the editor changed them.
       if (Object.keys(ch).length) {
         const o = override(s, key);
         o.params = { ...(o.params ?? {}), ...ch };
       }
       if (e.enabled !== b.enabled) override(s, key).enabled = e.enabled;
-      if (key !== "content") {
+      if (key !== "content" && key !== "inner") {
         const [ea, eb] = timingOf(e), [ba, bb] = timingOf(b);
-        if (!close(ea, ba)) override(s, key).in = r4(ea - p.start);
-        if (!close(eb, bb)) override(s, key).out = r4(eb - p.start);
+        const t0 = inSub(id) ? 0 : p.start;
+        if (!close(ea, ba)) override(s, key).in = r4(ea - t0);
+        if (!close(eb, bb)) override(s, key).out = r4(eb - t0);
       }
       if (s.override && !Object.keys(s.override[key] ?? {}).length) delete s.override[key];
       if (s.override && !Object.keys(s.override).length) delete s.override;
@@ -164,8 +178,9 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
         s.layers!.splice(li, 1);
         continue;
       }
-      mergeParams(s.layers![li]!, paramChanges(id, p.start));
-      layerFields(s.layers![li]!, b, e, p.end, p.start);
+      mergeParams(s.layers![li]!, paramChanges(id, inSub(id) ? 0 : p.start));
+      if (inSub(id)) layerFields(s.layers![li]!, b, e, p.end - p.start, 0);
+      else layerFields(s.layers![li]!, b, e, p.end, p.start);
       continue;
     }
     if (origin.kind === "clip") {
@@ -232,7 +247,6 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
     // A cut is written as one key with cut: true (the hold key one frame before is implied).
     // Every key stays: the one a frame before a cut is the END of the previous move (dropping it froze every move).
     out.camera = { ...(out.camera ?? {}), keys };
-    for (const s of out.shots) delete s.camera;
   }
 
   // ---- new layers from the editor

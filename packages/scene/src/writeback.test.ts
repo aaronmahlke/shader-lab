@@ -19,10 +19,12 @@ const raw = {
   notes: [],
 };
 const scene = Scene.parse(raw);
-const edit = (fn: (c: ReturnType<typeof expandScene>["comp"]) => void) => {
-  const c = structuredClone(expandScene(scene).comp);
-  fn(c);
-  return writeBack(scene, c);
+const edit = (fn: (c: ReturnType<typeof expandScene>["comp"], subs: ReturnType<typeof expandScene>["subcomps"]) => void) => {
+  const x = expandScene(scene);
+  const c = structuredClone(x.comp);
+  const subs = structuredClone(x.subcomps);
+  fn(c, subs);
+  return writeBack(scene, c, {}, subs);
 };
 const L = (c: any, id: string) => c.layers.find((l: any) => l.id === id);
 const T = (c: any, id: string, p: string) => c.tracks.find((t: any) => t.layerId === id && t.paramName === p);
@@ -53,10 +55,6 @@ describe("writeBack", () => {
     const r = edit((c) => (L(c, "shot:merge").values.layerPositionX = 0.2));
     expect(r.scene.shots[1]!.override).toEqual({ content: { params: { layerPositionX: 0.2 } } });
   });
-  test("shot layer keyframes stay shot-relative", () => {
-    const r = edit((c) => (T(c, "shot:merge/glow", "layerOpacity").keys[1].value = 50));
-    expect(r.scene.shots[1]!.layers![0]!.params!.layerOpacity).toEqual({ keys: [[0, 0], [0.5, 50, "out"]] });
-  });
   test("clip moved, trimmed, deleted", () => {
     const moved = edit((c) => (L(c, "clip:w1").timing = { in: 3, out: 3.4 }));
     expect(moved.scene.score[0]!.clips[0]).toMatchObject({ at: 3, dur: 0.4 });
@@ -71,28 +69,31 @@ describe("writeBack", () => {
     expect(r.scene.layers[0]).toMatchObject({ id: "vig", type: "vignette" });
     expect(r.scene.score[0]!.clips[1]).toMatchObject({ sound: "assets/hit.wav", at: 1, dur: 0.5, volume: -3 });
   });
-  test("camera edit → camera.keys, shorthands removed", () => {
-    const r = edit((c) => (T(c, "camera", "zoom").keys[1].value = 1.5));
-    expect(r.scene.camera?.keys?.length).toBeGreaterThan(0);
-    expect(r.scene.shots.every((s) => !s.camera)).toBe(true);
-    const again = expandScene(r.scene).comp;
-    expect(T(again, "camera", "zoom").keys.find((k: any) => Math.abs(k.time - 2) < 1e-6).value).toBe(1.5);
+  test("shot layer keyframes (inside the shot) stay shot-relative", () => {
+    const r = edit((_c, subs) => (T(subs["shot-merge"], "glow", "layerOpacity").keys[1].value = 50));
+    expect(r.scene.shots[1]!.layers![0]!.params!.layerOpacity).toEqual({ keys: [[0, 0], [0.5, 50, "out"]] });
   });
-  test("camera edit keeps every move (the key before a cut is the end of a move)", () => {
-    const before = expandScene(scene).comp;
-    const r = edit((c) => (T(c, "camera", "zoom").keys[1].value = 1.5));
-    const after = expandScene(r.scene).comp;
-    const z = (c: any) => T(c, "camera", "zoom").keys.map((k: any) => [Math.round(k.time * 1000) / 1000, Math.round(k.value * 1000) / 1000]);
-    const changedAt = T(before, "camera", "zoom").keys[1].time;
-    expect(z(after).filter(([t]: number[]) => Math.abs(t - changedAt) > 1e-3)).toEqual(z(before).filter(([t]: number[]) => Math.abs(t - changedAt) > 1e-3));
+  test("shot camera edit → that shot's camera override (shot-relative), other shots untouched", () => {
+    const r = edit((_c, subs) => (T(subs["shot-pr"], "camera", "zoom").keys[1].value = 1.5));
+    expect(r.scene.shots[0]!.override?.camera?.params?.zoom).toEqual({ keys: [[0, 1], [2, 1.5]] });
+    expect(r.scene.shots[0]!.camera).toBeDefined();
+    expect(r.scene.camera?.keys).toBeUndefined();
+    const again = expandScene(r.scene);
+    expect(T(again.subcomps["shot-pr"], "camera", "zoom").keys.map((k: any) => k.value)).toEqual([1, 1.5]);
+    expect(writeBack(r.scene, again.comp, {}, again.subcomps).changed).toBe(false);
   });
-  test("re-normalized keys (same values) are not a camera edit", () => {
-    const r = edit((c) => (T(c, "camera", "zoom").keys = T(c, "camera", "zoom").keys.map((k: any) => ({ ...k, time: k.time + 1e-7 }))));
+  test("scene camera keys → camera.keys; shot cameras stay (they nest)", () => {
+    const r = edit((c) => c.tracks!.push({ layerId: "camera", paramName: "zoom", enabled: true, keys: [{ time: 0, value: 1 }, { time: 3, value: 1.2, curve: [0.3, 0.1, 0.8, 0.9] }] }));
+    expect(r.scene.camera?.keys?.map((k) => [k.at, k.zoom])).toEqual([[0, 1], [3, 1.2]]);
+    expect(r.scene.shots[0]!.camera).toBeDefined();
+  });
+  test("re-normalized keys (same values) are not an edit", () => {
+    const r = edit((_c, subs) => (T(subs["shot-pr"], "camera", "zoom").keys = T(subs["shot-pr"], "camera", "zoom").keys.map((k: any) => ({ ...k, time: k.time + 1e-7 }))));
     expect(r.changed).toBe(false);
   });
   test("round trip is stable", () => {
     const r1 = edit((c) => (L(c, "grain").values.grainIntensity = 0.03));
-    const c2 = expandScene(r1.scene).comp;
-    expect(writeBack(r1.scene, c2).changed).toBe(false);
+    const x2 = expandScene(r1.scene);
+    expect(writeBack(r1.scene, x2.comp, {}, x2.subcomps).changed).toBe(false);
   });
 });
