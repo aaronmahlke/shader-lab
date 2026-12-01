@@ -187,6 +187,13 @@ const assignments = ref<ModulationAssignment[]>(initialDoc.assignments);
 
 const currentTime = ref(0);
 const playing = ref(false);
+/**
+ * Start marker (Ableton's insert marker): where you last put the playhead yourself (click, scrub, step). Play starts
+ * there; stopping leaves the play position where it stopped, and the next play jumps back to the marker.
+ */
+const startMarker = ref(0);
+let continueOnce = false;
+let stoppedAt = 0;
 /** Set once the comp is loaded; the score at that moment is the baseline for writing back (not written). */
 const scoreLoaded = ref(false);
 /** The scene file this comp is generated from (the document; the server writes edits back into it). */
@@ -1074,6 +1081,7 @@ if (import.meta.client) {
     cacheSig: () => { const t = JSON.stringify(frameSignature()); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; },
     select: (id: string | null) => { selectedLayerIds.value = new Set(id ? [id] : []); selectedLayerId.value = id ?? null; },
     captureStats: () => lastCaptureStats,
+    transport: () => ({ time: currentTime.value, marker: startMarker.value, playing: playing.value }),
     selection: () => ({ ids: [...selectedLayerIds.value], id: selectedLayerId.value, name: selectedLayer.value?.name ?? null }),
     cacheFill: (a: number, b: number) => frameCache.debugFill(a, b),
     cached: () => frameCache.ranges(),
@@ -3324,11 +3332,31 @@ registerKeyboard({
   },
 });
 
+// The start marker follows every time change you make while stopped (not playback, not the stop itself).
+watch(currentTime, (t, prev) => {
+  if (!playing.value && performance.now() - stoppedAt > 250 && Math.abs(t - prev) > 1e-6) startMarker.value = t;
+});
+watch(playing, (p) => {
+  if (!p) {
+    stoppedAt = performance.now();
+    return;
+  }
+  // Every play (Space, the play button) starts at the marker, unless ⇧Space asked to continue.
+  if (continueOnce || auditionMode) {
+    continueOnce = false;
+    return;
+  }
+  if (Math.abs(currentTime.value - startMarker.value) > 1e-6) currentTime.value = startMarker.value;
+  // Sync: the jump happens before playback reads the start time (its watchers run after this one).
+}, { flush: "sync" });
+
 registerKeyboard({
   id: "shader:toggle-play",
   priority: EditorKeyboardPriority.transport,
   handle(e) {
     if (e.code !== "Space" || e.repeat) return false;
+    // Ableton: Space plays from the start marker, ⇧Space continues from where it stopped.
+    if (!playing.value && e.shiftKey) continueOnce = true;
     playing.value = !playing.value;
     return true;
   },
@@ -3785,6 +3813,7 @@ registerKeyboard({
             :scoring="soundsOpen"
             :event-markers="scoreMarkers"
             :kits="sceneKits"
+            :start-marker="startMarker"
             @arrange-kit="arrangeKit"
             @reorder-tracks="(ids: string[]) => { const by = new Map((settings.audioTracks ?? []).map((t) => [t.id, t])); settings = { ...settings, audioTracks: ids.map((id) => by.get(id)!).filter(Boolean) }; history.record(); }"
             @drop-clip="onDropClip"

@@ -231,7 +231,9 @@ const playing = defineModel<boolean>("playing", { required: true });
 const pxPerSecond = defineModel<number>("pxPerSecond", { default: DEFAULT_PX_PER_SECOND });
 const snapping = defineModel<boolean>("snapping", { default: true });
 
-const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false, eventMarkers = [], sceneSoundsMuted = false, kits = [] } = defineProps<{
+const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false, eventMarkers = [], sceneSoundsMuted = false, kits = [], startMarker = null } = defineProps<{
+  /** Start marker (Ableton): where play starts; the ruler's triangle sits here, the line is the play position. */
+  startMarker?: number | null;
   /** Music kits from the library (scene documents): "Music kit" row arranges one with the drop at the playhead. */
   kits?: { dir: string; name: string; mood?: string[] }[];
   /** Scoring mode: Ableton-like audio tracks (settings.audioTracks) with their clips on top; visual layers hidden. */
@@ -359,6 +361,8 @@ watch(
 
 const timelineWidth = computed(() => settings.duration * pxPerSecond.value);
 const playheadX = computed(() => timeToX(currentTime.value));
+/** The ruler triangle: the start marker (falls back to the playhead). */
+const markerX = computed(() => timeToX(startMarker ?? currentTime.value));
 const scrubbing = ref(false);
 /** Time driving the property value labels (follows the playhead live). */
 const displayTime = ref(currentTime.value);
@@ -3012,7 +3016,7 @@ function selectAllLayers() {
             </template>
             <div
               class="pointer-events-none absolute bottom-0 z-20 -translate-x-1/2"
-              :style="{ left: `${playheadX}px` }"
+              :style="{ left: `${markerX}px` }"
             >
               <svg
                 width="10"
