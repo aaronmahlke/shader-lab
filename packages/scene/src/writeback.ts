@@ -109,11 +109,6 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
   let cameraDirty = false;
   for (const [id, origin] of base.origins) {
     const e = eL.get(id), b = bL.get(id)!;
-    if (origin.kind === "rig") {
-      if (!e) continue;
-      for (const p of ["layerPositionX", "layerPositionY"]) if (!keysEq(eT.get(`${id}\u0000${p}`)?.keys, bT.get(`${id}\u0000${p}`)?.keys)) cameraDirty = true;
-      continue;
-    }
     if (origin.kind === "layer" || origin.kind === "camera") {
       const i = out.layers.findIndex((l) => l.id === origin.layer);
       const src = out.layers[i];
@@ -125,13 +120,13 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
         // Auto camera (no camera layer in the scene): its params live in camera.params.
         if (origin.kind === "camera") {
           const ch = paramChanges(id, 0);
-          if (ch.zoom !== undefined) (cameraDirty = true), delete ch.zoom;
+          for (const k of ["zoom", "panX", "panY"]) if (ch[k] !== undefined) (cameraDirty = true), delete ch[k];
           if (Object.keys(ch).length) (out.camera ??= {}).params = { ...(out.camera?.params ?? {}), ...ch };
         }
         continue;
       }
       const ch = paramChanges(id, 0);
-      if (origin.kind === "camera" && ch.zoom !== undefined && base.shots.length) (cameraDirty = true), delete ch.zoom;
+      if (origin.kind === "camera" && base.shots.length) for (const k of ["zoom", "panX", "panY"]) if (ch[k] !== undefined) (cameraDirty = true), delete ch[k];
       mergeParams(src, ch);
       layerFields(src, b, e, duration, 0);
       continue;
@@ -218,8 +213,8 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
   if (cameraDirty) {
     const camId = base.comp.layers.find((l) => l.type === "camera")?.id;
     const zoom = eT.get(`${camId}\u0000zoom`)?.keys ?? [];
-    const px = eT.get("camera/rig\u0000layerPositionX")?.keys ?? [];
-    const py = eT.get("camera/rig\u0000layerPositionY")?.keys ?? [];
+    const px = eT.get(`${camId}\u0000panX`)?.keys ?? [];
+    const py = eT.get(`${camId}\u0000panY`)?.keys ?? [];
     const times = [...new Set([...zoom, ...px, ...py].map((k) => r4(k.time)))].sort((a, b) => a - b);
     const fps = base.comp.settings?.fps ?? 60;
     const keys: NonNullable<NonNullable<Scene["camera"]>["keys"]> = [];
@@ -228,7 +223,8 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
       const zk = lastAt(zoom, t);
       const cut = prevT != null && close(t - prevT, 1 / fps, 1e-3);
       const ease = prevT != null ? easeOf(lastAt(zoom, prevT) ?? zk!) : undefined;
-      const key: (typeof keys)[number] = { at: t, zoom: r4(valueAt(zoom, t, 1)), pan: [r4(-valueAt(px, t, 0)), r4(valueAt(py, t, 0))] };
+      // Scene pan: x right, y down (the camera's panY is up).
+      const key: (typeof keys)[number] = { at: t, zoom: r4(valueAt(zoom, t, 1)), pan: [r4(valueAt(px, t, 0)), r4(-valueAt(py, t, 0))] };
       if (cut) key.cut = true;
       else if (ease && ease !== "linear") key.ease = ease;
       keys.push(key);

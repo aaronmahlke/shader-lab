@@ -100,7 +100,9 @@ export function computeFoldStates(passes: readonly RenderPass[], ctx: Ctx, fn: M
         // DOF reads the stage's depth (which depends on zoom): keep DOF cameras unfolded.
         n(u, "aperture", 0) <= 0 && u.drive3d !== true &&
         n(u, "layerOpacity", 100) >= 99.99 && layerTimingFactor(cam, gate) === 1;
-      out.set(id, flat ? { cx: 0.5, cy: 0.5, ax: 0.5, ay: 0.5, s: Math.max(1e-3, n(u, "zoom", 1)), r: 0 } : null);
+      const s = Math.max(1e-3, n(u, "zoom", 1));
+      // Pan: screen = 0.5 + s·(L − 0.5 − pan) → center 0.5 − s·pan around anchor 0.5.
+      out.set(id, flat ? { cx: 0.5 - s * n(u, "panX", 0), cy: 0.5 - s * n(u, "panY", 0), ax: 0.5, ay: 0.5, s, r: 0 } : null);
     } else if (p.layerType === "layerComposite" && p.foldsContent) {
       const id = p.colorSourceLayerId ?? p.sourceLayerId ?? "";
       if (gateOnly && gateOnly.get(id) == null) {

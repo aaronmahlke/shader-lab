@@ -44,6 +44,8 @@ const MOTION_PARAMS = [
   "layerOpacity",
   // Cameras: a push-in on zoom / field of view alone is a move too.
   "zoom",
+  "panX",
+  "panY",
   "fov",
 ] as const;
 const POSITION = ["layerPositionX", "layerPositionY", "layerPositionZ"] as const;

@@ -17,6 +17,8 @@ uniform float tilt;          // degrees
 uniform float yaw;
 uniform float roll;
 uniform float zoom;          // 1 = plate height exactly fills the frame
+uniform float panX;          // where the camera looks: frame fractions from the center (x right, y up)
+uniform float panY;
 uniform float fov;           // vertical, degrees
 uniform float emission;      // >1 pushes plate highlights above 1.0 for bloom
 uniform vec3 background;     // sRGB, fills everything that is not plate
@@ -47,11 +49,12 @@ void main() {
   // Camera at the origin looking down -Z; plate is 2 world units tall,
   // centered at the distance that exactly fits the frame height at zoom 1.
   float dist = (1.0 / tanHalf) / max(zoom, 1e-3);
-  vec3 planeCenter = vec3(0.0, 0.0, -dist);
   mat3 rot = plateRotation();
   vec3 ax = rot * vec3(1.0, 0.0, 0.0);
   vec3 ay = rot * vec3(0.0, 1.0, 0.0);
   vec3 n  = rot * vec3(0.0, 0.0, 1.0);
+  // Pan: the plate slides the other way along its own axes (plate is 2·aspect wide, 2 tall).
+  vec3 planeCenter = vec3(0.0, 0.0, -dist) - ax * (panX * 2.0 * aspect) - ay * (panY * 2.0);
 
   vec3 dir = normalize(vec3(ndc.x * tanHalf * aspect, ndc.y * tanHalf, -1.0));
   float denom = dot(n, dir);

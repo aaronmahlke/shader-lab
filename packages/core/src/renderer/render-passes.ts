@@ -160,12 +160,18 @@ function resolvePassUniformValues(
   // A camera that drives 3D groups films the plate flat: the view transform
   // is applied per 3D layer instead, the lens chain (DOF/bloom/tonemap) stays.
   // A folded flat camera: its zoom already lives in the composites below.
-  if (pass.layerType === "cameraStage" && ctx.foldStates?.get(pass.sourceLayerId ?? pass.layerId)) merged.zoom = 1;
+  if (pass.layerType === "cameraStage" && ctx.foldStates?.get(pass.sourceLayerId ?? pass.layerId)) {
+    merged.zoom = 1;
+    merged.panX = 0;
+    merged.panY = 0;
+  }
   if (pass.layerType === "cameraStage" && merged.drive3d === true) {
     merged.tilt = 0;
     merged.yaw = 0;
     merged.roll = 0;
     merged.zoom = 1;
+    merged.panX = 0;
+    merged.panY = 0;
   }
 
   if (pass.layerType === "cameraStage" || pass.layerType === "cameraDof" || pass.layerType === "cameraComposite") {

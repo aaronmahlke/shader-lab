@@ -70,13 +70,14 @@ describe("expand", () => {
     expect(L("shot:claim").timing).toEqual({ in: 3.5, out: 6.5 });
     expect(r.comp.settings!.duration).toBe(6.5);
   });
-  test("order: grain, cursor above camera, shots, rig, background", () => {
+  test("order: grain, cursor above camera, shots, background; the camera pans (no rig)", () => {
     const ids = r.comp.layers.filter((l) => l.type !== "audio").map((l) => l.id);
     expect(ids[0]).toBe("grain");
     expect(ids.indexOf("shot:merge/cursor")).toBeLessThan(ids.indexOf("camera"));
     expect(ids.indexOf("camera")).toBeLessThan(ids.indexOf("shot:pr"));
     expect(ids.at(-1)).toBe("bg");
-    expect(ids.at(-2)).toBe("camera/rig");
+    expect(ids).not.toContain("camera/rig");
+    expect(r.comp.tracks!.some((t) => t.layerId === "camera" && t.paramName === "panX")).toBe(true);
   });
   test("params, keys, overrides", () => {
     expect(L("camera").values.bloomIntensity).toBe(0.4);

@@ -600,6 +600,9 @@ export const LAYER_TEMPLATES: Record<LayerType, LayerTemplate> = {
       { name: "yaw", type: "float", label: "Yaw", default: 0, min: -60, max: 60, step: 0.1 },
       { name: "roll", type: "float", label: "Roll", default: 0, min: -45, max: 45, step: 0.1 },
       { name: "zoom", type: "float", label: "Zoom", default: 1, min: 0.3, max: 3, step: 0.01 },
+      // Where the camera looks, in frame fractions from the center (x right, y up); magnified by the zoom.
+      { name: "panX", type: "float", label: "Pan X", default: 0, min: -2, max: 2, step: 0.001 },
+      { name: "panY", type: "float", label: "Pan Y", default: 0, min: -2, max: 2, step: 0.001 },
       { name: "fov", type: "float", label: "Field of view", default: 30, min: 10, max: 90, step: 0.5 },
       // Focus position across the plate's depth span (0 = nearest corner, 1 = farthest).
       { name: "focus", type: "float", label: "Focus", default: 0.35, min: 0, max: 1, step: 0.001 },

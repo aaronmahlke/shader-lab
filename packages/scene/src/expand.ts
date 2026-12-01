@@ -18,7 +18,6 @@ export type Problem = { path: string; message: string; level: "error" | "warning
 export type Origin =
   | { kind: "layer"; layer: string }
   | { kind: "camera"; layer: string }
-  | { kind: "rig" }
   | { kind: "shot"; shot: string; part: "content" | "cursor" | "pointer" }
   | { kind: "shot-layer"; shot: string; layer: string }
   | { kind: "clip"; track: string; clip: string };
@@ -211,13 +210,16 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
   }
   const camOut = camId ? [...above, ...below].find((l) => l.id === camId)! : null;
   if (camOut && scene.camera?.params) applyParams(camOut, scene.camera.params, 0, "camera");
-  const rigId = "camera/rig";
   const group: LayerInstance[] = [];
+  // The camera itself zooms and pans (pan: where it looks; scene y is down, the camera's y is up).
+  let panXKeys: Key[] = [], panYKeys: Key[] = [];
   if (hasShots && camOut) {
     const { zoomKeys, panX, panY } = cameraKeys(scene, shots, fps, ctx, tctx, err);
     setTrack(camOut.id, "zoom", zoomKeys);
-    setTrack(rigId, "layerPositionX", panX.map((k) => ({ ...k, value: -(k.value as number) })));
-    setTrack(rigId, "layerPositionY", panY);
+    panXKeys = panX;
+    panYKeys = panY.map((k) => ({ ...k, value: -(k.value as number) }));
+    setTrack(camOut.id, "panX", panXKeys);
+    setTrack(camOut.id, "panY", panYKeys);
   }
 
   // ---- shots
@@ -232,15 +234,15 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
     let content: LayerInstance | null = null;
     if (s.ui) {
       if (ctx.components && !ctx.components.has(s.ui)) err(`${path}.ui`, `no component "${s.ui}" in components/`);
-      content = { id: sid, type: "component", name: p.name, enabled: true, timing, parent: rigId, values: { ...defaults("component"), componentName: s.ui, stageWidth: width, captureScale: CAPTURE_FLOOR, ...(s.props ? { props: s.props } : {}) } };
+      content = { id: sid, type: "component", name: p.name, enabled: true, timing, values: { ...defaults("component"), componentName: s.ui, stageWidth: width, captureScale: CAPTURE_FLOOR, ...(s.props ? { props: s.props } : {}) } };
     } else if (s.card) {
       const name = ctx.cardComponent?.(s.card) ?? "SceneCard";
-      content = { id: sid, type: "component", name: p.name, enabled: true, timing, parent: rigId, values: { ...defaults("component"), componentName: name, stageWidth: width, captureScale: CAPTURE_FLOOR, props: { text: s.card } } };
+      content = { id: sid, type: "component", name: p.name, enabled: true, timing, values: { ...defaults("component"), componentName: name, stageWidth: width, captureScale: CAPTURE_FLOOR, props: { text: s.card } } };
       cardSpans.push([p.start, p.end]);
     } else if (s.scene) {
       const ref = ctx.sceneRef ? ctx.sceneRef(s.scene) : s.scene;
       if (!ref) err(`${path}.scene`, `no scene "${s.scene}"`);
-      content = { id: sid, type: "composition", name: p.name, enabled: true, timing, parent: rigId, values: { ...defaults("composition"), compRefId: ref ?? s.scene, ...(s.props ? { props: s.props } : {}) } };
+      content = { id: sid, type: "composition", name: p.name, enabled: true, timing, values: { ...defaults("composition"), compRefId: ref ?? s.scene, ...(s.props ? { props: s.props } : {}) } };
     }
     if (content) {
       origins.set(content.id, { kind: "shot", shot: s.id, part: "content" });
@@ -256,7 +258,6 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
         const rel = (v: Layer["in"], f: number) => (v == null ? f : typeof v === "number" ? p.start + v : at(v, `${path}.layers[${li}]`, f));
         out.timing = { in: r4(rel(l.in, p.start)), out: r4(rel(l.out, p.end)) };
       }
-      if (!out.parent) out.parent = rigId;
       origins.set(out.id, { kind: "shot-layer", shot: s.id, layer: l.id });
       local.push(out);
     });
@@ -269,7 +270,7 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
       const ct = { in: r4(t0), out: timing.out };
       cursors.push(
         { id: iid, name: `Cursor · ${p.name}`, type: "image", enabled: true, timing: ct, parent: pid, values: { ...defaults("image"), src: ARROW, layerAnchorX: 0.475, layerAnchorY: 0.5611, layerScale: 25 } },
-        { id: pid, name: `Pointer · ${p.name}`, type: "pointer", enabled: true, timing: ct, parent: rigId, values: { ...defaults("pointer"), press: 0, pressScale: 85 } },
+        { id: pid, name: `Pointer · ${p.name}`, type: "pointer", enabled: true, timing: ct, values: { ...defaults("pointer"), press: 0, pressScale: 85 } },
       );
       origins.set(iid, { kind: "shot", shot: s.id, part: "cursor" });
       origins.set(pid, { kind: "shot", shot: s.id, part: "pointer" });
@@ -327,9 +328,11 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
   });
   // Transparent cards: shots that start under a card stay hidden until it ends.
   for (const [cs, ce] of cardSpans) for (const p of shots) if (p.start > cs + 1e-6 && p.start < ce - 1e-6) setTrack(`shot:${p.id}`, "layerOpacity", [keyOf(ce - 1 / fps, 0), keyOf(ce, 100)]);
-  if (hasShots) {
-    group.push({ id: rigId, name: "Pan rig", type: "solid", enabled: true, values: { ...defaults("solid"), layerOpacity: 0, color: "#000000" } });
-    origins.set(rigId, { kind: "rig" });
+  // Cursors sit above the camera (screen space, not zoomed) but follow its pan: the content moves by −pan.
+  for (const c of cursors) {
+    if (c.type !== "pointer" || !panXKeys.length) continue;
+    setTrack(c.id, "layerPositionX", panXKeys.map((k) => ({ ...k, value: -(k.value as number) })));
+    setTrack(c.id, "layerPositionY", panYKeys.map((k) => ({ ...k, value: -(k.value as number) })));
   }
 
   // ---- order: above (cursors right above the camera), shot group, below
