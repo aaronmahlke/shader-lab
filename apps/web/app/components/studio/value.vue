@@ -91,6 +91,9 @@ function onPointerDown(e: PointerEvent) {
     if (!drag) return;
     const dx = ev.movementX;
     const dy = -ev.movementY;
+    // Chrome (Windows especially) reports one bogus huge movement around the pointer-lock switch: ignore it,
+    // it slammed the value to min / max.
+    if (Math.abs(dx) > 120 || Math.abs(dy) > 120) return;
     drag.dist += Math.abs(dx) + Math.abs(dy);
     if (!drag.moved) {
       if (drag.dist < 3) return;
