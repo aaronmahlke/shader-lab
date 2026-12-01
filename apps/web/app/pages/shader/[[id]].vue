@@ -983,6 +983,17 @@ const shaderExport = {
 
 // --- Renders: metadata, video reuse, CLI hook ---
 
+/** Settings that change the picture (not sound, mixes, notes or scene bookkeeping): only these invalidate cached frames. */
+const NON_PICTURE_SETTINGS = new Set(["sceneSubcomps", "sceneShotOf", "audioTracks", "masterVolume", "masterEffects", "mixVersions", "activeMix", "soundRules", "comments", "markers", "loudnessTarget", "intentionalHolds", "bpm", "bpmOffset", "beatsPerBar", "sceneDoc", "sceneRev", "sceneProblems", "sceneWarnings", "sceneId", "generatedFrom"]);
+const pictureSettings = computed(() => Object.fromEntries(Object.entries(settings.value).filter(([k]) => !NON_PICTURE_SETTINGS.has(k))));
+/** Nested comps as far as the picture goes (sorted: they load in any order; no scene bookkeeping like sceneRev). */
+const registryPicture = computed(() =>
+  Object.keys(registry.value).sort().map((k) => {
+    const c = registry.value[k]!;
+    const st = Object.fromEntries(Object.entries(c.settings ?? {}).filter(([n]) => !NON_PICTURE_SETTINGS.has(n)));
+    return [k, { ...c, settings: st }];
+  }),
+);
 /** Everything that affects the PICTURE (not the audio): same value = same video. */
 const visualFingerprint = computed(() => {
   const json = JSON.stringify([
@@ -991,7 +1002,7 @@ const visualFingerprint = computed(() => {
     assignments.value,
     settings.value,
     tracks.value.filter((t) => !audioLayerIds.value.has(t.layerId)),
-    Object.keys(registry.value).sort().map((k) => [k, registry.value[k]]),
+    registryPicture.value,
     projectComponents.value,
     RENDER_ENGINE_VERSION,
   ]);
@@ -1093,6 +1104,7 @@ if (import.meta.client) {
     render: renderComp,
     /** The live document (reactive: changes behave like editor edits, autosave included). For tests and agents. */
     /** RAM preview: cached spans [start, end] in seconds (tests). */
+    cacheSigJson: () => JSON.stringify(frameSignature()),
     cacheSig: () => { const t = JSON.stringify(frameSignature()); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; },
     select: (id: string | null) => { selectedLayerIds.value = new Set(id ? [id] : []); selectedLayerId.value = id ?? null; },
     captureStats: () => lastCaptureStats,
@@ -1950,9 +1962,6 @@ if (import.meta.client) {
 // --- RAM preview (frame cache) ---
 
 const cacheCanvasRef = ref<HTMLCanvasElement | null>(null);
-/** Settings that change the picture (not sound, mixes, notes or scene bookkeeping): only these invalidate cached frames. */
-const NON_PICTURE_SETTINGS = new Set(["sceneSubcomps", "sceneShotOf", "audioTracks", "masterVolume", "masterEffects", "mixVersions", "activeMix", "soundRules", "comments", "markers", "loudnessTarget", "intentionalHolds", "bpm", "bpmOffset", "beatsPerBar", "sceneDoc", "sceneRev", "sceneProblems", "sceneWarnings", "sceneId", "generatedFrom"]);
-const pictureSettings = computed(() => Object.fromEntries(Object.entries(settings.value).filter(([k]) => !NON_PICTURE_SETTINGS.has(k))));
 /** What the cached frames depend on (picture only: sound, mixes and notes never invalidate them). */
 const frameSignature = () => [
     // Audio layers don't change the picture: editing them keeps cached frames.
@@ -1960,7 +1969,7 @@ const frameSignature = () => [
     lfos.value, assignments.value, pictureSettings.value,
     tracks.value.filter((t) => !audioLayerIds.value.has(t.layerId)),
     // Sorted: nested comps load in any order; the hash must not depend on it.
-    Object.keys(registry.value).sort().map((k) => [k, registry.value[k]]),
+    registryPicture.value,
     previewResolution.value, textEditingLayerId.value,
     // Editing a component file re-renders the frames that use it.
     projectComponents.value,
@@ -1978,7 +1987,7 @@ const frameCache = useFrameCache({
     const dur = settings.value.duration;
     const picture = layers.value.filter((l) => l.type !== "audio");
     return {
-      global: [lfos.value, assignments.value, pictureSettings.value, Object.keys(registry.value).sort().map((k) => [k, registry.value[k]]), previewResolution.value, textEditingLayerId.value, projectComponents.value, RENDER_ENGINE_VERSION, picture.map((l) => l.id)],
+      global: [lfos.value, assignments.value, pictureSettings.value, registryPicture.value, previewResolution.value, textEditingLayerId.value, projectComponents.value, RENDER_ENGINE_VERSION, picture.map((l) => l.id)],
       items: picture.map((l) => ({
         id: l.id,
         range: [l.timing?.in ?? 0, l.timing?.out ?? dur] as [number, number],

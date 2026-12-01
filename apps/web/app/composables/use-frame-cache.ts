@@ -1,5 +1,5 @@
 import { onBeforeUnmount, shallowRef, watch, type Ref } from "vue";
-import { loadFrames, pruneDisk, saveFrame } from "~/utils/frame-cache-disk";
+import { copyFrames, loadFrames, pruneDisk, saveFrame } from "~/utils/frame-cache-disk";
 
 /**
  * RAM preview (AE-style): rendered frames are kept as ImageBitmaps so playback
@@ -49,7 +49,13 @@ const IDLE_DELAY_MS = 400;
  * store keyed by comp + a content hash of everything that affects rendering:
  * come back to the same state and the frames are still there.
  */
-type CacheEntry = { frames: Map<number, ImageBitmap>; bytes: number; usedAt: number };
+type CacheEntry = {
+  frames: Map<number, ImageBitmap>;
+  bytes: number;
+  usedAt: number;
+  /** Where each frame's disk copy lives (the render state it was saved under); carried frames point at the old state. */
+  disk?: Map<number, string>;
+};
 const MAX_ENTRIES = 8;
 function store(): Map<string, CacheEntry> {
   const w = globalThis as unknown as { __shaderlabFrameCache?: Map<string, CacheEntry> };
@@ -159,6 +165,7 @@ export function useFrameCache(opts: FrameCacheOptions) {
       frames.set(f, bmp);
       bytes += sizeOf(bmp);
       onDisk.add(`${key}|${f}`);
+      (target.disk ??= new Map()).set(f, key);
     }
     evict();
     syncBytes();
@@ -178,14 +185,42 @@ export function useFrameCache(opts: FrameCacheOptions) {
         const job = diskQueue.shift()!;
         // Evicted (closed) meanwhile: nothing to write.
         if (!job.bmp.width) continue;
-        await saveFrame(job.key, job.frame, job.bmp);
-        onDisk.add(`${job.key}|${job.frame}`);
+        // An edit may have carried the frame into a newer state: save it there.
+        let key = job.key;
+        let holder = store().get(key);
+        if (holder?.frames.get(job.frame) !== job.bmp) {
+          for (const [k, e] of store()) if (e.frames.get(job.frame) === job.bmp) ((key = k), (holder = e));
+        }
+        if (onDisk.has(`${key}|${job.frame}`)) continue;
+        await saveFrame(key, job.frame, job.bmp);
+        onDisk.add(`${key}|${job.frame}`);
+        if (holder) (holder.disk ??= new Map()).set(job.frame, key);
       }
     } finally {
       diskBusy = false;
     }
   }
   void pruneDisk();
+
+  // Carried frames: once the state settles (no edits for a moment, not playing), copy their disk blobs to it,
+  // so a reload restores them too (a drag makes a state per step: only the one it ends on is copied).
+  let copyTimer: ReturnType<typeof setTimeout> | null = null;
+  function scheduleDiskCopy() {
+    if (copyTimer) clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => void copyCarried(), 1500);
+  }
+  async function copyCarried() {
+    copyTimer = null;
+    if (opts.playing.value) return scheduleDiskCopy();
+    const key = entryKey, target = entry;
+    const todo = [...(target.disk ?? [])].filter(([f, src]) => src !== key && target.frames.has(f));
+    if (!todo.length) return;
+    const done = await copyFrames(key, todo);
+    for (const f of done) {
+      target.disk!.set(f, key);
+      onDisk.add(`${key}|${f}`);
+    }
+  }
 
   function has(frame: number) {
     return frames.has(frame);
@@ -280,6 +315,7 @@ export function useFrameCache(opts: FrameCacheOptions) {
       evict();
       syncBytes();
       if (!onDisk.has(`${entryKey}|${f}`)) {
+        entry.disk?.delete(f);
         diskQueue.push({ key: entryKey, frame: f, bmp });
         if (!opts.playing.value) void flushDisk();
       }
@@ -366,7 +402,10 @@ export function useFrameCache(opts: FrameCacheOptions) {
       from.bytes -= sizeOf(bmp);
       to.frames.set(f, bmp);
       to.bytes += sizeOf(bmp);
+      const src = from.disk?.get(f);
+      if (src) (to.disk ??= new Map()).set(f, src);
     }
+    scheduleDiskCopy();
     if (entry === to) {
       bytes = to.bytes;
       showing.value = frames.has(frameOf(opts.currentTime.value));

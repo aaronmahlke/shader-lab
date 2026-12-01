@@ -145,3 +145,31 @@ export async function pruneDisk(): Promise<void> {
     } catch {}
   }
 }
+
+/**
+ * Copy stored frames to another render state (frames an edit couldn't change: `[frame, source state]`).
+ * Blob copies inside IndexedDB, no re-encoding. Returns the frames copied.
+ */
+export async function copyFrames(to: string, frames: [number, string][]): Promise<number[]> {
+  const db = await openDb();
+  if (!db || !frames.length) return [];
+  const copied: number[] = [];
+  try {
+    const tx = db.transaction([FRAMES, ENTRIES], "readwrite");
+    const st = tx.objectStore(FRAMES);
+    for (const [frame, from] of frames) {
+      const req = st.get(`${from}|${frame}`);
+      req.onsuccess = () => {
+        const r = req.result as FrameRecord | undefined;
+        if (!r) return;
+        st.put({ key: `${to}|${frame}`, entry: to, frame, blob: r.blob } satisfies FrameRecord);
+        copied.push(frame);
+      };
+    }
+    tx.objectStore(ENTRIES).put({ entry: to, usedAt: Date.now() } satisfies EntryRecord);
+    await done(tx);
+  } catch {
+    return [];
+  }
+  return copied;
+}
