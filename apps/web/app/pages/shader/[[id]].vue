@@ -2039,6 +2039,27 @@ if (import.meta.client) {
 // --- RAM preview (frame cache) ---
 
 const cacheCanvasRef = ref<HTMLCanvasElement | null>(null);
+/** The nested comps a layer shows (its compRefId and theirs, transitively), as far as the picture goes. */
+function precompsOf(l: LayerInstance): unknown[] {
+  const byId = new Map(registryPicture.value as [string, CompositionConfig][]);
+  const out: unknown[] = [];
+  const seen = new Set<string>();
+  const visit = (id: unknown) => {
+    if (typeof id !== "string" || seen.has(id) || !byId.has(id)) return;
+    seen.add(id);
+    const c = byId.get(id)!;
+    out.push([id, c]);
+    for (const x of c.layers ?? []) visit(x.values?.compRefId);
+  };
+  visit(l.values?.compRefId);
+  return out;
+}
+/** Registry comps no layer of this comp shows (stay global, to be safe). */
+function unreferencedRegistry(picture: LayerInstance[]): unknown[] {
+  const used = new Set<string>();
+  for (const l of picture) for (const [id] of precompsOf(l) as [string, unknown][]) used.add(id);
+  return (registryPicture.value as [string, unknown][]).filter(([id]) => !used.has(id));
+}
 /** What the cached frames depend on (picture only: sound, mixes and notes never invalidate them). */
 const frameSignature = () => [
     // Audio layers don't change the picture: editing them keeps cached frames.
@@ -2064,11 +2085,12 @@ const frameCache = useFrameCache({
     const dur = settings.value.duration;
     const picture = layers.value.filter((l) => l.type !== "audio");
     return {
-      global: [lfos.value, assignments.value, pictureSettings.value, registryPicture.value, previewResolution.value, textEditingLayerId.value, projectComponents.value, RENDER_ENGINE_VERSION, picture.map((l) => l.id)],
+      // Precomps (shots) belong to the layer that shows them: editing inside a shot re-renders that shot's frames only.
+      global: [lfos.value, assignments.value, pictureSettings.value, unreferencedRegistry(picture), previewResolution.value, textEditingLayerId.value, projectComponents.value, RENDER_ENGINE_VERSION, picture.map((l) => l.id)],
       items: picture.map((l) => ({
         id: l.id,
         range: [l.timing?.in ?? 0, l.timing?.out ?? dur] as [number, number],
-        data: [l, tracks.value.filter((t) => t.layerId === l.id)],
+        data: [l, tracks.value.filter((t) => t.layerId === l.id), precompsOf(l)],
       })),
     };
   },
