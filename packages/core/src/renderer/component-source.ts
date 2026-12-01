@@ -50,7 +50,7 @@ export function componentStageWidthFromValues(values: Record<string, unknown>): 
 /** Capture pixels per CSS px (2 = retina). Higher keeps zoomed-in components sharp. */
 export function componentCaptureScaleFromValues(values: Record<string, unknown>): number {
   const v = values.captureScale;
-  return typeof v === "number" && Number.isFinite(v) ? Math.min(8, Math.max(1, v)) : 2;
+  return typeof v === "number" && Number.isFinite(v) ? Math.min(8, Math.max(0.25, v)) : 2;
 }
 
 // --- Media layer sources (image / video) -----------------------------------

@@ -614,6 +614,15 @@ const audioTrackIds = computed(() => new Set(audioTracks.value.map((t) => t.id))
 /** Sound tracks show in every view (one world): one row per track with its clips, compact outside scoring. */
 const trackRows = computed(() => audioTracks.value.length > 0);
 const trackRowH = (t: { height?: number }) => (scoring ? (t.height ?? 40) : 26);
+/** Track header click: select the track's clips (⌘/⇧ adds), like selecting a track in a DAW. */
+function selectTrackClips(trackId: string, e: MouseEvent) {
+  const ids = clipsOn(trackId).map((l) => l.id);
+  if (!ids.length) return;
+  const next = e.metaKey || e.ctrlKey || e.shiftKey ? new Set([...selectedLayerIds.value, ...ids]) : new Set(ids);
+  selectedLayerIds.value = next;
+  selectedLayerId.value = ids[0]!;
+  selectionAnchorId.value = ids[0]!;
+}
 const clipsOn = (trackId: string) => layers.value.filter((l) => l.type === "audio" && l.track === trackId);
 const trackDropKey = ref<string | null>(null);
 /** Track volume: drag the dB value left/right (⇧ fine), double-click resets to 0. */
@@ -3292,7 +3301,9 @@ function selectAllLayers() {
               <div
                 v-for="t in audioTracks"
                 :key="`th-${t.id}`"
-                class="flex w-full cursor-default items-center gap-[4px] border-b border-[var(--s-frame)] bg-[var(--s-tile)] px-1 select-none"
+                class="flex w-full cursor-default items-center gap-[4px] border-b border-[var(--s-frame)] px-1 select-none"
+                :class="clipsOn(t.id).length && clipsOn(t.id).every((c) => selectedLayerIds.has(c.id)) ? 'bg-[var(--s-fill)]' : 'bg-[var(--s-tile)]'"
+                @click="selectTrackClips(t.id, $event)"
                 :style="{ height: `${trackRowH(t)}px` }"
                 @dragover.prevent="trackDropKey = t.id"
                 @dragleave="trackDropKey === t.id && (trackDropKey = null)"

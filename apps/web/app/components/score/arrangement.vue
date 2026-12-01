@@ -334,6 +334,12 @@ function splitAtMarker() {
   layers.value = [...layers.value, ...add];
   emit("record");
 }
+/** Track header click: select the track's clips (⌘/⇧ adds to the selection), like selecting a track in a DAW. */
+function onHeaderClick(id: string, e: MouseEvent) {
+  selectedRow.value = id;
+  const ids = layers.value.filter((l) => l.type === "audio" && l.track === id).map((l) => l.id);
+  selected.value = e.metaKey || e.ctrlKey || e.shiftKey ? new Set([...selected.value, ...ids]) : new Set(ids);
+}
 function onKey(e: KeyboardEvent) {
   const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
   if (typing) return;
@@ -342,6 +348,8 @@ function onKey(e: KeyboardEvent) {
   const take = () => (e.preventDefault(), e.stopImmediatePropagation());
   if (mod && e.key.toLowerCase() === "d") return take(), duplicateSel();
   if (mod && e.key.toLowerCase() === "e") return take(), splitAtMarker();
+  // ⌘A: every clip (the Arrangement's "everything").
+  if (mod && e.key.toLowerCase() === "a") return take(), (selected.value = new Set(layers.value.filter((l) => l.type === "audio" && l.track).map((l) => l.id)));
   if ((e.key === "Backspace" || e.key === "Delete") && selected.value.size) return take(), deleteSel();
 }
 useEventListener(window, "keydown", onKey, { capture: true });
@@ -436,7 +444,7 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(1).padStart
             class="sticky left-0 z-10 flex shrink-0 cursor-default border-r border-b border-black/60"
             :class="selectedRow === r.id ? 'bg-[#3a3a40]' : 'bg-[#2b2b2f]'"
             :style="{ width: `${HEADER_W}px` }"
-            @click="selectedRow = r.id"
+            @click="onHeaderClick(r.id, $event)"
             @dragover.prevent="r.kind === 'track' && (dropRow = r.id)"
             @drop.prevent="r.kind === 'track' && onDrop($event, r.id)"
           >

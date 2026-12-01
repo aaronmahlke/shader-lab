@@ -86,6 +86,7 @@ import { buildLayerValues, offsetDuplicatedWave, applyCompProps, createNestedRes
 import { defaultStageComponentName, resolveStageComponent, stageComponentLoadsPending } from "~/utils/stage-components";
 import { loadProjectComponents, projectComponents, projectComponentsLoadedFor } from "~/utils/project-components";
 import { bakeSoundEntries, renderAudioMix, useAudioPlayback } from "~/composables/use-audio-playback";
+import { lastCaptureStats } from "~/utils/dom-capture";
 import { anchorEvents, type PictureEvent } from "../../../../../packages/scene/src/anchors";
 import { audioBufferToWav, useVideoExport } from "~/composables/use-video-export";
 import { collectCompEvents } from "~/utils/comp-events";
@@ -1072,6 +1073,8 @@ if (import.meta.client) {
     /** RAM preview: cached spans [start, end] in seconds (tests). */
     cacheSig: () => { const t = JSON.stringify(frameSignature()); let h = 0; for (let i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) | 0; return h; },
     select: (id: string | null) => { selectedLayerIds.value = new Set(id ? [id] : []); selectedLayerId.value = id ?? null; },
+    captureStats: () => lastCaptureStats,
+    selection: () => ({ ids: [...selectedLayerIds.value], id: selectedLayerId.value, name: selectedLayer.value?.name ?? null }),
     cached: () => frameCache.ranges().map(([a, b]) => [a / settings.value.fps, b / settings.value.fps]),
     doc: () => ({ layers: layers.value, tracks: tracks.value, settings: settings.value, lfos: lfos.value, assignments: assignments.value, record: () => history.record() }),
     /** Comp basics for the CLI (frame ranges for parallel workers). */

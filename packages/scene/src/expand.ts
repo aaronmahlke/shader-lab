@@ -77,6 +77,8 @@ function defaults(type: string): Record<string, unknown> {
   if (type === "camera") Object.assign(out, CAMERA_NEUTRAL);
   return out;
 }
+/** Component capture floor: the editor's zoom-aware capture raises it to what the frame needs (preview: less, zoom: more). */
+const CAPTURE_FLOOR = 0.5;
 const CAMERA_NEUTRAL = { zoom: 1, emission: 1, bloomIntensity: 0, aperture: 0, blurRadius: 0, dofSamples: 8, background: "#00000000" };
 const knownParams = (type: string) => new Set(Object.keys(defaults(type)));
 /** Values that aren't uniforms but every engine path reads. */
@@ -230,10 +232,10 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
     let content: LayerInstance | null = null;
     if (s.ui) {
       if (ctx.components && !ctx.components.has(s.ui)) err(`${path}.ui`, `no component "${s.ui}" in components/`);
-      content = { id: sid, type: "component", name: p.name, enabled: true, timing, parent: rigId, values: { ...defaults("component"), componentName: s.ui, stageWidth: width, captureScale: 2, ...(s.props ? { props: s.props } : {}) } };
+      content = { id: sid, type: "component", name: p.name, enabled: true, timing, parent: rigId, values: { ...defaults("component"), componentName: s.ui, stageWidth: width, captureScale: CAPTURE_FLOOR, ...(s.props ? { props: s.props } : {}) } };
     } else if (s.card) {
       const name = ctx.cardComponent?.(s.card) ?? "SceneCard";
-      content = { id: sid, type: "component", name: p.name, enabled: true, timing, parent: rigId, values: { ...defaults("component"), componentName: name, stageWidth: width, captureScale: 2, props: { text: s.card } } };
+      content = { id: sid, type: "component", name: p.name, enabled: true, timing, parent: rigId, values: { ...defaults("component"), componentName: name, stageWidth: width, captureScale: CAPTURE_FLOOR, props: { text: s.card } } };
       cardSpans.push([p.start, p.end]);
     } else if (s.scene) {
       const ref = ctx.sceneRef ? ctx.sceneRef(s.scene) : s.scene;

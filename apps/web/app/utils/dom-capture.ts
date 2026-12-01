@@ -286,6 +286,47 @@ async function inlineNodes(
  */
 let stylePromise: Promise<string> | null = null;
 let encodedStyle: string | null = null;
+/** Encoded stylesheet per set of font families (see usedFamilies). */
+const encodedStyles = new Map<string, string>();
+const normFamily = (f: string) => f.trim().replace(/^['"]|['"]$/g, "").toLowerCase();
+/** Font families the element and its descendants use (computed styles). */
+function usedFamilies(element: HTMLElement): Set<string> {
+  const out = new Set<string>();
+  const add = (el: Element) => {
+    for (const f of getComputedStyle(el).fontFamily.split(",")) out.add(normFamily(f));
+  };
+  add(element);
+  for (const el of Array.from(element.querySelectorAll("*"))) add(el);
+  return out;
+}
+/** Unique codepoints of the element's text (plus ASCII: placeholders, CSS content, digits that appear later). */
+function textCodepoints(element: HTMLElement): number[] {
+  const set = new Set<number>();
+  for (let c = 32; c < 127; c++) set.add(c);
+  for (const ch of element.textContent ?? "") set.add(ch.codePointAt(0)!);
+  return [...set].sort((a, b) => a - b);
+}
+/** Coarse key: which 256-codepoint blocks the text touches (subsets are split by script, so this is enough). */
+const subsetKey = (chars: number[]) => [...new Set(chars.map((c) => c >> 8))].join(",");
+function rangeCovers(range: string, chars: number[]): boolean {
+  for (const part of range.split(",")) {
+    const m = /U\+([0-9A-F?]+)(?:-([0-9A-F]+))?/i.exec(part.trim());
+    if (!m) continue;
+    const lo = parseInt(m[1]!.replace(/\?/g, "0"), 16);
+    const hi = m[2] ? parseInt(m[2], 16) : m[1]!.includes("?") ? parseInt(m[1]!.replace(/\?/g, "F"), 16) : lo;
+    if (chars.some((c) => c >= lo && c <= hi)) return true;
+  }
+  return false;
+}
+/** The stylesheet without @font-face rules the element can't use: other families, or subsets for other scripts. */
+function onlyFamilies(css: string, families: Set<string>, chars: number[]): string {
+  return css.replace(/@font-face\s*\{[^}]*\}/g, (face) => {
+    const m = /font-family\s*:\s*([^;}]+)/i.exec(face);
+    if (m && !families.has(normFamily(m[1]!))) return "";
+    const r = /unicode-range\s*:\s*([^;}]+)/i.exec(face);
+    return r && !rangeCovers(r[1]!, chars) ? "" : face;
+  });
+}
 let styleSheetCount = -1;
 let styleRevision = -1;
 const imageCache = new Map<string, string | null>();
@@ -296,6 +337,7 @@ function styles(): Promise<string> {
   if (stylePromise && (revision !== styleRevision || document.styleSheets.length !== styleSheetCount)) {
     stylePromise = null;
     encodedStyle = null;
+    encodedStyles.clear();
     imageCache.clear();
   }
   if (!stylePromise) {
@@ -325,9 +367,14 @@ async function loadAndDecode(image: HTMLImageElement): Promise<void> {
 }
 
 /** One session per captured element/layer. Holds the markup-dedupe cache. */
+/** Timing of the last capture (dev/tests: where a slow component spends its time). */
+export let lastCaptureStats: { serializeMs: number; decodeMs: number; pixels: [number, number]; markupKb: number; styleKb: number } | null = null;
+
 export class DomCaptureSession {
   private readonly scale: number;
   private lastMarkup = "";
+  private families: Set<string> | null = null;
+  private familyChecks = 0;
 
   constructor(options: DomCaptureOptions = {}) {
     this.scale = options.scale ?? DEFAULT_SCALE;
@@ -352,6 +399,7 @@ export class DomCaptureSession {
     const cssHeight = Math.ceil(rect.height);
     if (cssWidth < 1 || cssHeight < 1) return null;
 
+    const t0 = performance.now();
     const css = await styles();
 
     const clone = element.cloneNode(true) as HTMLElement;
@@ -380,6 +428,7 @@ export class DomCaptureSession {
     wrapper.appendChild(clone);
 
     const serialized = new XMLSerializer().serializeToString(wrapper);
+    const t1 = performance.now();
     // Visible part only (zoomed in): the viewBox crops, so the raster spends
     // every pixel on what the camera sees and stays bounded at any zoom.
     const [rx, ry, rw, rh] = crop ?? [0, 0, 1, 1];
@@ -405,15 +454,28 @@ export class DomCaptureSession {
     // `encodeURIComponent` maps each character independently, so encoding the
     // parts separately and joining them is identical to encoding the whole.
     // That lets the stylesheet, by far the largest and the only constant
-    // part, be encoded once per document instead of on every capture.
-    encodedStyle ??= encodeURIComponent(styleElement(css));
+    // part, be encoded once (per set of font families) instead of on every capture.
+    // Only the @font-face rules of families this element uses: every embedded font is parsed again on every
+    // decode, and all of them together were megabytes (a text reveal paid it on every frame).
+    if (!this.families || ++this.familyChecks % 30 === 0) this.families = usedFamilies(element);
+    // ...and only the unicode-range subsets that cover its text (latin, not cyrillic/greek/vietnamese files).
+    const chars = textCodepoints(element);
+    const familyKey = `${[...this.families].sort().join("|")}#${subsetKey(chars)}`;
+    let encoded = encodedStyles.get(familyKey);
+    if (!encoded) {
+      encoded = encodeURIComponent(styleElement(onlyFamilies(css, this.families, chars)));
+      encodedStyles.set(familyKey, encoded);
+    }
+    encodedStyle = encoded;
 
     const image = new Image();
     image.decoding = "sync";
     image.width = pixelWidth;
     image.height = pixelHeight;
-    image.src = DATA_PREFIX + encodeURIComponent(head) + encodedStyle + encodeURIComponent(body);
+    image.src = DATA_PREFIX + encodeURIComponent(head) + encoded + encodeURIComponent(body);
     await loadAndDecode(image);
+    const t2 = performance.now();
+    lastCaptureStats = { serializeMs: Math.round(t1 - t0), decodeMs: Math.round(t2 - t1), pixels: [pixelWidth, pixelHeight], markupKb: Math.round(signature.length / 1024), styleKb: Math.round(encodedStyle.length / 1024) };
     // Remember the markup only once it decoded: a failed capture must retry,
     // not be skipped forever as "unchanged" (left exports frozen on old frames).
     this.lastMarkup = signature;

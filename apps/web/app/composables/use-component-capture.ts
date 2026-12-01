@@ -39,7 +39,7 @@ type ComponentCaptureOptions = {
 };
 
 /** Capture scales snap to these (fewer re-rasters while a zoom animates). */
-const SCALE_BUCKETS = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32];
+const SCALE_BUCKETS = [0.5, 0.75, 1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32];
 /** Longest side of a capture in px (texture memory stays bounded at any zoom). */
 const MAX_CAPTURE_PX = 8192;
 /** Snap grid for capture rects (element-relative): small pans reuse the same rect. */
