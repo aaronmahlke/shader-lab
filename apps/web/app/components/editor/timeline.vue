@@ -180,6 +180,8 @@ type Emits = {
   /** Scoring mode: change a track (mute, solo, name…). */
   "update-track": [id: string, patch: Record<string, unknown>, exclusiveSolo?: boolean];
   "toggle-scene-sounds": [];
+  /** Sound section: new track order (ids, top first). */
+  "reorder-tracks": [ids: string[]];
   /** Scene documents: arrange a music kit (its folder) with the drop at the playhead. */
   "arrange-kit": [dir: string];
   "toggle-stopwatch": [layerId: string, paramName: string];
@@ -275,6 +277,19 @@ const { containerRef: layerListRef, draggingIndices } = useDragReorder(layers, {
   dragPayload: (indices) => ({ kind: "layer", ids: indices.map((i) => layers.value[i]?.id).filter((id): id is string => !!id) }),
   // No selection on press (Unity-style): a plain click selects (row @click),
   // and dragging a row onto an object field must not swap the inspector away.
+  onReorderGestureStart: () => history?.beginGesture(),
+  onReorderGestureCommit: () => history?.commitGesture(),
+  onReorderGestureCancel: () => history?.cancelGesture(),
+});
+
+// Sound section: the same reorder hook over the tracks (rows can't leave their section).
+const trackOrder = computed({
+  get: () => audioTracks.value,
+  set: (next) => emit("reorder-tracks", next.map((t) => t.id)),
+});
+const { containerRef: trackListRef, draggingIndices: draggingTrackIndices } = useDragReorder(trackOrder, {
+  // Tracks whose clips are all selected move together (a selection can span layers and tracks).
+  getSelectedIndices: () => audioTracks.value.map((t, i) => (clipsOn(t.id).length && clipsOn(t.id).every((c) => selectedLayerIds.value.has(c.id)) ? i : -1)).filter((i) => i >= 0),
   onReorderGestureStart: () => history?.beginGesture(),
   onReorderGestureCommit: () => history?.commitGesture(),
   onReorderGestureCancel: () => history?.cancelGesture(),
@@ -3018,7 +3033,9 @@ function selectAllLayers() {
             class="pointer-events-none absolute inset-x-1 z-40 h-0.5 -translate-y-1/2 bg-[var(--s-select)]"
             :style="{ top: `${compDropY}px` }"
           />
-          <div ref="layerListRef" class="min-h-full" @click.self="clearSelection">
+          <div class="min-h-full" @click.self="clearSelection">
+          <!-- Picture section: layers (drag reorders layers only). -->
+          <div ref="layerListRef" @click.self="clearSelection">
             <!-- Scoring mode: Ableton-like tracks (header: mute, solo, name), then "drop for a new track". -->
             <!-- Sound mode: one row per sound moment (same row as a layer; click = select, drop a sound on it). -->
             <div
@@ -3300,32 +3317,38 @@ function selectAllLayers() {
                 </div>
               </div>
             </div>
+          </div>
+          <!-- Sound section: tracks, the same rows (drag reorders tracks only; selection spans both sections). -->
             <template v-if="trackRows">
+            <div ref="trackListRef">
               <div
                 v-for="t in audioTracks"
                 :key="`th-${t.id}`"
                 class="flex w-full cursor-default items-center gap-[4px] border-b border-[var(--s-frame)] px-1 select-none"
-                :class="clipsOn(t.id).some((c) => selectedLayerIds.has(c.id)) ? 'bg-[var(--s-raise)]' : 'bg-[var(--s-tile)]'"
+                :class="[clipsOn(t.id).some((c) => selectedLayerIds.has(c.id)) || draggingTrackIndices.has(audioTracks.indexOf(t)) ? 'bg-[var(--s-raise)]' : 'bg-[var(--s-tile)]', draggingTrackIndices.has(audioTracks.indexOf(t)) && 'relative z-50 scale-[1.01] shadow-lg']"
+                data-drag-handle
                 @click="selectTrackClips(t.id, $event)"
                 :style="{ height: `${trackRowH(t)}px` }"
                 @dragover.prevent="trackDropKey = t.id"
                 @dragleave="trackDropKey === t.id && (trackDropKey = null)"
                 @drop.prevent="onTrackDrop($event, t.id)"
               >
-                <span class="flex w-[60px] shrink-0 items-center gap-[2px]">
+                <span class="flex w-[60px] shrink-0 items-center gap-[2px]" data-drag-exclude>
                   <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.muted ? 'bg-[#e8a33a] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Mute" @click.stop="emit('update-track', t.id, { muted: !t.muted })">M</button>
                   <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Solo (⌘-click adds)" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
                 </span>
                 <span class="h-[60%] w-[3px] shrink-0 rounded-full" :style="{ background: t.color ?? 'var(--s-accent)' }" />
-                <UiEditableText :model-value="t.name" fill class="min-w-0 flex-1 px-1 text-[var(--s-bright)]" title="Double-click to rename" @click.stop="selectTrackClips(t.id, $event)" @update:model-value="(name: string) => name !== t.name && emit('update-track', t.id, { name })" />
+                <UiEditableText :model-value="t.name" fill data-drag-exclude class="min-w-0 flex-1 px-1 text-[var(--s-bright)]" title="Double-click to rename" @click.stop="selectTrackClips(t.id, $event)" @update:model-value="(name: string) => name !== t.name && emit('update-track', t.id, { name })" />
                 <span
                   class="s-num w-[52px] shrink-0 cursor-ew-resize rounded-[2px] bg-[var(--s-inset)] px-[4px] text-right text-[var(--s-txt)]"
                   title="Track volume: drag (⇧ fine), double-click = 0 dB"
+                  data-drag-exclude
                   @pointerdown="onTrackVolumeDown(t, $event)"
                   @dblclick.stop="emit('update-track', t.id, { volume: 0 })"
                 >{{ (t.volume ?? 0) > 0 ? "+" : "" }}{{ (t.volume ?? 0).toFixed(1) }}</span>
                 <span class="s-num w-[16px] shrink-0 text-right text-[var(--s-dim)]">{{ clipsOn(t.id).length }}</span>
               </div>
+            </div>
               <div
                 v-if="scoring"
                 class="flex w-full items-center gap-[6px] border-b border-dashed border-[var(--s-frame)] px-[66px] text-[var(--s-dim)] select-none"

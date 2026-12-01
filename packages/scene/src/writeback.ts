@@ -286,6 +286,9 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
     def.solo ? (t.solo = true) : delete t.solo;
   }
   out.score = out.score.filter((t) => tracksE.some((d) => d.id === t.id) || t.clips.length);
+  // Track order = the editor's (reordering tracks is an edit too).
+  const rank = new Map(tracksE.map((d, i) => [d.id, i]));
+  out.score.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
   const comments = edited.settings?.comments ?? [];
   if (!same(comments.map((c) => [c.id, c.text, c.resolved]), (base.comp.settings?.comments ?? []).map((c) => [c.id, c.text, c.resolved]))) {
     out.notes = comments.map((c) => {

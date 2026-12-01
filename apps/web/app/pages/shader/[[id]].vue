@@ -3786,6 +3786,7 @@ registerKeyboard({
             :event-markers="scoreMarkers"
             :kits="sceneKits"
             @arrange-kit="arrangeKit"
+            @reorder-tracks="(ids: string[]) => { const by = new Map((settings.audioTracks ?? []).map((t) => [t.id, t])); settings = { ...settings, audioTracks: ids.map((id) => by.get(id)!).filter(Boolean) }; history.record(); }"
             @drop-clip="onDropClip"
             @update-track="onUpdateTrack"
             @select-sound-slot="(k: string) => soundsPanelRef?.selectByKey(k)"
