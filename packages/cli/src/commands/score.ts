@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { defineCommand } from "citty";
 import { log } from "../lib/util";
-import { save, scoreAdd, scoreKit, type KitSection, type ScoreResult } from "../score/score";
+import { autoSections, save, scoreAdd, scoreKit, type KitSection, type ScoreResult } from "../score/score";
 
 const where = {
   project: { type: "positional", description: "Project folder", required: true },
@@ -29,21 +29,25 @@ const kitCommand = defineCommand({
       type: "string",
       description:
         'JSON list: [{"at":"start","stems":["pad"],"filter":700},{"at":"in:hero-running","stems":["pad","chords","melody","bass","drums"],"filter":"open","riser":"riser","hit":[{"role":"hit.drop","anchor":"peak"}]}]. Fields: at, stems, filter (Hz|"open"|[from,to]), gain (dB|[from,to]), vacuum (s of silence before), hit, riser.',
-      required: true,
     },
+    drop: { type: "string", description: "Instead of sections: the drop moment (in:hero-running, 12, bar 7) → a default arrangement (filtered intro, build, everything on the drop with riser + impact, settle)" },
     levels: { type: "string", description: 'Per-stem trim in dB vs the balanced mix, JSON: {"melody":-2}' },
     pitch: { type: "string", description: "Transpose the kit (semitones)" },
     pack: { type: "string", description: "Sound pack(s) for hit/riser roles, comma-separated (default: the scene's sounds)" },
     dry: { type: "boolean", description: "Show what it would write" },
   },
   run({ args }) {
-    const sections = JSON.parse(String(args.sections)) as KitSection[];
+    if (!args.sections && !args.drop) throw new Error("give --drop <time> (default arrangement) or --sections <json>");
+    const drop = args.drop == null ? null : /^-?[\d.]+$/.test(String(args.drop)) ? Number(args.drop) : String(args.drop);
+    const packs = args.pack ? String(args.pack).split(",") : undefined;
+    const sections = args.sections ? (JSON.parse(String(args.sections)) as KitSection[]) : autoSections(resolve(String(args.project)), String(args.scene), { kit: String(args.kit), drop: drop!, packs });
+    if (!args.sections) log(`sections: ${sections.map((s) => `${s.at} [${s.stems.join(" ")}]${s.riser ? " +riser" : ""}${s.hit ? " +hit" : ""}`).join(" → ")}`);
     const r = scoreKit(resolve(String(args.project)), String(args.scene), {
       kit: String(args.kit),
       sections,
       levels: args.levels ? JSON.parse(String(args.levels)) : undefined,
       pitch: args.pitch ? Number(args.pitch) : undefined,
-      packs: args.pack ? String(args.pack).split(",") : undefined,
+      packs,
     });
     finish(args as never, r);
   },

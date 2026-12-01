@@ -195,6 +195,30 @@ const sceneFile = computed(() => {
 });
 /** A v1 scene (YAML compiled to this comp); v2 scene documents (scenes/*.json) are the comp itself. */
 const legacyScene = computed(() => (settings.value as { generatedFrom?: string }).generatedFrom ?? null);
+/** Library music kits (scene documents: the timeline's "Music kit" row). */
+const sceneKits = ref<{ dir: string; name: string; mood?: string[] }[]>([]);
+watch(
+  () => (settings.value as { sceneDoc?: string }).sceneDoc,
+  async (doc) => {
+    if (!doc || import.meta.server || sceneKits.value.length) return;
+    const r = await $fetch<{ kits: { dir: string; name: string; tags?: string[] }[] }>("/api/sounds/music").catch(() => null);
+    sceneKits.value = (r?.kits ?? []).map((k) => ({ dir: k.dir, name: k.name, mood: k.tags }));
+  },
+  { immediate: true },
+);
+/** Arrange a kit (same helper as `shaderlab score kit`): the drop at the playhead, snapped to the bar. */
+async function arrangeKit(dir: string) {
+  const doc = (settings.value as { sceneDoc?: string }).sceneDoc;
+  if (!doc || !projectId.value) return;
+  const r = await $fetch<{ sections: unknown[]; warnings: string[] }>("/api/scene/score-kit", { method: "POST", body: { projectId: projectId.value, scene: doc, kit: dir, drop: currentTime.value > 0.5 ? Math.round(currentTime.value * 1000) / 1000 : "auto" } }).catch((e) => {
+    console.warn("[score] kit failed", e?.data?.statusMessage ?? e);
+    return null;
+  });
+  if (r) {
+    for (const w of r.warnings) console.info("[score]", w);
+    await reloadFromDisk();
+  }
+}
 /** Problems in the scene document (the server shows its last good version meanwhile). */
 const sceneProblems = computed(() => ((settings.value as { sceneProblems?: string[] }).sceneProblems ?? []).join("\n") || null);
 const selectedKeyframes = ref<KeyframeSelection[]>([]);
@@ -3716,6 +3740,8 @@ registerKeyboard({
             @toggle-scene-sounds="sceneSoundsMuted = !sceneSoundsMuted"
             :scoring="soundsOpen"
             :event-markers="scoreMarkers"
+            :kits="sceneKits"
+            @arrange-kit="arrangeKit"
             @drop-clip="onDropClip"
             @update-track="onUpdateTrack"
             @select-sound-slot="(k: string) => soundsPanelRef?.selectByKey(k)"

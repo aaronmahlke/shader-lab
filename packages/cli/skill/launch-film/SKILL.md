@@ -117,6 +117,8 @@ the payoff, final logo hold is intentional.
 
 Sound (details: `docs sound`, "How a human scores it"):
 - **One sound system:** the scene's `score` (tracks → clips) is the sound, for you and for Aaron (`docs scene`, "Sound").
+- **Let the tool measure:** `shaderlab score kit … --drop in:<shot>` arranges the music, `shaderlab score add … --role
+  <role> --at/--anchor … --align peak` places a sound. Never guess dB, peaks or cue times; tweak the clips after.
 - **Music:** team kits in `~/Documents/Shader Lab/library/music/<kit>` (all 120 BPM, stems of one song; README lists
   mood and what it fits). Pick by the film's MOOD first (most launches are positive: bright kit), variety second;
   arrange it in sections: one track per stem, each stem a looping clip over the film; sections = the stem's volume

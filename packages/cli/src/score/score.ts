@@ -212,6 +212,38 @@ export function scoreKit(folder: string, sceneRel: string, opts: { kit: string; 
   return { scene, changes, warnings };
 }
 
+/**
+ * A default arrangement around one drop (what a human does first): filtered pad intro, a build that opens the filter,
+ * everything on the drop (riser into it, impact on it, if the packs have them), a settle that closes and fades.
+ * Times snap to bars when the scene has a bpm.
+ */
+export function autoSections(folder: string, sceneRel: string, o: { kit: string; drop: number | string; packs?: string[] }): KitSection[] {
+  const { scene, ex } = load(folder, sceneRel);
+  const kitDir = findPack(folder, o.kit);
+  if (!kitDir) throw new Error(`no kit "${o.kit}"`);
+  const kit = parse(readFileSync(join(kitDir, "pack.yaml"), "utf8")) as { sounds?: Record<string, unknown> };
+  const stems = Object.keys(kit.sounds ?? {}).filter((k) => k.startsWith("music.") && k !== "music.full").map((k) => k.slice(6));
+  const dur = ex.comp.settings?.duration ?? 20;
+  // "auto": the shot start closest to 55% of the film (where a launch film's payoff usually lands).
+  const auto = ex.shots.length ? ex.shots.reduce((b, p) => (Math.abs(p.start - dur * 0.55) < Math.abs(b.start - dur * 0.55) ? p : b)).start : dur * 0.55;
+  const drop = o.drop === "auto" ? auto : resolveTime(o.drop, { shots: ex.shots, duration: dur, bpm: scene.bpm });
+  if (drop == null) throw new Error(`unknown drop time "${o.drop}"`);
+  const bar = scene.bpm ? (60 / scene.bpm) * 4 : 2;
+  const snap = (t: number) => (scene.bpm ? Math.round(t / bar) * bar : t);
+  const pick = (...names: string[]) => names.find((n) => stems.includes(n));
+  const bed = pick("pad", "chords", "keys") ?? stems[0]!;
+  const second = pick("chords", "keys", "pad", "melody");
+  const build = snap(Math.max(bar, drop / 2));
+  const settle = snap(Math.max(drop + 2 * bar, dur - 2 * bar));
+  const packs = (o.packs ?? scene.sounds ?? []).map((p) => findPack(folder, p)).filter(Boolean) as string[];
+  const has = (role: string) => packs.some((d) => (parse(readFileSync(join(d, "pack.yaml"), "utf8")) as { sounds?: Record<string, unknown> }).sounds?.[role]);
+  const sections: KitSection[] = [{ at: "start", stems: [bed], filter: 700 }];
+  if (second && second !== bed && build < drop - 0.5) sections.push({ at: r3(build), stems: [bed, second], filter: [900, 3500] });
+  sections.push({ at: r3(snap(drop)), stems: stems.filter((s) => s !== "fx"), filter: "open", ...(has("riser") ? { riser: "riser" } : {}), ...(has("hit.drop") ? { hit: [{ role: "hit.drop", anchor: "peak", volume: -6 }] } : {}) });
+  if (settle < dur - 0.5 && settle > snap(drop)) sections.push({ at: r3(settle), stems: [bed, pick("melody", "keys") ?? bed].filter((x, i, a) => a.indexOf(x) === i), filter: [4000, 1200], gain: [0, -30] });
+  return sections;
+}
+
 // ---------------------------------------------------------------- one sound
 
 export type AddOpts = {

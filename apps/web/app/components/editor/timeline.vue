@@ -36,6 +36,7 @@ import {
   CursorArrowRaysIcon,
 } from "@heroicons/vue/16/solid";
 import { onClickOutside, useEventListener } from "@vueuse/core";
+import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { newComment, type CompComment } from "#shared/editor/comments";
 import {
   EditorKeyboardPriority,
@@ -179,6 +180,8 @@ type Emits = {
   /** Scoring mode: change a track (mute, solo, name…). */
   "update-track": [id: string, patch: Record<string, unknown>, exclusiveSolo?: boolean];
   "toggle-scene-sounds": [];
+  /** Scene documents: arrange a music kit (its folder) with the drop at the playhead. */
+  "arrange-kit": [dir: string];
   "toggle-stopwatch": [layerId: string, paramName: string];
   "toggle-keyframe": [layerId: string, paramName: string];
   "duplicate-layer": [id: string];
@@ -226,7 +229,9 @@ const playing = defineModel<boolean>("playing", { required: true });
 const pxPerSecond = defineModel<number>("pxPerSecond", { default: DEFAULT_PX_PER_SECOND });
 const snapping = defineModel<boolean>("snapping", { default: true });
 
-const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false, eventMarkers = [], sceneSoundsMuted = false } = defineProps<{
+const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false, eventMarkers = [], sceneSoundsMuted = false, kits = [] } = defineProps<{
+  /** Music kits from the library (scene documents): "Music kit" row arranges one with the drop at the playhead. */
+  kits?: { dir: string; name: string; mood?: string[] }[];
   /** Scoring mode: Ableton-like audio tracks (settings.audioTracks) with their clips on top; visual layers hidden. */
   scoring?: boolean;
   /** Scoring mode: the scene's own sounds (the agent's rules) are muted. */
@@ -3311,6 +3316,27 @@ function selectAllLayers() {
                 @drop.prevent="onTrackDrop($event, null)"
               >+ Drop a sound here for a new track</div>
             </template>
+            <div v-if="kits.length" class="flex w-full items-center gap-[6px] border-b border-[var(--s-frame)] bg-[var(--s-tile)] px-1 text-[var(--s-dim)] select-none" :style="{ height: '26px' }">
+              <DropdownMenuRoot>
+                <DropdownMenuTrigger class="flex h-[20px] items-center gap-[4px] rounded-[2px] px-[6px] hover:bg-[var(--s-inset)] hover:text-[var(--s-bright)]" title="Arrange a music kit over the film, the drop at the playhead (replaces the current kit)">
+                  <span>♪</span><span>Music kit…</span>
+                </DropdownMenuTrigger>
+                <DropdownMenuPortal>
+                  <DropdownMenuContent :collision-padding="12" data-ui="studio" class="z-[9999] min-w-[200px] rounded-[var(--s-r-ctl)] bg-[var(--s-band)] p-[2px] text-[var(--s-txt)] shadow-[0_0_0_1px_var(--s-edge),0_6px_16px_#0008] outline-none">
+                    <DropdownMenuItem
+                      v-for="k in kits"
+                      :key="k.dir"
+                      class="flex cursor-default items-center justify-between gap-3 rounded-[2px] px-2 py-[3px] outline-none data-[highlighted]:bg-[var(--s-accent)] data-[highlighted]:text-white"
+                      @select="emit('arrange-kit', k.dir)"
+                    >
+                      <span>{{ k.name.replace(/^music\//, "") }}</span>
+                      <span class="text-[10px] opacity-60">{{ (k.mood ?? []).slice(0, 2).join(", ") }}</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenuPortal>
+              </DropdownMenuRoot>
+              <span class="truncate text-[10px] opacity-60">{{ currentTime > 0.5 ? `drop at ${currentTime.toFixed(2)} s` : "drop: auto (or set the playhead)" }}</span>
+            </div>
             <div v-if="modulatorEntries.length" class="border-t border-[var(--s-frame)]">
               <div class="flex h-7 items-center gap-1 border-b border-[var(--s-frame)] bg-[var(--s-tile)] px-1 select-none">
                 <button
@@ -3649,6 +3675,7 @@ function selectAllLayers() {
                   @drop.prevent="onTrackDrop($event, null)"
                 />
               </template>
+              <div v-if="kits.length" class="relative border-b border-[var(--s-frame)] bg-[var(--s-inset)]" :style="{ height: '26px' }" />
               <div v-if="modulatorEntries.length" class="border-t border-[var(--s-frame)]">
                 <div class="relative h-7 border-b border-[var(--s-frame)] bg-[var(--s-inset)]" />
                 <template v-if="modGroupOpen">

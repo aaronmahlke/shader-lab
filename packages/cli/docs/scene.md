@@ -67,6 +67,20 @@ shorthands are ignored. `cursor`, `transition` (whip-left/right/up/down over the
 on the shot: `"override": { "content": { "params": { "layerPositionX": 0.05 } } }` (Aaron's editor writes these; you
 can too). `"removed": true` hides a generated layer.
 
+## Sound: let the tool measure
+
+Don't guess levels, cue times or a sound's peak: these write plain clips into \`score\` for you (the editor's
+"Music kit…" row uses the same code):
+
+    shaderlab score kit <project> scenes/film.json --kit freedom --drop in:hero-running
+        # a track per stem, leveled from measured loudness, conformed to bpm; filtered intro → build → everything on
+        # the drop (riser into it, impact on it) → settle. --sections '<json>' for your own sections. Re-run = replace.
+    shaderlab score add <project> scenes/film.json --role whoosh.zip --at in:merge-box --align peak
+    shaderlab score add <project> scenes/film.json --role click.ui --anchor "running · Hero running"
+        # a variant not used yet; --align peak|end lands the sound's hit/end on the moment; --offset -0.08
+
+Roles come from \`"sounds": ["sfx/launch-kit"]\` (packs) or \`--pack\`. After that the clips are yours to tweak.
+
 ## Sound: the score
 Sound is tracks with clips, exactly what the editor's Arrangement shows. A clip: `sound` (project file, usually
 `assets/…`), `at`, optional `anchor` + `offset`, `dur`, `start` (trim), `fade_in`/`fade_out`, `volume` (dB or keyframes,
