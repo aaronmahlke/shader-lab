@@ -1812,9 +1812,19 @@ watch(selectedLayerIds, (ids) => {
   const first = [...ids][0];
   if (first && first !== selectedLayerId.value) selectedLayerId.value = first;
 });
-/** S: solo the selected clip's track (exclusive). */
+/** The selected track (Ableton): the last clicked track header, or the selected clip's track; a picture layer clears it. */
+const focusedTrackId = ref<string | null>(null);
+watch(selectedLayer, (l) => {
+  if (l?.track) focusedTrackId.value = l.track;
+  else if (l) focusedTrackId.value = null;
+});
+const soloTargetTrack = () => {
+  const t = selectedLayer.value?.track ?? focusedTrackId.value;
+  return t && (settings.value.audioTracks ?? []).some((x) => x.id === t) ? t : null;
+};
+/** S: solo the selected track (exclusive). */
 function onSoloSelectedTrack() {
-  const t = selectedLayer.value?.track;
+  const t = soloTargetTrack();
   if (!t) return;
   const cur = settings.value.audioTracks?.find((x) => x.id === t);
   onUpdateTrack(t, { solo: !cur?.solo }, true);
@@ -3354,8 +3364,8 @@ registerKeyboard({
   priority: EditorKeyboardPriority.transport,
   handle(e) {
     if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "s") return false;
-    if (!selectedLayer.value?.track) {
-      // Nothing (or a picture layer) selected: S clears every solo, if any.
+    if (!soloTargetTrack()) {
+      // No track selected: S clears every solo, if any.
       if (selectedLayerIds.value.size || !(settings.value.audioTracks ?? []).some((t) => t.solo)) return false;
       settings.value = { ...settings.value, audioTracks: (settings.value.audioTracks ?? []).map((t) => (t.solo ? { ...t, solo: false } : t)) };
       history.record();
@@ -3898,6 +3908,8 @@ registerKeyboard({
             @drop-clip="onDropClip"
             @update-track="onUpdateTrack"
             @move-clips="onMoveClips"
+            @focus-track="(id: string) => (focusedTrackId = id)"
+            :focused-track="focusedTrackId"
             @select-sound-slot="(k: string) => soundsPanelRef?.selectByKey(k)"
             @drop-sound="(k: string, id: string) => soundsPanelRef?.dropOn(k, id)"
             @move-sound-slot="(k: string, off: number) => soundsPanelRef?.moveSlot(k, off)"

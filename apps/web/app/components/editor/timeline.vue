@@ -174,6 +174,8 @@ type Emits = {
   "drop-clip": [trackId: string | null, time: number, soundId: string];
   /** Clips dragged onto another track; null = a new track (the empty row below the tracks). */
   "move-clips": [clipIds: string[], trackId: string | null];
+  /** A track header was clicked (the selected track, also when it has no clips). */
+  "focus-track": [trackId: string];
   /** Scoring mode: change a track (mute, solo, name…). */
   "update-track": [id: string, patch: Record<string, unknown>, exclusiveSolo?: boolean];
   "toggle-scene-sounds": [];
@@ -230,7 +232,7 @@ const playing = defineModel<boolean>("playing", { required: true });
 const pxPerSecond = defineModel<number>("pxPerSecond", { default: DEFAULT_PX_PER_SECOND });
 const snapping = defineModel<boolean>("snapping", { default: true });
 
-const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false, eventMarkers = [], sceneSoundsMuted = false, kits = [], startMarker = null } = defineProps<{
+const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false, eventMarkers = [], sceneSoundsMuted = false, kits = [], startMarker = null, focusedTrack = null } = defineProps<{
   /** Start marker (Ableton): where play starts; the ruler's triangle sits here, the line is the play position. */
   startMarker?: number | null;
   /** Music kits from the library (scene documents): "Music kit" row arranges one with the drop at the playhead. */
@@ -241,6 +243,8 @@ const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null,
   sceneSoundsMuted?: boolean;
   /** Scoring mode: picture events (cuts, clicks, cues, moves, words) shown in the ruler; clips snap to them. */
   eventMarkers?: { time: number; kind: string; label: string }[];
+  /** The selected track (Ableton; S solos it). */
+  focusedTrack?: string | null;
   /** Sound mode: one lane per kind, a slot per trigger moment (drag sounds in, drag slots for offset). */
   soundLanes?: { name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; src?: string | null; selected?: boolean; picked?: boolean; music?: boolean; target?: string; soloed?: boolean }[] }[];
   settings: CompositionSettings;
@@ -635,6 +639,7 @@ const trackRowH = (t: { height?: number }) => (typeof t.height === "number" && t
 /** Track header click: the track row selects its clips, through the same primitive as layer rows. */
 function selectTrackClips(trackId: string, e: MouseEvent) {
   selectRow(clipsOn(trackId).map((l) => l.id), e);
+  emit("focus-track", trackId);
 }
 const clipsOn = (trackId: string) => layers.value.filter((l) => l.type === "audio" && l.track === trackId);
 const trackDropKey = ref<string | null>(null);
@@ -3277,7 +3282,7 @@ function selectAllLayers() {
               >
                 <EditorTimelineRow
                   :name="t.name"
-                  :selected="clipsOn(t.id).some((c) => selectedLayerIds.has(c.id))"
+                  :selected="focusedTrack === t.id || clipsOn(t.id).some((c) => selectedLayerIds.has(c.id))"
                   :dragging="draggingTrackIndices.has(ti)"
                   :height="trackRowH(t)"
                   :min-height="LAYER_ROW_H"
