@@ -180,6 +180,8 @@ type Emits = {
   "swap-clip-sound": [clipId: string, soundId: string];
   /** A track header was clicked (the selected track, also when it has no clips). */
   "focus-track": [trackId: string];
+  /** The Picture row's chevron: back to picture mode. */
+  "toggle-sound-mode": [];
   /** Scoring mode: change a track (mute, solo, name…). */
   "update-track": [id: string, patch: Record<string, unknown>, exclusiveSolo?: boolean];
   "toggle-scene-sounds": [];
@@ -236,7 +238,7 @@ const playing = defineModel<boolean>("playing", { required: true });
 const pxPerSecond = defineModel<number>("pxPerSecond", { default: DEFAULT_PX_PER_SECOND });
 const snapping = defineModel<boolean>("snapping", { default: true });
 
-const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false, eventMarkers = [], sceneSoundsMuted = false, kits = [], startMarker = null, focusedTrack = null } = defineProps<{
+const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null, cachedRanges = [], soundPins = [], loopRegion = null, soundLanes = [], scoring = false, eventMarkers = [], sceneSoundsMuted = false, kits = [], startMarker = null, focusedTrack = null, soundMode = false } = defineProps<{
   /** Start marker (Ableton): where play starts; the ruler's triangle sits here, the line is the play position. */
   startMarker?: number | null;
   /** Music kits from the library (scene documents): "Music kit" row arranges one with the drop at the playhead. */
@@ -249,6 +251,8 @@ const { settings, lfos = [], envelopes = [], assignments = [], usedRange = null,
   eventMarkers?: { time: number; kind: string; label: string }[];
   /** The selected track (Ableton; S solos it). */
   focusedTrack?: string | null;
+  /** Sound mode (Ableton): picture folds into one row, tracks get full clips (title bar, zones) and time selection. */
+  soundMode?: boolean;
   /** Sound mode: one lane per kind, a slot per trigger moment (drag sounds in, drag slots for offset). */
   soundLanes?: { name: string; slots: { key: string; time: number; offset: number; dur: number; label: string; name?: string | null; src?: string | null; selected?: boolean; picked?: boolean; music?: boolean; target?: string; soloed?: boolean }[] }[];
   settings: CompositionSettings;
@@ -639,7 +643,74 @@ const audioTracks = computed(() => settings.audioTracks ?? []);
 const audioTrackIds = computed(() => new Set(audioTracks.value.map((t) => t.id)));
 /** Sound tracks show in every view (one world): one row per track with its clips, compact outside scoring. */
 const trackRows = computed(() => audioTracks.value.length > 0);
-const trackRowH = (t: { height?: number }) => (typeof t.height === "number" && t.height > LAYER_ROW_H ? Math.min(MAX_LAYER_ROW_H, t.height) : LAYER_ROW_H);
+/** Sound mode tracks are taller by default (waveforms), like Ableton's arrangement. */
+const SOUND_ROW_H = 56;
+const trackRowH = (t: { height?: number }) =>
+  typeof t.height === "number" && t.height > LAYER_ROW_H ? Math.min(MAX_LAYER_ROW_H, t.height) : soundMode ? SOUND_ROW_H : LAYER_ROW_H;
+/** Ableton time selection across tracks (sound mode): ⌘E splits at its edges, ⌫ cuts it out, ⌘D duplicates it. */
+const timeSelection = defineModel<{ t0: number; t1: number; tracks: string[] } | null>("timeSelection", { default: null });
+const TRACK_COLOR_FALLBACK = ["#e8a33a", "#4aa3ff", "#5bd16b", "#d85cf2", "#f25c5c", "#5cf2d8", "#f2d85c", "#9b8cff"];
+const trackColor = (t: { id: string; color?: string }) => t.color ?? TRACK_COLOR_FALLBACK[Math.max(0, audioTracks.value.findIndex((x) => x.id === t.id)) % TRACK_COLOR_FALLBACK.length]!;
+/** Clip colors in sound mode: body = track color dimmed, title bar = track color (brighter when selected). */
+function clipStyle(t: { id: string; color?: string }, clip: LayerInstance): Record<string, string> {
+  const c = trackColor(t);
+  const sel = selectedLayerIds.value.has(clip.id);
+  return { background: `color-mix(in srgb, ${c} ${sel ? 48 : 30}%, #1c1c1f)`, boxShadow: sel ? `inset 0 0 0 1px ${c}` : "none" };
+}
+/** Picture mode folded (sound mode): the picture layers with their own in/out (shots, cards), as blocks in one row. */
+const pictureBlocks = computed(() =>
+  layers.value.filter((l) => l.type !== "audio" && l.enabled !== false && l.timing && ((l.timing.in ?? 0) > 1e-3 || (l.timing.out ?? settings.duration) < settings.duration - 1e-3)),
+);
+/** Time selection, marker, clip select from a press in a track lane or on a clip's body (sound mode). */
+function onTrackLaneDown(e: PointerEvent, trackId: string, clip?: LayerInstance) {
+  if (e.button !== 0) return;
+  playing.value = false;
+  const free = (ev: { altKey: boolean; metaKey: boolean }) => !snapping.value || ev.altKey || ev.metaKey;
+  const at = (ev: PointerEvent) => {
+    const t = xToTime(pointInTracksContent(ev).x);
+    return free(ev) ? Math.round(t * settings.fps) / settings.fps : snapToGrid(t, grid.value);
+  };
+  const rowOf = (ev: PointerEvent) => {
+    const id = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-track-row]")?.dataset.trackRow;
+    const i = audioTracks.value.findIndex((x) => x.id === id);
+    return i >= 0 ? i : null;
+  };
+  const t0 = at(e);
+  const r0 = Math.max(0, audioTracks.value.findIndex((x) => x.id === trackId));
+  let r1 = r0;
+  const x0 = e.clientX, y0 = e.clientY;
+  let dragging = false;
+  const move = (ev: PointerEvent) => {
+    if (!dragging && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+    dragging = true;
+    const t1 = at(ev);
+    r1 = rowOf(ev) ?? r1;
+    const [a, b] = [Math.min(r0, r1), Math.max(r0, r1)];
+    timeSelection.value = { t0: Math.min(t0, t1), t1: Math.max(t0, t1), tracks: audioTracks.value.slice(a, b + 1).map((x) => x.id) };
+  };
+  const up = (ev: PointerEvent) => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    emit("focus-track", trackId);
+    const sel = timeSelection.value;
+    if (!dragging || !sel || sel.t1 - sel.t0 < 1e-4) {
+      // Click: the start marker goes here; a clip's body selects the clip, empty space clears (⇧ keeps).
+      timeSelection.value = null;
+      currentTime.value = t0;
+      emit("set-marker", t0);
+      if (clip) selectRow([clip.id], ev);
+      else if (!ev.shiftKey) clearSelection();
+      return;
+    }
+    currentTime.value = sel.t0;
+    emit("set-marker", sel.t0);
+    const ids = layers.value.filter((l) => l.type === "audio" && l.track && sel.tracks.includes(l.track) && layerInPoint(l) < sel.t1 && layerOutPoint(l) > sel.t0).map((l) => l.id);
+    selectedLayerIds.value = new Set(ev.shiftKey ? [...selectedLayerIds.value, ...ids] : ids);
+    selectedLayerId.value = ids[0] ?? null;
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
 /** Track header click: the track row selects its clips, through the same primitive as layer rows. */
 function selectTrackClips(trackId: string, e: MouseEvent) {
   selectRow(clipsOn(trackId).map((l) => l.id), e);
@@ -2176,8 +2247,25 @@ function onTracksMarqueePointerDown(e: PointerEvent) {
   const start = pointInTracksContent(e);
   const addToSelection = e.shiftKey;
   const baseSelection = addToSelection ? [...selectedKeyframes.value] : [];
+  const baseLayers = addToSelection ? new Set(selectedLayerIds.value) : new Set<string>();
   if (!addToSelection) {
     selectedKeyframes.value = [];
+  }
+  /** Clips and layer bars the box touches (their on-screen boxes, in tracks-content coordinates). */
+  function barsInMarquee(rect: MarqueeRect): string[] {
+    const content = tracksContentRef.value;
+    if (!content) return [];
+    const c = content.getBoundingClientRect();
+    const [x0, x1] = [Math.min(rect.x0, rect.x1), Math.max(rect.x0, rect.x1)];
+    const [y0, y1] = [Math.min(rect.y0, rect.y1), Math.max(rect.y0, rect.y1)];
+    const ids: string[] = [];
+    for (const el of content.querySelectorAll<HTMLElement>("[data-bar-id]")) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const [l, t, rr, b] = [r.left - c.left, r.top - c.top, r.right - c.left, r.bottom - c.top];
+      if (rr >= x0 && l <= x1 && b >= y0 && t <= y1) ids.push(el.dataset.barId!);
+    }
+    return ids;
   }
 
   let finalRect: MarqueeRect = { x0: start.x, y0: start.y, x1: start.x, y1: start.y };
@@ -2199,7 +2287,13 @@ function onTracksMarqueePointerDown(e: PointerEvent) {
     }
     if (hits.length > 0) {
       selectLayerForOwner(hits[0]!.layerId);
+      return;
     }
+    // No keyframes in the box: it selects the clips / bars it touches (Ableton, Premiere).
+    const bars = barsInMarquee(rect);
+    const next = new Set([...baseLayers, ...bars]);
+    selectedLayerIds.value = next;
+    selectedLayerId.value = bars[0] ?? [...next][0] ?? null;
   }
 
   function onMove(ev: PointerEvent) {
@@ -3063,10 +3157,26 @@ function selectAllLayers() {
               <span class="min-w-0 flex-1 truncate px-1" :class="r.selected ? 'text-[var(--s-bright)]' : 'text-[var(--s-txt)]'">{{ r.label }}</span>
               <span class="w-28 shrink-0 truncate px-1.5 text-[var(--s-dim)] capitalize">{{ r.kind }}</span>
             </div>
+            <!-- Sound mode: the picture folds into one row (its shots as blocks); the chevron goes back to picture mode. -->
+            <EditorTimelineRow
+              v-if="soundMode"
+              name="Picture"
+              :selected="false"
+              :dragging="false"
+              :height="LAYER_ROW_H"
+              :min-height="LAYER_ROW_H"
+              :expanded="false"
+              row-id="picture-folded"
+              title="Picture layers (folded in sound mode) · click the chevron for picture mode"
+              @toggle-expand="emit('toggle-sound-mode')"
+            >
+              <template #icon><StudioIcon name="comp" /></template>
+              <template #trailing><span class="s-num ml-auto pr-1 text-[var(--s-dim)]">{{ pictureBlocks.length }}</span></template>
+            </EditorTimelineRow>
             <div
               v-for="(layer, i) in layers"
               :key="layer.id"
-              v-show="layerMatchesSearch(layer)"
+              v-show="!soundMode && layerMatchesSearch(layer)"
               class="layer-group relative"
               :class="[
                 !layer.enabled && 'opacity-50',
@@ -3518,9 +3628,20 @@ function selectAllLayers() {
                   <span class="pointer-events-none absolute inset-y-0 left-[4px] flex max-w-full items-center truncate pr-[4px] text-[11px] text-[var(--s-bright)]">{{ r.name }}{{ slotOffset(r) ? `  ${slotOffset(r) > 0 ? "+" : ""}${Math.round(slotOffset(r) * 1000)}` : "" }}</span>
                 </div>
               </div>
+              <div v-if="soundMode" class="relative border-b border-[var(--s-frame)] bg-[var(--s-inset)]" :style="{ height: `${LAYER_ROW_H}px` }">
+                <div
+                  v-for="l in pictureBlocks"
+                  :key="`pb-${l.id}`"
+                  class="absolute inset-y-[3px] cursor-default truncate rounded-[2px] px-[4px] text-[10px] leading-[22px]"
+                  :class="selectedLayerIds.has(l.id) ? 'bg-[var(--s-fill)] text-[var(--s-bright)]' : 'bg-[var(--s-raise)] text-[var(--s-txt)]'"
+                  :style="{ left: `${layerInPoint(l) * pxPerSecond}px`, width: `${Math.max(2, (layerOutPoint(l) - layerInPoint(l)) * pxPerSecond - 1)}px` }"
+                  :title="`${l.name ?? l.type} · ${layerInPoint(l).toFixed(2)}s – ${layerOutPoint(l).toFixed(2)}s`"
+                  @pointerdown.stop="selectLayer(l.id, $event)"
+                >{{ l.name }}</div>
+              </div>
               <div
                 v-for="layer in layers"
-                v-show="layerMatchesSearch(layer)"
+                v-show="!soundMode && layerMatchesSearch(layer)"
                 :key="`t-${layer.id}`"
                 class="layer-group"
                 :class="!layer.enabled && 'opacity-50'"
@@ -3532,6 +3653,7 @@ function selectAllLayers() {
                       ? 'bg-[var(--s-fill)] ring-1 ring-inset ring-[var(--s-select)]'
                       : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
                     :style="layerBarStyle(layer)"
+                    :data-bar-id="layer.id"
                     :title="`${layerInPoint(layer).toFixed(2)}s – ${layerOutPoint(layer).toFixed(2)}s (double-click to ${layer.type === 'composition' ? 'open' : 'reset'})`"
                     @pointerdown.stop.prevent="onLayerBarPointerDown(layer, 'move', $event)"
                     @dblclick.stop="layer.type === 'composition' ? onLayerRowDblClick(layer, $event) : resetLayerTiming(layer)"
@@ -3645,20 +3767,30 @@ function selectAllLayers() {
                   @dragover.prevent="trackDropKey = t.id"
                   @dragleave="trackDropKey === t.id && (trackDropKey = null)"
                   @drop.prevent="onTrackDrop($event, t.id)"
+                  @pointerdown="(e: PointerEvent) => { if (soundMode && e.target === e.currentTarget) { e.stopPropagation(); e.preventDefault(); onTrackLaneDown(e, t.id); } }"
                 >
                   <div
                     v-for="clip in clipsOn(t.id)"
                     :key="`clip-${clip.id}`"
+                    :data-bar-id="clip.id"
                     class="group/bar absolute inset-y-[2px] cursor-default overflow-hidden rounded-[2px] transition-colors"
-                    :class="selectedLayerIds.has(clip.id) ? 'bg-[var(--s-fill)] ring-1 ring-inset ring-[var(--s-select)]' : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
-                    :style="layerBarStyle(clip)"
+                    :class="soundMode ? '' : selectedLayerIds.has(clip.id) ? 'bg-[var(--s-fill)] ring-1 ring-inset ring-[var(--s-select)]' : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
+                    :style="soundMode ? { ...layerBarStyle(clip), ...clipStyle(t, clip) } : layerBarStyle(clip)"
                     :title="`${clip.name ?? 'clip'} · ${layerInPoint(clip).toFixed(2)}s – ${layerOutPoint(clip).toFixed(2)}s`"
-                    @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'move', $event)"
+                    @pointerdown.stop.prevent="soundMode ? onTrackLaneDown($event, t.id, clip) : onLayerBarPointerDown(clip, 'move', $event)"
                   >
-                    <svg v-if="waveformPath(clip)" class="pointer-events-none absolute inset-x-0 top-[12px] bottom-[2px] h-[calc(100%-14px)] w-full" :viewBox="`0 -1 ${waveformPath(clip)!.seconds} 2`" preserveAspectRatio="none" aria-hidden="true">
-                      <path :d="waveformPath(clip)!.d" fill="rgb(255 255 255 / 0.5)" />
+                    <!-- Sound mode (Ableton): the title bar moves the clip; the body is for the marker / time selection. -->
+                    <div
+                      v-if="soundMode"
+                      class="absolute inset-x-0 top-0 z-[1] h-[14px] cursor-default"
+                      :style="{ background: selectedLayerIds.has(clip.id) ? trackColor(t) : `color-mix(in srgb, ${trackColor(t)} 75%, #000)` }"
+                      title="Drag to move"
+                      @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'move', $event)"
+                    />
+                    <svg v-if="waveformPath(clip)" class="pointer-events-none absolute inset-x-0 bottom-[2px] w-full" :class="soundMode ? 'top-[16px] h-[calc(100%-18px)]' : 'top-[12px] h-[calc(100%-14px)]'" :viewBox="`0 -1 ${waveformPath(clip)!.seconds} 2`" preserveAspectRatio="none" aria-hidden="true">
+                      <path :d="waveformPath(clip)!.d" :fill="soundMode ? `color-mix(in srgb, ${trackColor(t)} 70%, #fff)` : 'rgb(255 255 255 / 0.5)'" :fill-opacity="soundMode ? 0.85 : 1" />
                     </svg>
-                    <span class="pointer-events-none absolute top-0 left-[4px] max-w-full truncate pr-[4px] text-[10px] leading-[12px] text-[var(--s-bright)]">{{ clip.name }}</span>
+                    <span class="pointer-events-none absolute top-0 left-[4px] z-[2] max-w-full truncate pr-[4px] text-[10px] leading-[14px]" :class="soundMode ? 'font-medium text-black/85' : 'leading-[12px] text-[var(--s-bright)]'">{{ clip.name }}</span>
                     <!-- What this clip belongs to (recorded for the rules). -->
                     <span v-if="clip.score" class="pointer-events-none absolute bottom-[1px] left-[4px] rounded-[2px] bg-black/50 px-[3px] text-[9px] leading-[11px] text-[var(--s-bright)]" :title="clip.score.label">{{ clip.score.kind }}{{ clip.score.offset ? ` ${clip.score.offset > 0 ? "+" : ""}${Math.round(clip.score.offset * 1000)}ms` : "" }}</span>
                     <!-- Fade shapes + handles (top corners). -->
@@ -3671,6 +3803,12 @@ function selectAllLayers() {
                     <div class="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'in', $event)" />
                     <div class="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'out', $event)" />
                   </div>
+                  <!-- Time selection (sound mode). -->
+                  <div
+                    v-if="timeSelection && timeSelection.tracks.includes(t.id)"
+                    class="pointer-events-none absolute inset-y-0 z-[3] bg-white/[0.16] shadow-[inset_0_0_0_1px_rgb(255_255_255/0.35)]"
+                    :style="{ left: `${timeSelection.t0 * pxPerSecond}px`, width: `${(timeSelection.t1 - timeSelection.t0) * pxPerSecond}px` }"
+                  />
                 </div>
                 <div
                   data-track-row="__new"

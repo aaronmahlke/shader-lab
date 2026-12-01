@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { overwriteClips } from "#shared/editor/clip-overwrite";
+import { cutSpan, duplicateRange, overwriteClips, splitAt, type ClipEdit } from "#shared/editor/clip-overwrite";
 import type {
   LayerInstance,
   LayerType,
@@ -147,7 +147,8 @@ const { onPointerDown: onTimelineResizePointerDown } = useVerticalPaneResize({
   height: timelineHeight,
   min: 120,
   getMax: () => Math.max(160, (editorSplitRef.value?.clientHeight ?? 600) - 120),
-  onResizeEnd: () => updateLayoutPrefs({ timelineHeight: timelineHeight.value }),
+  // Each mode remembers its own height (sound mode: taller, for the tracks).
+  onResizeEnd: () => updateLayoutPrefs(soundsOpen.value ? { soundTimelineHeight: timelineHeight.value } : { timelineHeight: timelineHeight.value }),
 });
 
 // --- Load composition from server or preset ---
@@ -1861,6 +1862,56 @@ function onMoveClips(ids: string[], trackId: string | null) {
   overwriteBy(ids, false);
   history.record();
 }
+/** Sound mode's time selection (Ableton): across tracks, ⌘E / ⌫ / ⌘D act on it. */
+const timeSelection = ref<{ t0: number; t1: number; tracks: string[] } | null>(null);
+watch(soundsOpen, (on) => {
+  if (!on) timeSelection.value = null;
+  const want = on ? layoutPrefs.value.soundTimelineHeight : layoutPrefs.value.timelineHeight;
+  timelineHeight.value = Math.min(want, Math.max(160, (editorSplitRef.value?.clientHeight ?? 900) - 120));
+});
+const newClipId = () => `clip-${Math.random().toString(36).slice(2, 10)}`;
+/** Apply a clip edit (removed / added clips and their tracks) as one undo step. */
+function applyClipEdit(r: ClipEdit<LayerInstance, (typeof tracks.value)[number]>) {
+  layers.value = [...layers.value.filter((l) => !r.removed.includes(l.id)), ...r.added];
+  tracks.value = [...tracks.value.filter((t) => !r.removed.includes(t.layerId)), ...r.addedTracks];
+  if (r.removed.length) selectedLayerIds.value = new Set([...selectedLayerIds.value].filter((id) => !r.removed.includes(id)));
+  history.record();
+}
+/** ⌘E: split at the time selection's edges (its tracks), else the selected clips at the start marker. */
+function splitClips(): boolean {
+  const sel = timeSelection.value;
+  const d = settings.value.duration;
+  if (sel) {
+    const trackIds = new Set(sel.tracks);
+    const a = splitAt(layers.value, tracks.value, sel.t0, d, newClipId, { trackIds });
+    layers.value = [...layers.value, ...a.added];
+    tracks.value = [...tracks.value, ...a.addedTracks];
+    applyClipEdit(splitAt(layers.value, tracks.value, sel.t1, d, newClipId, { trackIds }));
+    return true;
+  }
+  const clipIds = new Set([...selectedLayerIds.value].filter((id) => layers.value.find((l) => l.id === id)?.track));
+  if (!clipIds.size) return false;
+  applyClipEdit(splitAt(layers.value, tracks.value, startMarker.value, d, newClipId, { clipIds }));
+  return true;
+}
+/** ⌫ on a time selection: cut it out of its tracks. */
+function deleteTimeSelection(): boolean {
+  const sel = timeSelection.value;
+  if (!sel) return false;
+  const out: ClipEdit<LayerInstance, (typeof tracks.value)[number]> = { removed: [], added: [], addedTracks: [] };
+  for (const id of sel.tracks) cutSpan(layers.value, tracks.value, id, sel.t0, sel.t1, settings.value.duration, newClipId, new Set(), out);
+  applyClipEdit(out);
+  return true;
+}
+/** ⌘D on a time selection: its contents again right after it; the selection moves along (Ableton). */
+function duplicateTimeSelection(): boolean {
+  const sel = timeSelection.value;
+  if (!sel) return false;
+  const len = sel.t1 - sel.t0;
+  applyClipEdit(duplicateRange(layers.value, tracks.value, sel.t0, sel.t1, new Set(sel.tracks), settings.value.duration, newClipId));
+  timeSelection.value = { ...sel, t0: sel.t1, t1: sel.t1 + len };
+  return true;
+}
 /** Ableton's overwrite: placed clips cut away what they cover on their track (trim, split, remove). */
 function overwriteBy(ids: string[], record = true) {
   const r = overwriteClips(layers.value, tracks.value, ids, settings.value.duration, () => `clip-${Math.random().toString(36).slice(2, 10)}`);
@@ -3444,6 +3495,30 @@ registerKeyboard({
   },
 });
 
+// Sound mode (Ableton): Tab toggles it; ⌘E splits, ⌫ / ⌘D act on the time selection.
+registerKeyboard({
+  id: "sound:toggle-mode",
+  priority: EditorKeyboardPriority.timeline,
+  handle(e) {
+    if (e.key !== "Tab" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || previewing.value) return false;
+    void toggleSounds();
+    return true;
+  },
+});
+registerKeyboard({
+  id: "sound:range-edits",
+  priority: EditorKeyboardPriority.keyframe + 1,
+  handle(e) {
+    if (!soundsOpen.value) return false;
+    const mod = e.metaKey || e.ctrlKey;
+    if (mod && e.key.toLowerCase() === "e") return splitClips();
+    if (mod && e.key.toLowerCase() === "d") return duplicateTimeSelection();
+    if (isDeleteKey(e)) return deleteTimeSelection();
+    if (e.key === "Escape" && timeSelection.value) return ((timeSelection.value = null), true);
+    return false;
+  },
+});
+
 registerKeyboard({
   id: "shader:duplicate-layers",
   priority: EditorKeyboardPriority.layer,
@@ -3946,6 +4021,9 @@ registerKeyboard({
             @clips-placed="(ids: string[]) => overwriteBy(ids)"
             @swap-clip-sound="onSwapClipSound"
             @focus-track="(id: string) => (focusedTrackId = id)"
+            v-model:time-selection="timeSelection"
+            :sound-mode="soundsOpen && !previewing"
+            @toggle-sound-mode="toggleSounds"
             :focused-track="focusedTrackId"
             @select-sound-slot="(k: string) => soundsPanelRef?.selectByKey(k)"
             @drop-sound="(k: string, id: string) => soundsPanelRef?.dropOn(k, id)"

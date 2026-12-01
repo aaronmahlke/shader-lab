@@ -57,12 +57,18 @@ function withProblems(comp: unknown, problems: string[], file: string) {
   return { ...c, settings: { ...c.settings, sceneDoc: file, sceneProblems: problems } };
 }
 
+/**
+ * What the editor last wrote, per base revision: the editor keeps its loaded revision while it saves on, so its
+ * next save diffs against what it wrote last (else deleting something its own earlier save added was merged back).
+ */
+const lastWritten = new Map<string, string>();
+
 /** An editor save → the scene file (only the changes, at their origins; merged if the file changed meanwhile). */
 export function writeSceneComp(folder: string, projectId: string, file: string, data: unknown, comps: { id: string; file: string; name: string }[], editedSubcomps: Record<string, unknown> = {}): { wrote: boolean; notes: string[] } {
   const abs = join(folder, file);
   const current = readFileSync(abs, "utf8");
   const baseRev = ((data ?? Object.values(editedSubcomps)[0]) as { settings?: { sceneRev?: string } } | undefined)?.settings?.sceneRev;
-  const baseText = baseRev && revisions.get(baseRev)?.text;
+  const baseText = baseRev && (lastWritten.get(`${abs}|${baseRev}`) ?? revisions.get(baseRev)?.text);
   const based = Scene.safeParse(JSON.parse(baseText || current));
   if (!based.success) return { wrote: false, notes: ["scene file invalid; not saving over it"] };
   const ctx = context(folder, projectId, file, comps);
@@ -74,6 +80,10 @@ export function writeSceneComp(folder: string, projectId: string, file: string, 
   if (baseText && baseText !== current) next = merge3(JSON.parse(baseText), r.scene, JSON.parse(current)); // agent edited meanwhile
   const out = JSON.stringify(next, null, 2) + "\n";
   if (out !== current) writeFileSync(abs, out);
+  if (baseRev) {
+    lastWritten.set(`${abs}|${baseRev}`, out);
+    while (lastWritten.size > 100) lastWritten.delete(lastWritten.keys().next().value!);
+  }
   return { wrote: out !== current, notes: r.notes };
 }
 

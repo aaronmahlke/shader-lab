@@ -1,11 +1,14 @@
 export type EditorLayoutPreferences = {
   timelineHeight: number;
+  /** Sound mode's own timeline height (tracks need room). */
+  soundTimelineHeight: number;
   timelinePxPerSecond: number;
   timelineSnapping: boolean;
 };
 
 export const EDITOR_LAYOUT_DEFAULTS: EditorLayoutPreferences = {
   timelineHeight: 224,
+  soundTimelineHeight: 460,
   timelinePxPerSecond: 96,
   timelineSnapping: true,
 };
@@ -32,6 +35,7 @@ export function normalizeEditorLayoutPreferences(
 ): EditorLayoutPreferences {
   return {
     timelineHeight: clampTimelineHeight(value?.timelineHeight),
+    soundTimelineHeight: typeof value?.soundTimelineHeight === "number" ? clampTimelineHeight(value.soundTimelineHeight) : EDITOR_LAYOUT_DEFAULTS.soundTimelineHeight,
     timelinePxPerSecond: clampPxPerSecond(value?.timelinePxPerSecond),
     // Anything but an explicit false (e.g. cookies from before the field
     // existed) means snapping on.
