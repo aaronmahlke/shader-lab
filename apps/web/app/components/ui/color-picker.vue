@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { EyeDropperIcon } from "@heroicons/vue/16/solid";
 import { hexToHsv, hsvToHex } from "~/utils/color";
 
 const model = defineModel<string>({ default: "#ff0000" });
@@ -104,6 +105,25 @@ function onHuePointerMove(e: PointerEvent) {
   updateHue(e);
 }
 
+// --- Pipette: pick any pixel on screen (the viewer canvas included) ---
+type EyeDropperCtor = new () => { open: () => Promise<{ sRGBHex: string }> };
+const canPick = import.meta.client && "EyeDropper" in window;
+async function pick() {
+  const Ctor = (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper;
+  if (!Ctor) return;
+  try {
+    const { sRGBHex } = await new Ctor().open();
+    // Chrome may answer rgb(...) on some displays.
+    const m = sRGBHex.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+    const hex = m ? `#${[m[1], m[2], m[3]].map((n) => Number(n).toString(16).padStart(2, "0")).join("")}` : sRGBHex.slice(0, 7);
+    if (!/^#[0-9a-fA-F]{6}$/.test(hex)) return;
+    model.value = hex.toLowerCase();
+    history?.record();
+  } catch {
+    // cancelled (Esc)
+  }
+}
+
 // --- Hex input ---
 function commitHex(e: Event) {
   const input = e.target as HTMLInputElement;
@@ -172,6 +192,15 @@ function commitHex(e: Event) {
         @change="commitHex"
         @keydown.enter="($event.target as HTMLInputElement).blur()"
       />
+      <button
+        v-if="canPick"
+        type="button"
+        title="Pick a color from the screen"
+        class="grid size-6 shrink-0 cursor-default place-items-center rounded-md text-[var(--s-dim)] ring-1 ring-edge hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-txt)]"
+        @click="pick"
+      >
+        <EyeDropperIcon class="size-3.5" />
+      </button>
     </div>
   </div>
 </template>
