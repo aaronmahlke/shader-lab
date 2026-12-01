@@ -180,6 +180,8 @@ type Emits = {
   /** Scoring mode: change a track (mute, solo, name…). */
   "update-track": [id: string, patch: Record<string, unknown>, exclusiveSolo?: boolean];
   "toggle-scene-sounds": [];
+  /** The user put the playhead somewhere (ruler, empty timeline space): the start marker goes there. */
+  "set-marker": [time: number];
   /** Sound section: new track order (ids, top first). */
   "reorder-tracks": [ids: string[]];
   /** Scene documents: arrange a music kit (its folder) with the drop at the playhead. */
@@ -1976,7 +1978,10 @@ function scrubScrollTick() {
 
 function scrubFromEvent(e: PointerEvent) {
   scrollTimelineForScrub(e);
-  currentTime.value = snapTime(timeFromPointerEvent(e));
+  // The model reads back a tick late: emit the clicked time itself, not currentTime.value.
+  const t = snapTime(timeFromPointerEvent(e));
+  currentTime.value = t;
+  emit("set-marker", t);
   scrollTimelineForScrub(e);
 }
 
@@ -2183,11 +2188,17 @@ function onTracksMarqueePointerDown(e: PointerEvent) {
 
     if (dragging) {
       history?.record();
-    } else if (!addToSelection) {
-      // Plain click on empty tracks space: clear the whole selection.
-      selectedLayerId.value = null;
-      selectedLayerIds.value = new Set();
-      selectionAnchorId.value = null;
+    } else {
+      // Plain click in empty timeline space: the start marker (and the playhead) go there, like a ruler click.
+      const t = snapTime(Math.max(0, Math.min(settings.duration, xToTime(start.x))));
+      currentTime.value = t;
+      emit("set-marker", t);
+      if (!addToSelection) {
+        // ...and the selection clears.
+        selectedLayerId.value = null;
+        selectedLayerIds.value = new Set();
+        selectionAnchorId.value = null;
+      }
     }
     marquee.value = null;
   }

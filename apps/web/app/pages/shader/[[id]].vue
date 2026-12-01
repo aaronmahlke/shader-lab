@@ -3814,6 +3814,7 @@ registerKeyboard({
             :event-markers="scoreMarkers"
             :kits="sceneKits"
             :start-marker="startMarker"
+            @set-marker="(t: number) => (startMarker = t)"
             @arrange-kit="arrangeKit"
             @reorder-tracks="(ids: string[]) => { const by = new Map((settings.audioTracks ?? []).map((t) => [t.id, t])); settings = { ...settings, audioTracks: ids.map((id) => by.get(id)!).filter(Boolean) }; history.record(); }"
             @drop-clip="onDropClip"
