@@ -1,0 +1,419 @@
+/* CSS foundation copied from dokedu/ui (d8d0138, app/assets/css/main.css): Tailwind entry, radix colors, base tokens.
+   Shader Lab no longer extends the Dokedu UI layer (no component of it is used); edit freely. */
+@import "tailwindcss";
+@import "./radix-colors.css";
+
+/* Every token reads its color through light-dark(), which resolves against the color-scheme in effect
+   where the token is used. `light dark` follows the system setting; data-theme forces a scheme for
+   the element it is set on and everything inside it. */
+:root {
+  color-scheme: light dark;
+
+  /* Blur stays black in both schemes. The ring inverts, acting as rim light on dark. */
+  --shadow-layer-color: light-dark(oklch(0 0 0 / 0.04), oklch(0 0 0 / 0.3));
+  --shadow-ring-color: light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.1));
+  --shadow-ring-strong-color: light-dark(oklch(0 0 0 / 0.16), oklch(1 0 0 / 0.2));
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@theme {
+  /* Only the semantic tokens below exist; Tailwind's palette (bg-red-500 etc.) is switched off */
+  --color-*: initial;
+
+  --font-sans: "Inter", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+
+  --ease-in-quad: cubic-bezier(0.55, 0.085, 0.68, 0.53);
+  --ease-in-cubic: cubic-bezier(0.55, 0.055, 0.675, 0.19);
+  --ease-in-quart: cubic-bezier(0.895, 0.03, 0.685, 0.22);
+  --ease-in-quint: cubic-bezier(0.755, 0.05, 0.855, 0.06);
+  --ease-in-expo: cubic-bezier(0.95, 0.05, 0.795, 0.035);
+  --ease-in-circ: cubic-bezier(0.6, 0.04, 0.98, 0.335);
+
+  --ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-out-cubic: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --ease-out-quart: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-out-quint: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-out-expo: cubic-bezier(0.19, 1, 0.22, 1);
+  --ease-out-circ: cubic-bezier(0.075, 0.82, 0.165, 1);
+
+  --ease-in-out-quad: cubic-bezier(0.455, 0.03, 0.515, 0.955);
+  --ease-in-out-cubic: cubic-bezier(0.645, 0.045, 0.355, 1);
+  --ease-in-out-quart: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-in-out-quint: cubic-bezier(0.86, 0, 0.07, 1);
+  --ease-in-out-expo: cubic-bezier(1, 0, 0, 1);
+  --ease-in-out-circ: cubic-bezier(0.785, 0.135, 0.15, 0.86);
+
+  /* Layers and interaction */
+  --background-color-layer-0: light-dark(var(--radix-gray-2), var(--radix-gray-1));
+  --background-color-layer-1: light-dark(var(--radix-gray-1), var(--radix-gray-2));
+  --background-color-layer-2: light-dark(white, var(--radix-gray-3));
+  --background-color-layer-3: light-dark(white, var(--radix-gray-5));
+  --background-color-tint-subtle: var(--radix-gray-a2);
+  --background-color-tint: var(--radix-gray-a3);
+  --background-color-tint-strong: var(--radix-gray-a4);
+  --background-color-tint-subtle-solid: var(--radix-gray-3);
+  --background-color-tint-solid: var(--radix-gray-4);
+  --background-color-tint-strong-solid: var(--radix-gray-5);
+  /* The same overlays for inverted surfaces, like primary: near-black in light mode, near-white in dark */
+  --background-color-tint-inverse-subtle: light-dark(var(--radix-white-a1), var(--radix-black-a1));
+  --background-color-tint-inverse: light-dark(var(--radix-white-a2), var(--radix-black-a2));
+  --background-color-tint-inverse-strong: light-dark(var(--radix-white-a3), var(--radix-black-a3));
+
+  /* Text */
+  --text-color-neutral-strong: var(--radix-gray-12);
+  --text-color-neutral: var(--radix-gray-12);
+  --text-color-neutral-subtle: var(--radix-gray-11);
+  --text-color-neutral-weak: var(--radix-gray-9);
+
+  /* Borders, divides and rings. Rings sit one step above borders: borders rest, rings signal interaction. */
+  --border-color-neutral-subtle: var(--radix-gray-4);
+  --border-color-neutral: var(--radix-gray-6);
+  --border-color-neutral-strong: var(--radix-gray-7);
+  --divide-color-neutral-subtle: var(--border-color-neutral-subtle);
+  --divide-color-neutral: var(--border-color-neutral);
+  --ring-color-neutral-subtle: var(--radix-gray-6);
+  --ring-color-neutral: var(--radix-gray-7);
+  --ring-color-neutral-strong: var(--radix-gray-8);
+  --ring-color-focus: var(--radix-blue-9);
+  --ring-color-focus-subtle: var(--radix-blue-a5);
+  --ring-offset-color-layer-1: var(--background-color-layer-1);
+
+  /* Neutral fills between the tint steps and primary. Hover and pressed states stay on tint. */
+  --background-color-neutral-subtle: var(--radix-gray-6);
+  --background-color-neutral: var(--radix-gray-7);
+  --background-color-neutral-strong: var(--radix-gray-8);
+
+  /* Primary */
+  --background-color-primary: var(--radix-gray-12);
+  --text-color-on-primary: var(--radix-gray-1);
+
+  /* Accent */
+  --background-color-accent-subtle: var(--radix-blue-3);
+  --background-color-accent-subtle-hover: var(--radix-blue-4);
+  --background-color-accent-subtle-active: var(--radix-blue-5);
+  --background-color-accent: var(--radix-blue-9);
+  --background-color-accent-strong: var(--radix-blue-10);
+  --text-color-accent: var(--radix-blue-11);
+  --text-color-accent-strong: var(--radix-blue-12);
+  --text-color-on-accent: white;
+  --border-color-accent: var(--radix-blue-7);
+  --border-color-accent-strong: var(--radix-blue-8);
+  --ring-color-accent-subtle: var(--radix-blue-7);
+  --ring-color-accent: var(--radix-blue-8);
+  --ring-color-accent-strong: var(--radix-blue-9);
+
+  /* Purple */
+  --background-color-purple-subtle: var(--radix-purple-3);
+  --background-color-purple-subtle-hover: var(--radix-purple-4);
+  --background-color-purple-subtle-active: var(--radix-purple-5);
+  --background-color-purple: var(--radix-purple-9);
+  --background-color-purple-strong: var(--radix-purple-10);
+  --text-color-purple: var(--radix-purple-11);
+  --text-color-purple-strong: var(--radix-purple-12);
+  --text-color-on-purple: white;
+  --border-color-purple: var(--radix-purple-7);
+  --border-color-purple-strong: var(--radix-purple-8);
+  --ring-color-purple-subtle: var(--radix-purple-7);
+  --ring-color-purple: var(--radix-purple-8);
+  --ring-color-purple-strong: var(--radix-purple-9);
+
+  /* Danger */
+  --background-color-danger-subtle: var(--radix-red-3);
+  --background-color-danger-subtle-hover: var(--radix-red-4);
+  --background-color-danger-subtle-active: var(--radix-red-5);
+  --background-color-danger: var(--radix-red-9);
+  --background-color-danger-strong: var(--radix-red-10);
+  --text-color-danger: var(--radix-red-11);
+  --text-color-danger-strong: var(--radix-red-12);
+  /* Red pulled toward secondary text: names a failure inside a quiet row without shouting */
+  --text-color-danger-muted: color-mix(in oklch, var(--radix-red-11) 60%, var(--radix-gray-11));
+  --text-color-on-danger: white;
+  --border-color-danger: var(--radix-red-7);
+  --border-color-danger-strong: var(--radix-red-8);
+  --ring-color-danger-subtle: var(--radix-red-7);
+  --ring-color-danger: var(--radix-red-8);
+  --ring-color-danger-strong: var(--radix-red-9);
+
+  /* Success */
+  --background-color-success-subtle: var(--radix-green-3);
+  --background-color-success-subtle-hover: var(--radix-green-4);
+  --background-color-success-subtle-active: var(--radix-green-5);
+  --background-color-success: var(--radix-green-9);
+  --background-color-success-strong: var(--radix-green-10);
+  --text-color-success: var(--radix-green-11);
+  --text-color-success-strong: var(--radix-green-12);
+  --text-color-on-success: white;
+  --border-color-success: var(--radix-green-7);
+  --border-color-success-strong: var(--radix-green-8);
+  --ring-color-success-subtle: var(--radix-green-7);
+  --ring-color-success: var(--radix-green-8);
+  --ring-color-success-strong: var(--radix-green-9);
+
+  /* Warn (amber) */
+  --background-color-warn-subtle: var(--radix-amber-3);
+  --background-color-warn-subtle-hover: var(--radix-amber-4);
+  --background-color-warn-subtle-active: var(--radix-amber-5);
+  --background-color-warn: var(--radix-amber-9);
+  --background-color-warn-strong: var(--radix-amber-10);
+  --text-color-warn: var(--radix-amber-11);
+  --text-color-warn-muted: color-mix(in oklch, var(--radix-amber-11) 55%, var(--radix-gray-11));
+  --text-color-warn-strong: var(--radix-amber-12);
+  --text-color-on-warn: #202020;
+  --border-color-warn: var(--radix-amber-7);
+  --border-color-warn-strong: var(--radix-amber-8);
+  --ring-color-warn-subtle: var(--radix-amber-7);
+  --ring-color-warn: var(--radix-amber-8);
+  --ring-color-warn-strong: var(--radix-amber-9);
+
+  /* Attention (orange) */
+  --background-color-attention-subtle: var(--radix-orange-3);
+  --background-color-attention-subtle-hover: var(--radix-orange-4);
+  --background-color-attention-subtle-active: var(--radix-orange-5);
+  --background-color-attention: var(--radix-orange-9);
+  --background-color-attention-strong: var(--radix-orange-10);
+  --text-color-attention: var(--radix-orange-11);
+  --text-color-attention-strong: var(--radix-orange-12);
+  --text-color-on-attention: white;
+  --border-color-attention: var(--radix-orange-7);
+  --border-color-attention-strong: var(--radix-orange-8);
+  --ring-color-attention-subtle: var(--radix-orange-7);
+  --ring-color-attention: var(--radix-orange-8);
+  --ring-color-attention-strong: var(--radix-orange-9);
+
+  /* Info */
+  --background-color-info-subtle: var(--radix-blue-3);
+  --background-color-info-subtle-hover: var(--radix-blue-4);
+  --background-color-info-subtle-active: var(--radix-blue-5);
+  --background-color-info: var(--radix-blue-9);
+  --background-color-info-strong: var(--radix-blue-10);
+  --text-color-info: var(--radix-blue-11);
+  --text-color-info-strong: var(--radix-blue-12);
+  --text-color-on-info: white;
+  --border-color-info: var(--radix-blue-7);
+  --border-color-info-strong: var(--radix-blue-8);
+  --ring-color-info-subtle: var(--radix-blue-7);
+  --ring-color-info: var(--radix-blue-8);
+  --ring-color-info-strong: var(--radix-blue-9);
+
+  /* Overlay */
+  --background-color-overlay: oklch(0 0 0 / 0.4);
+
+  /* Floating panels (menus, popovers, tooltips) grow from their trigger: reka-ui sets data-state and
+     --reka-*-transform-origin, and waits for the closing animation before it unmounts. */
+  --animate-pop-in: pop-in 120ms var(--ease-out);
+  --animate-pop-out: pop-out 80ms var(--ease-in);
+  --animate-fade-in: fade-in 150ms var(--ease-out);
+  --animate-fade-out: fade-out 100ms var(--ease-in);
+
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      scale: 0.96;
+    }
+  }
+
+  @keyframes pop-out {
+    to {
+      opacity: 0;
+      scale: 0.96;
+    }
+  }
+
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+
+  /* A brief swell that points at something already on screen, like a toast that was raised again */
+  --animate-bump: bump 350ms var(--ease-out);
+
+  @keyframes bump {
+    25% {
+      scale: 1.04;
+    }
+  }
+
+  /* Accordion and collapsible content grow to the height reka-ui measures (accordions pass the same variable on) */
+  --animate-expand: expand 200ms var(--ease-in-out-cubic);
+  --animate-collapse: collapse 200ms var(--ease-in-out-cubic);
+
+  @keyframes expand {
+    from {
+      height: 0;
+      opacity: 0;
+    }
+    to {
+      height: var(--reka-collapsible-content-height);
+    }
+  }
+
+  @keyframes collapse {
+    from {
+      height: var(--reka-collapsible-content-height);
+    }
+    to {
+      height: 0;
+      opacity: 0;
+    }
+  }
+
+  /* Drawers slide in from their edge; the extra 0.75rem clears the gap they float in */
+  --animate-slide-in-right: slide-in-right 200ms var(--ease-out);
+  --animate-slide-out-right: slide-out-right 150ms var(--ease-in);
+  --animate-slide-in-left: slide-in-left 200ms var(--ease-out);
+  --animate-slide-out-left: slide-out-left 150ms var(--ease-in);
+
+  @keyframes slide-in-right {
+    from {
+      translate: calc(100% + 0.75rem) 0;
+    }
+  }
+
+  @keyframes slide-out-right {
+    to {
+      translate: calc(100% + 0.75rem) 0;
+    }
+  }
+
+  @keyframes slide-in-left {
+    from {
+      translate: calc(-100% - 0.75rem) 0;
+    }
+  }
+
+  @keyframes slide-out-left {
+    to {
+      translate: calc(-100% - 0.75rem) 0;
+    }
+  }
+
+  /* The grid loader's dots pulse one after another; each dot sets its own delay */
+  --animate-grid-dot: grid-dot 1.2s ease-in-out infinite;
+
+  @keyframes grid-dot {
+    0%,
+    100% {
+      opacity: 0.15;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  /* Three soft elevations replace Tailwind's scale: sm for controls and cards, lg for floating panels, xl for dialogs */
+  --shadow-*: initial;
+  --shadow-sm: 0 0.5px 1px var(--shadow-layer-color), 0 1px 2px var(--shadow-layer-color);
+  --shadow-lg:
+    0 1px 2px var(--shadow-layer-color), 0 4px 8px var(--shadow-layer-color), 0 12px 24px var(--shadow-layer-color);
+  --shadow-xl:
+    0 2px 4px var(--shadow-layer-color), 0 8px 16px var(--shadow-layer-color), 0 24px 48px var(--shadow-layer-color);
+  --inset-shadow-*: initial;
+  --inset-shadow-border: inset 0 0 0 1px var(--shadow-ring-color);
+}
+
+/* Materials: a raised surface with a 1px edge drawn as a ring shadow, so it never shifts layout.
+   Components tune the edge and an optional halo (focus, invalid) through --material-edge,
+   --material-halo-color and --material-halo-width. border has no shadow; default, lg and xl add the matching one.
+   No radius: it depends on the element's size and nesting, so pair a material with a rounded-* utility. */
+@utility material-border {
+  background-color: var(--background-color-layer-2);
+  box-shadow:
+    0 0 0 1px var(--material-edge, var(--shadow-ring-color)),
+    0 0 0 calc(1px + var(--material-halo-width, 0px)) var(--material-halo-color, transparent);
+}
+
+@utility material-default {
+  background-color: var(--background-color-layer-2);
+  box-shadow:
+    0 0 0 1px var(--material-edge, var(--shadow-ring-color)),
+    0 0 0 calc(1px + var(--material-halo-width, 0px)) var(--material-halo-color, transparent),
+    var(--shadow-sm);
+}
+
+@utility material-lg {
+  background-color: var(--background-color-layer-2);
+  box-shadow:
+    0 0 0 1px var(--material-edge, var(--shadow-ring-color)),
+    0 0 0 calc(1px + var(--material-halo-width, 0px)) var(--material-halo-color, transparent),
+    var(--shadow-lg);
+}
+
+@utility material-xl {
+  background-color: var(--background-color-layer-2);
+  box-shadow:
+    0 0 0 1px var(--material-edge, var(--shadow-ring-color)),
+    0 0 0 calc(1px + var(--material-halo-width, 0px)) var(--material-halo-color, transparent),
+    var(--shadow-xl);
+}
+
+/* Subtracts the next avatar's silhouette, grown by the seam gap, so the seam is a real hole. Set --avatar-overlap,
+   --avatar-next-radius (half the size for circles) and optionally --avatar-gap. */
+@utility avatar-cutout {
+  --avatar-cutout-x: calc(100% - var(--avatar-overlap) + var(--avatar-next-radius));
+  --avatar-cutout-radius: calc(var(--avatar-next-radius) + var(--avatar-gap, 2px));
+  --avatar-cutout-depth: calc(var(--avatar-overlap) + var(--avatar-gap, 2px));
+  --avatar-cutout-top: calc(var(--avatar-cutout-radius) - var(--avatar-gap, 2px));
+  mask-image:
+    linear-gradient(black 0 0), linear-gradient(black 0 0), linear-gradient(black 0 0),
+    radial-gradient(
+      circle var(--avatar-cutout-radius) at var(--avatar-cutout-x) var(--avatar-cutout-top),
+      black calc(100% - 0.5px),
+      transparent 100%
+    ),
+    radial-gradient(
+      circle var(--avatar-cutout-radius) at var(--avatar-cutout-x) calc(100% - var(--avatar-cutout-top)),
+      black calc(100% - 0.5px),
+      transparent 100%
+    );
+  mask-size:
+    100% 100%,
+    var(--avatar-cutout-depth) max(0px, calc(100% - 2 * var(--avatar-cutout-top) + 1px)),
+    max(0px, calc(var(--avatar-cutout-depth) - var(--avatar-cutout-radius))) calc(100% + 2 * var(--avatar-gap, 2px)),
+    100% 100%,
+    100% 100%;
+  mask-position:
+    0 0,
+    100% calc(var(--avatar-cutout-top) - 0.5px),
+    100% calc(-1 * var(--avatar-gap, 2px)),
+    0 0,
+    0 0;
+  mask-repeat: no-repeat;
+  mask-composite: subtract, add, add, add, add;
+}
+
+@layer base {
+  a[href] {
+    cursor: default;
+  }
+
+  a[href^="http"],
+  a[target="_blank"] {
+    cursor: pointer;
+  }
+
+  /* The page never bounces past its top or bottom (macOS rubber-banding); sideways stays on for swipe back/forward */
+  html,
+  body {
+    overscroll-behavior-y: none;
+  }
+
+  /* Most UI text is text-sm (14px); the 16px root keeps rem-based sizes at Tailwind's defaults */
+  body {
+    @apply bg-layer-0 font-sans text-sm text-neutral;
+  }
+}

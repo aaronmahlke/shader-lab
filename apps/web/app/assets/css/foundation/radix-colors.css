@@ -1,0 +1,449 @@
+/* Radix Colors 3.0.0. Gray, red, amber, orange, green, teal, blue, and purple scales, plus the black and white
+   alpha scales, which are the same in both schemes.
+   Each step pairs its light and dark value in light-dark(), which resolves against the
+   color-scheme in effect where the token is used rather than where it is declared. That
+   is what lets a theme apply to any subtree. */
+:root {
+  --radix-black-a1: #0000000d;
+  --radix-black-a2: #0000001a;
+  --radix-black-a3: #00000026;
+  --radix-black-a4: #00000033;
+  --radix-black-a5: #0000004d;
+  --radix-black-a6: #00000066;
+  --radix-black-a7: #00000080;
+  --radix-black-a8: #00000099;
+  --radix-black-a9: #000000b3;
+  --radix-black-a10: #000000cc;
+  --radix-black-a11: #000000e6;
+  --radix-black-a12: #000000f2;
+  --radix-white-a1: #ffffff0d;
+  --radix-white-a2: #ffffff1a;
+  --radix-white-a3: #ffffff26;
+  --radix-white-a4: #ffffff33;
+  --radix-white-a5: #ffffff4d;
+  --radix-white-a6: #ffffff66;
+  --radix-white-a7: #ffffff80;
+  --radix-white-a8: #ffffff99;
+  --radix-white-a9: #ffffffb3;
+  --radix-white-a10: #ffffffcc;
+  --radix-white-a11: #ffffffe6;
+  --radix-white-a12: #fffffff2;
+  --radix-orange-1: light-dark(#fefcfb, #17120e);
+  --radix-orange-2: light-dark(#fff7ed, #1e160f);
+  --radix-orange-3: light-dark(#ffefd6, #331e0b);
+  --radix-orange-4: light-dark(#ffdfb5, #462100);
+  --radix-orange-5: light-dark(#ffd19a, #562800);
+  --radix-orange-6: light-dark(#ffc182, #66350c);
+  --radix-orange-7: light-dark(#f5ae73, #7e451d);
+  --radix-orange-8: light-dark(#ec9455, #a35829);
+  --radix-orange-9: light-dark(#f76b15, #f76b15);
+  --radix-orange-10: light-dark(#ef5f00, #ff801f);
+  --radix-orange-11: light-dark(#cc4e00, #ffa057);
+  --radix-orange-12: light-dark(#582d1d, #ffe0c2);
+  --radix-gray-1: light-dark(#fcfcfc, #111111);
+  --radix-gray-2: light-dark(#f9f9f9, #191919);
+  --radix-gray-3: light-dark(#f0f0f0, #222222);
+  --radix-gray-4: light-dark(#e8e8e8, #2a2a2a);
+  --radix-gray-5: light-dark(#e0e0e0, #313131);
+  --radix-gray-6: light-dark(#d9d9d9, #3a3a3a);
+  --radix-gray-7: light-dark(#cecece, #484848);
+  --radix-gray-8: light-dark(#bbbbbb, #606060);
+  --radix-gray-9: light-dark(#8d8d8d, #6e6e6e);
+  --radix-gray-10: light-dark(#838383, #7b7b7b);
+  --radix-gray-11: light-dark(#646464, #b4b4b4);
+  --radix-gray-12: light-dark(#202020, #eeeeee);
+  --radix-gray-a1: light-dark(#00000003, #00000000);
+  --radix-gray-a2: light-dark(#00000006, #ffffff09);
+  --radix-gray-a3: light-dark(#0000000f, #ffffff12);
+  --radix-gray-a4: light-dark(#00000017, #ffffff1b);
+  --radix-gray-a5: light-dark(#0000001f, #ffffff22);
+  --radix-gray-a6: light-dark(#00000026, #ffffff2c);
+  --radix-gray-a7: light-dark(#00000031, #ffffff3b);
+  --radix-gray-a8: light-dark(#00000044, #ffffff55);
+  --radix-gray-a9: light-dark(#00000072, #ffffff64);
+  --radix-gray-a10: light-dark(#0000007c, #ffffff72);
+  --radix-gray-a11: light-dark(#0000009b, #ffffffaf);
+  --radix-gray-a12: light-dark(#000000df, #ffffffed);
+  --radix-red-1: light-dark(#fffcfc, #191111);
+  --radix-red-2: light-dark(#fff7f7, #201314);
+  --radix-red-3: light-dark(#feebec, #3b1219);
+  --radix-red-4: light-dark(#ffdbdc, #500f1c);
+  --radix-red-5: light-dark(#ffcdce, #611623);
+  --radix-red-6: light-dark(#fdbdbe, #72232d);
+  --radix-red-7: light-dark(#f4a9aa, #8c333a);
+  --radix-red-8: light-dark(#eb8e90, #b54548);
+  --radix-red-9: light-dark(#e5484d, #e5484d);
+  --radix-red-10: light-dark(#dc3e42, #ec5d5e);
+  --radix-red-11: light-dark(#ce2c31, #ff9592);
+  --radix-red-12: light-dark(#641723, #ffd1d9);
+  --radix-red-a1: light-dark(#ff000003, #f4121209);
+  --radix-red-a2: light-dark(#ff000008, #f22f3e11);
+  --radix-red-a3: light-dark(#f3000d14, #ff173f2d);
+  --radix-red-a4: light-dark(#ff000824, #fe0a3b44);
+  --radix-red-a5: light-dark(#ff000632, #ff204756);
+  --radix-red-a6: light-dark(#f8000442, #ff3e5668);
+  --radix-red-a7: light-dark(#df000356, #ff536184);
+  --radix-red-a8: light-dark(#d2000571, #ff5d61b0);
+  --radix-red-a9: light-dark(#db0007b7, #fe4e54e4);
+  --radix-red-a10: light-dark(#d10005c1, #ff6465eb);
+  --radix-red-a11: light-dark(#c40006d3, #ff9592);
+  --radix-red-a12: light-dark(#55000de8, #ffd1d9);
+  --radix-amber-1: light-dark(#fefdfb, #16120c);
+  --radix-amber-2: light-dark(#fefbe9, #1d180f);
+  --radix-amber-3: light-dark(#fff7c2, #302008);
+  --radix-amber-4: light-dark(#ffee9c, #3f2700);
+  --radix-amber-5: light-dark(#fbe577, #4d3000);
+  --radix-amber-6: light-dark(#f3d673, #5c3d05);
+  --radix-amber-7: light-dark(#e9c162, #714f19);
+  --radix-amber-8: light-dark(#e2a336, #8f6424);
+  --radix-amber-9: light-dark(#ffc53d, #ffc53d);
+  --radix-amber-10: light-dark(#ffba18, #ffd60a);
+  --radix-amber-11: light-dark(#ab6400, #ffca16);
+  --radix-amber-12: light-dark(#4f3422, #ffe7b3);
+  --radix-amber-a1: light-dark(#c0800004, #e63c0006);
+  --radix-amber-a2: light-dark(#f4d10016, #fd9b000d);
+  --radix-amber-a3: light-dark(#ffde003d, #fa820022);
+  --radix-amber-a4: light-dark(#ffd40063, #fc820032);
+  --radix-amber-a5: light-dark(#f8cf0088, #fd8b0041);
+  --radix-amber-a6: light-dark(#eab5008c, #fd9b0051);
+  --radix-amber-a7: light-dark(#dc9b009d, #ffab2567);
+  --radix-amber-a8: light-dark(#da8a00c9, #ffae3587);
+  --radix-amber-a9: light-dark(#ffb300c2, #ffc53d);
+  --radix-amber-a10: light-dark(#ffb300e7, #ffd60a);
+  --radix-amber-a11: light-dark(#ab6400, #ffca16);
+  --radix-amber-a12: light-dark(#341500dd, #ffe7b3);
+  --radix-green-1: light-dark(#fbfefc, #0e1512);
+  --radix-green-2: light-dark(#f4fbf6, #121b17);
+  --radix-green-3: light-dark(#e6f6eb, #132d21);
+  --radix-green-4: light-dark(#d6f1df, #113b29);
+  --radix-green-5: light-dark(#c4e8d1, #174933);
+  --radix-green-6: light-dark(#adddc0, #20573e);
+  --radix-green-7: light-dark(#8eceaa, #28684a);
+  --radix-green-8: light-dark(#5bb98b, #2f7c57);
+  --radix-green-9: light-dark(#30a46c, #30a46c);
+  --radix-green-10: light-dark(#2b9a66, #33b074);
+  --radix-green-11: light-dark(#218358, #3dd68c);
+  --radix-green-12: light-dark(#193b2d, #b1f1cb);
+  --radix-green-a1: light-dark(#00c04004, #00de4505);
+  --radix-green-a2: light-dark(#00a32f0b, #29f99d0b);
+  --radix-green-a3: light-dark(#00a43319, #22ff991e);
+  --radix-green-a4: light-dark(#00a83829, #11ff992d);
+  --radix-green-a5: light-dark(#019c393b, #2bffa23c);
+  --radix-green-a6: light-dark(#00963c52, #44ffaa4b);
+  --radix-green-a7: light-dark(#00914071, #50fdac5e);
+  --radix-green-a8: light-dark(#00924ba4, #54ffad73);
+  --radix-green-a9: light-dark(#008f4acf, #44ffa49e);
+  --radix-green-a10: light-dark(#008647d4, #43fea4ab);
+  --radix-green-a11: light-dark(#00713fde, #46fea5d4);
+  --radix-green-a12: light-dark(#002616e6, #bbffd7f0);
+  --radix-teal-1: light-dark(#fafefd, #0d1514);
+  --radix-teal-2: light-dark(#f3fbf9, #111c1b);
+  --radix-teal-3: light-dark(#e0f8f3, #0d2d2a);
+  --radix-teal-4: light-dark(#ccf3ea, #023b37);
+  --radix-teal-5: light-dark(#b8eae0, #084843);
+  --radix-teal-6: light-dark(#a1ded2, #145750);
+  --radix-teal-7: light-dark(#83cdc1, #1c6961);
+  --radix-teal-8: light-dark(#53b9ab, #207e73);
+  --radix-teal-9: light-dark(#12a594, #12a594);
+  --radix-teal-10: light-dark(#0d9b8a, #0eb39e);
+  --radix-teal-11: light-dark(#008573, #0bd8b6);
+  --radix-teal-12: light-dark(#0d3d38, #adf0dd);
+  --radix-teal-a1: light-dark(#00cc9905, #00deab05);
+  --radix-teal-a2: light-dark(#00aa800c, #12fbe60c);
+  --radix-teal-a3: light-dark(#00c69d1f, #00ffe61e);
+  --radix-teal-a4: light-dark(#00c39633, #00ffe92d);
+  --radix-teal-a5: light-dark(#00b49047, #00ffea3b);
+  --radix-teal-a6: light-dark(#00a6855e, #1cffe84b);
+  --radix-teal-a7: light-dark(#0099807c, #2efde85f);
+  --radix-teal-a8: light-dark(#009783ac, #32ffe775);
+  --radix-teal-a9: light-dark(#009e8ced, #13ffe49f);
+  --radix-teal-a10: light-dark(#009684f2, #0dffe0ae);
+  --radix-teal-a11: light-dark(#008573, #0afed5d6);
+  --radix-teal-a12: light-dark(#00332df2, #b8ffebef);
+  --radix-blue-1: light-dark(#fbfdff, #0d1520);
+  --radix-blue-2: light-dark(#f4faff, #111927);
+  --radix-blue-3: light-dark(#e6f4fe, #0d2847);
+  --radix-blue-4: light-dark(#d5efff, #003362);
+  --radix-blue-5: light-dark(#c2e5ff, #004074);
+  --radix-blue-6: light-dark(#acd8fc, #104d87);
+  --radix-blue-7: light-dark(#8ec8f6, #205d9e);
+  --radix-blue-8: light-dark(#5eb1ef, #2870bd);
+  --radix-blue-9: light-dark(#0090ff, #0090ff);
+  --radix-blue-10: light-dark(#0588f0, #3b9eff);
+  --radix-blue-11: light-dark(#0d74ce, #70b8ff);
+  --radix-blue-12: light-dark(#113264, #c2e6ff);
+  --radix-blue-a1: light-dark(#0080ff04, #004df211);
+  --radix-blue-a2: light-dark(#008cff0b, #1166fb18);
+  --radix-blue-a3: light-dark(#008ff519, #0077ff3a);
+  --radix-blue-a4: light-dark(#009eff2a, #0075ff57);
+  --radix-blue-a5: light-dark(#0093ff3d, #0081fd6b);
+  --radix-blue-a6: light-dark(#0088f653, #0f89fd7f);
+  --radix-blue-a7: light-dark(#0083eb71, #2a91fe98);
+  --radix-blue-a8: light-dark(#0084e6a1, #3094feb9);
+  --radix-blue-a9: light-dark(#0090ff, #0090ff);
+  --radix-blue-a10: light-dark(#0086f0fa, #3b9eff);
+  --radix-blue-a11: light-dark(#006dcbf2, #70b8ff);
+  --radix-blue-a12: light-dark(#002359ee, #c2e6ff);
+  --radix-purple-1: light-dark(#fefcfe, #18111b);
+  --radix-purple-2: light-dark(#fbf7fe, #1e1523);
+  --radix-purple-3: light-dark(#f7edfe, #301c3b);
+  --radix-purple-4: light-dark(#f2e2fc, #3d224e);
+  --radix-purple-5: light-dark(#ead5f9, #48295c);
+  --radix-purple-6: light-dark(#e0c4f4, #54346b);
+  --radix-purple-7: light-dark(#d1afec, #664282);
+  --radix-purple-8: light-dark(#be93e4, #8457aa);
+  --radix-purple-9: light-dark(#8e4ec6, #8e4ec6);
+  --radix-purple-10: light-dark(#8347b9, #9a5cd0);
+  --radix-purple-11: light-dark(#8145b5, #d19dff);
+  --radix-purple-12: light-dark(#402060, #ecd9fa);
+  --radix-purple-a1: light-dark(#aa00aa03, #b412f90b);
+  --radix-purple-a2: light-dark(#8000e008, #b744f714);
+  --radix-purple-a3: light-dark(#8e00f112, #c150ff2d);
+  --radix-purple-a4: light-dark(#8d00e51d, #bb53fd42);
+  --radix-purple-a5: light-dark(#8000db2a, #be5cfd51);
+  --radix-purple-a6: light-dark(#7a01d03b, #c16dfd61);
+  --radix-purple-a7: light-dark(#6d00c350, #c378fd7a);
+  --radix-purple-a8: light-dark(#6600c06c, #c47effa4);
+  --radix-purple-a9: light-dark(#5c00adb1, #b661ffc2);
+  --radix-purple-a10: light-dark(#53009eb8, #bc6fffcd);
+  --radix-purple-a11: light-dark(#52009aba, #d19dff);
+  --radix-purple-a12: light-dark(#250049df, #f1ddfffa);
+}
+
+@supports (color: color(display-p3 1 1 1)) {
+  @media (color-gamut: p3) {
+    :root {
+      --radix-gray-1: light-dark(color(display-p3 0.988 0.988 0.988), color(display-p3 0.067 0.067 0.067));
+      --radix-gray-2: light-dark(color(display-p3 0.975 0.975 0.975), color(display-p3 0.098 0.098 0.098));
+      --radix-gray-3: light-dark(color(display-p3 0.939 0.939 0.939), color(display-p3 0.135 0.135 0.135));
+      --radix-gray-4: light-dark(color(display-p3 0.908 0.908 0.908), color(display-p3 0.163 0.163 0.163));
+      --radix-gray-5: light-dark(color(display-p3 0.88 0.88 0.88), color(display-p3 0.192 0.192 0.192));
+      --radix-gray-6: light-dark(color(display-p3 0.849 0.849 0.849), color(display-p3 0.228 0.228 0.228));
+      --radix-gray-7: light-dark(color(display-p3 0.807 0.807 0.807), color(display-p3 0.283 0.283 0.283));
+      --radix-gray-8: light-dark(color(display-p3 0.732 0.732 0.732), color(display-p3 0.375 0.375 0.375));
+      --radix-gray-9: light-dark(color(display-p3 0.553 0.553 0.553), color(display-p3 0.431 0.431 0.431));
+      --radix-gray-10: light-dark(color(display-p3 0.512 0.512 0.512), color(display-p3 0.484 0.484 0.484));
+      --radix-gray-11: light-dark(color(display-p3 0.392 0.392 0.392), color(display-p3 0.706 0.706 0.706));
+      --radix-gray-12: light-dark(color(display-p3 0.125 0.125 0.125), color(display-p3 0.933 0.933 0.933));
+      --radix-gray-a1: light-dark(color(display-p3 0 0 0 / 0.012), color(display-p3 0 0 0 / 0));
+      --radix-gray-a2: light-dark(color(display-p3 0 0 0 / 0.024), color(display-p3 1 1 1 / 0.034));
+      --radix-gray-a3: light-dark(color(display-p3 0 0 0 / 0.063), color(display-p3 1 1 1 / 0.071));
+      --radix-gray-a4: light-dark(color(display-p3 0 0 0 / 0.09), color(display-p3 1 1 1 / 0.105));
+      --radix-gray-a5: light-dark(color(display-p3 0 0 0 / 0.122), color(display-p3 1 1 1 / 0.134));
+      --radix-gray-a6: light-dark(color(display-p3 0 0 0 / 0.153), color(display-p3 1 1 1 / 0.172));
+      --radix-gray-a7: light-dark(color(display-p3 0 0 0 / 0.192), color(display-p3 1 1 1 / 0.231));
+      --radix-gray-a8: light-dark(color(display-p3 0 0 0 / 0.267), color(display-p3 1 1 1 / 0.332));
+      --radix-gray-a9: light-dark(color(display-p3 0 0 0 / 0.447), color(display-p3 1 1 1 / 0.391));
+      --radix-gray-a10: light-dark(color(display-p3 0 0 0 / 0.486), color(display-p3 1 1 1 / 0.445));
+      --radix-gray-a11: light-dark(color(display-p3 0 0 0 / 0.608), color(display-p3 1 1 1 / 0.685));
+      --radix-gray-a12: light-dark(color(display-p3 0 0 0 / 0.875), color(display-p3 1 1 1 / 0.929));
+      --radix-red-1: light-dark(color(display-p3 0.998 0.989 0.988), color(display-p3 0.093 0.068 0.067));
+      --radix-red-2: light-dark(color(display-p3 0.995 0.971 0.971), color(display-p3 0.118 0.077 0.079));
+      --radix-red-3: light-dark(color(display-p3 0.985 0.925 0.925), color(display-p3 0.211 0.081 0.099));
+      --radix-red-4: light-dark(color(display-p3 0.999 0.866 0.866), color(display-p3 0.287 0.079 0.113));
+      --radix-red-5: light-dark(color(display-p3 0.984 0.812 0.811), color(display-p3 0.348 0.11 0.142));
+      --radix-red-6: light-dark(color(display-p3 0.955 0.751 0.749), color(display-p3 0.414 0.16 0.183));
+      --radix-red-7: light-dark(color(display-p3 0.915 0.675 0.672), color(display-p3 0.508 0.224 0.236));
+      --radix-red-8: light-dark(color(display-p3 0.872 0.575 0.572), color(display-p3 0.659 0.298 0.297));
+      --radix-red-9: light-dark(color(display-p3 0.83 0.329 0.324), color(display-p3 0.83 0.329 0.324));
+      --radix-red-10: light-dark(color(display-p3 0.798 0.294 0.285), color(display-p3 0.861 0.403 0.387));
+      --radix-red-11: light-dark(color(display-p3 0.744 0.234 0.222), color(display-p3 1 0.57 0.55));
+      --radix-red-12: light-dark(color(display-p3 0.36 0.115 0.143), color(display-p3 0.971 0.826 0.852));
+      --radix-red-a1: light-dark(
+        color(display-p3 0.675 0.024 0.024 / 0.012),
+        color(display-p3 0.984 0.071 0.071 / 0.03)
+      );
+      --radix-red-a2: light-dark(
+        color(display-p3 0.863 0.024 0.024 / 0.028),
+        color(display-p3 0.996 0.282 0.282 / 0.055)
+      );
+      --radix-red-a3: light-dark(color(display-p3 0.792 0.008 0.008 / 0.075), color(display-p3 1 0.169 0.271 / 0.156));
+      --radix-red-a4: light-dark(color(display-p3 1 0.008 0.008 / 0.134), color(display-p3 1 0.118 0.267 / 0.236));
+      --radix-red-a5: light-dark(color(display-p3 0.918 0.008 0.008 / 0.189), color(display-p3 1 0.212 0.314 / 0.303));
+      --radix-red-a6: light-dark(color(display-p3 0.831 0.02 0.004 / 0.251), color(display-p3 1 0.318 0.38 / 0.374));
+      --radix-red-a7: light-dark(color(display-p3 0.741 0.016 0.004 / 0.33), color(display-p3 1 0.4 0.424 / 0.475));
+      --radix-red-a8: light-dark(color(display-p3 0.698 0.012 0.004 / 0.428), color(display-p3 1 0.431 0.431 / 0.635));
+      --radix-red-a9: light-dark(color(display-p3 0.749 0.008 0 / 0.675), color(display-p3 1 0.388 0.384 / 0.82));
+      --radix-red-a10: light-dark(color(display-p3 0.714 0.012 0 / 0.714), color(display-p3 1 0.463 0.447 / 0.853));
+      --radix-red-a11: light-dark(color(display-p3 0.744 0.234 0.222), color(display-p3 1 0.57 0.55));
+      --radix-red-a12: light-dark(color(display-p3 0.36 0.115 0.143), color(display-p3 0.971 0.826 0.852));
+      --radix-amber-1: light-dark(color(display-p3 0.995 0.992 0.985), color(display-p3 0.082 0.07 0.05));
+      --radix-amber-2: light-dark(color(display-p3 0.994 0.986 0.921), color(display-p3 0.111 0.094 0.064));
+      --radix-amber-3: light-dark(color(display-p3 0.994 0.969 0.782), color(display-p3 0.178 0.128 0.049));
+      --radix-amber-4: light-dark(color(display-p3 0.989 0.937 0.65), color(display-p3 0.239 0.156 0));
+      --radix-amber-5: light-dark(color(display-p3 0.97 0.902 0.527), color(display-p3 0.29 0.193 0));
+      --radix-amber-6: light-dark(color(display-p3 0.936 0.844 0.506), color(display-p3 0.344 0.245 0.076));
+      --radix-amber-7: light-dark(color(display-p3 0.89 0.762 0.443), color(display-p3 0.422 0.314 0.141));
+      --radix-amber-8: light-dark(color(display-p3 0.85 0.65 0.3), color(display-p3 0.535 0.399 0.189));
+      --radix-amber-9: light-dark(color(display-p3 1 0.77 0.26), color(display-p3 1 0.77 0.26));
+      --radix-amber-10: light-dark(color(display-p3 0.959 0.741 0.274), color(display-p3 1 0.87 0.15));
+      --radix-amber-11: light-dark(color(display-p3 0.64 0.4 0), color(display-p3 1 0.8 0.29));
+      --radix-amber-12: light-dark(color(display-p3 0.294 0.208 0.145), color(display-p3 0.984 0.909 0.726));
+      --radix-amber-a1: light-dark(
+        color(display-p3 0.757 0.514 0.024 / 0.016),
+        color(display-p3 0.992 0.298 0 / 0.017)
+      );
+      --radix-amber-a2: light-dark(
+        color(display-p3 0.902 0.804 0.008 / 0.079),
+        color(display-p3 0.988 0.651 0 / 0.047)
+      );
+      --radix-amber-a3: light-dark(color(display-p3 0.965 0.859 0.004 / 0.22), color(display-p3 1 0.6 0 / 0.118));
+      --radix-amber-a4: light-dark(color(display-p3 0.969 0.82 0.004 / 0.35), color(display-p3 1 0.557 0 / 0.185));
+      --radix-amber-a5: light-dark(color(display-p3 0.933 0.796 0.004 / 0.475), color(display-p3 1 0.592 0 / 0.24));
+      --radix-amber-a6: light-dark(
+        color(display-p3 0.875 0.682 0.004 / 0.495),
+        color(display-p3 1 0.659 0.094 / 0.299)
+      );
+      --radix-amber-a7: light-dark(color(display-p3 0.804 0.573 0 / 0.557), color(display-p3 1 0.714 0.263 / 0.383));
+      --radix-amber-a8: light-dark(color(display-p3 0.788 0.502 0 / 0.699), color(display-p3 0.996 0.729 0.306 / 0.5));
+      --radix-amber-a9: light-dark(color(display-p3 1 0.686 0 / 0.742), color(display-p3 1 0.769 0.259));
+      --radix-amber-a10: light-dark(color(display-p3 0.945 0.643 0 / 0.726), color(display-p3 1 0.871 0.149));
+      --radix-amber-a11: light-dark(color(display-p3 0.64 0.4 0), color(display-p3 1 0.8 0.29));
+      --radix-amber-a12: light-dark(color(display-p3 0.294 0.208 0.145), color(display-p3 0.984 0.909 0.726));
+      --radix-green-1: light-dark(color(display-p3 0.986 0.996 0.989), color(display-p3 0.062 0.083 0.071));
+      --radix-green-2: light-dark(color(display-p3 0.963 0.983 0.967), color(display-p3 0.079 0.106 0.09));
+      --radix-green-3: light-dark(color(display-p3 0.913 0.964 0.925), color(display-p3 0.1 0.173 0.133));
+      --radix-green-4: light-dark(color(display-p3 0.859 0.94 0.879), color(display-p3 0.115 0.229 0.166));
+      --radix-green-5: light-dark(color(display-p3 0.796 0.907 0.826), color(display-p3 0.147 0.282 0.206));
+      --radix-green-6: light-dark(color(display-p3 0.718 0.863 0.761), color(display-p3 0.185 0.338 0.25));
+      --radix-green-7: light-dark(color(display-p3 0.61 0.801 0.675), color(display-p3 0.227 0.403 0.298));
+      --radix-green-8: light-dark(color(display-p3 0.451 0.715 0.559), color(display-p3 0.27 0.479 0.351));
+      --radix-green-9: light-dark(color(display-p3 0.332 0.634 0.442), color(display-p3 0.332 0.634 0.442));
+      --radix-green-10: light-dark(color(display-p3 0.308 0.595 0.417), color(display-p3 0.357 0.682 0.474));
+      --radix-green-11: light-dark(color(display-p3 0.19 0.5 0.32), color(display-p3 0.434 0.828 0.573));
+      --radix-green-12: light-dark(color(display-p3 0.132 0.228 0.18), color(display-p3 0.747 0.938 0.807));
+      --radix-green-a1: light-dark(
+        color(display-p3 0.024 0.757 0.267 / 0.016),
+        color(display-p3 0 0.992 0.298 / 0.017)
+      );
+      --radix-green-a2: light-dark(
+        color(display-p3 0.024 0.565 0.129 / 0.036),
+        color(display-p3 0.341 0.98 0.616 / 0.043)
+      );
+      --radix-green-a3: light-dark(
+        color(display-p3 0.012 0.596 0.145 / 0.087),
+        color(display-p3 0.376 0.996 0.655 / 0.114)
+      );
+      --radix-green-a4: light-dark(
+        color(display-p3 0.008 0.588 0.145 / 0.142),
+        color(display-p3 0.341 0.996 0.635 / 0.173)
+      );
+      --radix-green-a5: light-dark(
+        color(display-p3 0.004 0.541 0.157 / 0.204),
+        color(display-p3 0.408 1 0.678 / 0.232)
+      );
+      --radix-green-a6: light-dark(color(display-p3 0.004 0.518 0.157 / 0.283), color(display-p3 0.475 1 0.706 / 0.29));
+      --radix-green-a7: light-dark(
+        color(display-p3 0.004 0.486 0.165 / 0.389),
+        color(display-p3 0.514 1 0.706 / 0.362)
+      );
+      --radix-green-a8: light-dark(color(display-p3 0 0.478 0.2 / 0.55), color(display-p3 0.529 1 0.718 / 0.442));
+      --radix-green-a9: light-dark(color(display-p3 0 0.455 0.165 / 0.667), color(display-p3 0.502 0.996 0.682 / 0.61));
+      --radix-green-a10: light-dark(color(display-p3 0 0.416 0.153 / 0.691), color(display-p3 0.506 1 0.682 / 0.66));
+      --radix-green-a11: light-dark(color(display-p3 0.19 0.5 0.32), color(display-p3 0.434 0.828 0.573));
+      --radix-green-a12: light-dark(color(display-p3 0.132 0.228 0.18), color(display-p3 0.747 0.938 0.807));
+      --radix-teal-1: light-dark(color(display-p3 0.983 0.996 0.992), color(display-p3 0.059 0.083 0.079));
+      --radix-teal-2: light-dark(color(display-p3 0.958 0.983 0.976), color(display-p3 0.075 0.11 0.107));
+      --radix-teal-3: light-dark(color(display-p3 0.895 0.971 0.952), color(display-p3 0.087 0.175 0.165));
+      --radix-teal-4: light-dark(color(display-p3 0.831 0.949 0.92), color(display-p3 0.087 0.227 0.214));
+      --radix-teal-5: light-dark(color(display-p3 0.761 0.914 0.878), color(display-p3 0.12 0.277 0.261));
+      --radix-teal-6: light-dark(color(display-p3 0.682 0.864 0.825), color(display-p3 0.162 0.335 0.314));
+      --radix-teal-7: light-dark(color(display-p3 0.581 0.798 0.756), color(display-p3 0.205 0.406 0.379));
+      --radix-teal-8: light-dark(color(display-p3 0.433 0.716 0.671), color(display-p3 0.245 0.489 0.453));
+      --radix-teal-9: light-dark(color(display-p3 0.297 0.637 0.581), color(display-p3 0.297 0.637 0.581));
+      --radix-teal-10: light-dark(color(display-p3 0.275 0.599 0.542), color(display-p3 0.319 0.69 0.62));
+      --radix-teal-11: light-dark(color(display-p3 0.08 0.5 0.43), color(display-p3 0.388 0.835 0.719));
+      --radix-teal-12: light-dark(color(display-p3 0.11 0.235 0.219), color(display-p3 0.734 0.934 0.87));
+      --radix-teal-a1: light-dark(color(display-p3 0.024 0.757 0.514 / 0.016), color(display-p3 0 0.992 0.761 / 0.017));
+      --radix-teal-a2: light-dark(
+        color(display-p3 0.02 0.647 0.467 / 0.044),
+        color(display-p3 0.235 0.988 0.902 / 0.047)
+      );
+      --radix-teal-a3: light-dark(color(display-p3 0.004 0.741 0.557 / 0.106), color(display-p3 0.235 1 0.898 / 0.118));
+      --radix-teal-a4: light-dark(
+        color(display-p3 0.004 0.702 0.537 / 0.169),
+        color(display-p3 0.18 0.996 0.929 / 0.173)
+      );
+      --radix-teal-a5: light-dark(color(display-p3 0.004 0.643 0.494 / 0.24), color(display-p3 0.31 1 0.933 / 0.227));
+      --radix-teal-a6: light-dark(color(display-p3 0.004 0.569 0.447 / 0.318), color(display-p3 0.396 1 0.933 / 0.286));
+      --radix-teal-a7: light-dark(color(display-p3 0.004 0.518 0.424 / 0.42), color(display-p3 0.443 1 0.925 / 0.366));
+      --radix-teal-a8: light-dark(color(display-p3 0 0.506 0.424 / 0.569), color(display-p3 0.459 1 0.925 / 0.454));
+      --radix-teal-a9: light-dark(color(display-p3 0 0.482 0.404 / 0.702), color(display-p3 0.443 0.996 0.906 / 0.61));
+      --radix-teal-a10: light-dark(color(display-p3 0 0.451 0.369 / 0.726), color(display-p3 0.439 0.996 0.89 / 0.669));
+      --radix-teal-a11: light-dark(color(display-p3 0.08 0.5 0.43), color(display-p3 0.388 0.835 0.719));
+      --radix-teal-a12: light-dark(color(display-p3 0.11 0.235 0.219), color(display-p3 0.734 0.934 0.87));
+      --radix-blue-1: light-dark(color(display-p3 0.986 0.992 0.999), color(display-p3 0.057 0.081 0.122));
+      --radix-blue-2: light-dark(color(display-p3 0.96 0.979 0.998), color(display-p3 0.072 0.098 0.147));
+      --radix-blue-3: light-dark(color(display-p3 0.912 0.956 0.991), color(display-p3 0.078 0.154 0.27));
+      --radix-blue-4: light-dark(color(display-p3 0.853 0.932 1), color(display-p3 0.033 0.197 0.37));
+      --radix-blue-5: light-dark(color(display-p3 0.788 0.894 0.998), color(display-p3 0.08 0.245 0.441));
+      --radix-blue-6: light-dark(color(display-p3 0.709 0.843 0.976), color(display-p3 0.14 0.298 0.511));
+      --radix-blue-7: light-dark(color(display-p3 0.606 0.777 0.947), color(display-p3 0.195 0.361 0.6));
+      --radix-blue-8: light-dark(color(display-p3 0.451 0.688 0.917), color(display-p3 0.239 0.434 0.72));
+      --radix-blue-9: light-dark(color(display-p3 0.247 0.556 0.969), color(display-p3 0.247 0.556 0.969));
+      --radix-blue-10: light-dark(color(display-p3 0.234 0.523 0.912), color(display-p3 0.344 0.612 0.973));
+      --radix-blue-11: light-dark(color(display-p3 0.15 0.44 0.84), color(display-p3 0.49 0.72 1));
+      --radix-blue-12: light-dark(color(display-p3 0.102 0.193 0.379), color(display-p3 0.788 0.898 0.99));
+      --radix-blue-a1: light-dark(color(display-p3 0.024 0.514 1 / 0.016), color(display-p3 0 0.333 1 / 0.059));
+      --radix-blue-a2: light-dark(
+        color(display-p3 0.024 0.514 0.906 / 0.04),
+        color(display-p3 0.114 0.435 0.988 / 0.085)
+      );
+      --radix-blue-a3: light-dark(color(display-p3 0.012 0.506 0.914 / 0.087), color(display-p3 0.122 0.463 1 / 0.219));
+      --radix-blue-a4: light-dark(color(display-p3 0.008 0.545 1 / 0.146), color(display-p3 0 0.467 1 / 0.324));
+      --radix-blue-a5: light-dark(color(display-p3 0.004 0.502 0.984 / 0.212), color(display-p3 0.098 0.51 1 / 0.4));
+      --radix-blue-a6: light-dark(color(display-p3 0.004 0.463 0.922 / 0.291), color(display-p3 0.224 0.557 1 / 0.475));
+      --radix-blue-a7: light-dark(color(display-p3 0.004 0.431 0.863 / 0.393), color(display-p3 0.294 0.584 1 / 0.572));
+      --radix-blue-a8: light-dark(color(display-p3 0 0.427 0.851 / 0.55), color(display-p3 0.314 0.592 1 / 0.702));
+      --radix-blue-a9: light-dark(color(display-p3 0 0.412 0.961 / 0.753), color(display-p3 0.251 0.573 0.996 / 0.967));
+      --radix-blue-a10: light-dark(color(display-p3 0 0.376 0.886 / 0.765), color(display-p3 0.357 0.631 1 / 0.971));
+      --radix-blue-a11: light-dark(color(display-p3 0.15 0.44 0.84), color(display-p3 0.49 0.72 1));
+      --radix-blue-a12: light-dark(color(display-p3 0.102 0.193 0.379), color(display-p3 0.788 0.898 0.99));
+      --radix-purple-1: light-dark(color(display-p3 0.995 0.988 0.996), color(display-p3 0.09 0.068 0.103));
+      --radix-purple-2: light-dark(color(display-p3 0.983 0.971 0.993), color(display-p3 0.113 0.082 0.134));
+      --radix-purple-3: light-dark(color(display-p3 0.963 0.931 0.989), color(display-p3 0.175 0.112 0.224));
+      --radix-purple-4: light-dark(color(display-p3 0.937 0.888 0.981), color(display-p3 0.224 0.137 0.297));
+      --radix-purple-5: light-dark(color(display-p3 0.904 0.837 0.966), color(display-p3 0.264 0.167 0.349));
+      --radix-purple-6: light-dark(color(display-p3 0.86 0.774 0.942), color(display-p3 0.311 0.208 0.406));
+      --radix-purple-7: light-dark(color(display-p3 0.799 0.69 0.91), color(display-p3 0.381 0.266 0.496));
+      --radix-purple-8: light-dark(color(display-p3 0.719 0.583 0.874), color(display-p3 0.49 0.349 0.649));
+      --radix-purple-9: light-dark(color(display-p3 0.523 0.318 0.751), color(display-p3 0.523 0.318 0.751));
+      --radix-purple-10: light-dark(color(display-p3 0.483 0.289 0.7), color(display-p3 0.57 0.373 0.791));
+      --radix-purple-11: light-dark(color(display-p3 0.473 0.281 0.687), color(display-p3 0.8 0.62 1));
+      --radix-purple-12: light-dark(color(display-p3 0.234 0.132 0.363), color(display-p3 0.913 0.854 0.971));
+      --radix-purple-a1: light-dark(
+        color(display-p3 0.675 0.024 0.675 / 0.012),
+        color(display-p3 0.686 0.071 0.996 / 0.038)
+      );
+      --radix-purple-a2: light-dark(
+        color(display-p3 0.443 0.024 0.722 / 0.028),
+        color(display-p3 0.722 0.286 0.996 / 0.072)
+      );
+      --radix-purple-a3: light-dark(
+        color(display-p3 0.506 0.008 0.835 / 0.071),
+        color(display-p3 0.718 0.349 0.996 / 0.169)
+      );
+      --radix-purple-a4: light-dark(
+        color(display-p3 0.451 0.004 0.831 / 0.114),
+        color(display-p3 0.702 0.353 1 / 0.248)
+      );
+      --radix-purple-a5: light-dark(
+        color(display-p3 0.431 0.004 0.788 / 0.165),
+        color(display-p3 0.718 0.404 1 / 0.303)
+      );
+      --radix-purple-a6: light-dark(
+        color(display-p3 0.384 0.004 0.745 / 0.228),
+        color(display-p3 0.733 0.455 1 / 0.366)
+      );
+      --radix-purple-a7: light-dark(color(display-p3 0.357 0.004 0.71 / 0.31), color(display-p3 0.753 0.506 1 / 0.458));
+      --radix-purple-a8: light-dark(
+        color(display-p3 0.322 0.004 0.702 / 0.416),
+        color(display-p3 0.749 0.522 1 / 0.622)
+      );
+      --radix-purple-a9: light-dark(color(display-p3 0.298 0 0.639 / 0.683), color(display-p3 0.686 0.408 1 / 0.736));
+      --radix-purple-a10: light-dark(color(display-p3 0.271 0 0.58 / 0.71), color(display-p3 0.71 0.459 1 / 0.778));
+      --radix-purple-a11: light-dark(color(display-p3 0.473 0.281 0.687), color(display-p3 0.8 0.62 1));
+      --radix-purple-a12: light-dark(color(display-p3 0.234 0.132 0.363), color(display-p3 0.913 0.854 0.971));
+    }
+  }
+}

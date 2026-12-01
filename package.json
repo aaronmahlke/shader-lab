@@ -29,6 +29,7 @@
     "typescript": "^5.9.3"
   },
   "trustedDependencies": [
-    "electron"
+    "electron",
+    "gl"
   ]
 }

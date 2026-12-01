@@ -2,20 +2,14 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import glsl from "vite-plugin-glsl";
+import tailwindcss from "@tailwindcss/vite";
 import { twSourcesPlugin } from "./build/tw-sources-plugin";
 
 const coreSrc = resolve(dirname(fileURLToPath(import.meta.url)), "../../packages/core/src");
 
-// Dokedu UI (tokens, Tailwind, fonts, d-* components) as a Nuxt layer.
-// Linked to the local checkout while we design; switch to the pinned git
-// dependency later: "@dokedu/ui": "github:dokedu/ui#<tag>" + extends: ["@dokedu/ui"].
-const dokeduUi = process.env.DOKEDU_UI ?? resolve(dirname(fileURLToPath(import.meta.url)), "../../../../dokedu/ui");
 const appDir = dirname(fileURLToPath(import.meta.url));
 
 export default defineNuxtConfig({
-  extends: [dokeduUi],
-  // We import the kit's CSS ourselves so app tokens share one Tailwind pass.
-  dokeduUi: { css: false },
   devtools: { enabled: false },
   css: ["~/assets/css/app.css"],
   compatibilityDate: "latest",
@@ -41,11 +35,12 @@ export default defineNuxtConfig({
   },
   vite: {
     plugins: [
+      tailwindcss(),
       glsl(),
       // Tailwind sources for project components (compiled in the browser).
       twSourcesPlugin({
         entry: resolve(appDir, "app/assets/css/app.css"),
-        aliases: { "#dokedu-ui-css": resolve(appDir, ".nuxt/dokedu-ui.css") },
+        aliases: {},
       }),
     ],
     resolve: {
@@ -55,7 +50,7 @@ export default defineNuxtConfig({
       },
     },
     optimizeDeps: {
-      include: ["@heroicons/vue/16/solid"],
+      include: ["@heroicons/vue/16/solid", "reka-ui"],
       exclude: ["@shader-lab/core", "@shader-lab/core/server"],
     },
     ssr: {
@@ -87,7 +82,8 @@ export default defineNuxtConfig({
       ],
     },
   },
-  modules: ["nuxt-auth-utils"],
+  // Tailwind (vite plugin below), fonts and VueUse were the Dokedu UI layer's; Shader Lab sets them up itself now.
+  modules: ["nuxt-auth-utils", "@vueuse/nuxt", "@nuxt/fonts"],
   runtimeConfig: {
     oauth: {
       google: {
