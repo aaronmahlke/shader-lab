@@ -91,6 +91,21 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
     return changes;
   };
   const timingOf = (l: LayerInstance) => [l.timing?.in ?? 0, l.timing?.out ?? duration] as const;
+  /** Effects: base vs edited (keys at `t0`-relative times, like every param). */
+  const keysIn = (m: Map<string, PropertyTrack>, t0: number): KeysFor => (id, p) => {
+    const t = m.get(`${id}\u0000${p}`);
+    return t?.keys.length && t.enabled !== false ? toKeys(t.keys, t0) : undefined;
+  };
+  const fxChanged = (id: string, b: LayerInstance, e: LayerInstance, t0: number) => {
+    const eb = fxOf(b, keysIn(bT, t0)), ee = fxOf(e, keysIn(eT, t0));
+    return same(eb, ee) ? null : { value: ee };
+  };
+  const effectsField = (src: Layer, id: string, b: LayerInstance, e: LayerInstance, t0: number) => {
+    const ch = fxChanged(id, b, e, t0);
+    if (!ch) return;
+    if (ch.value) src.effects = ch.value;
+    else delete src.effects;
+  };
   const mergeParams = (target: { params?: Record<string, unknown> }, ch: Record<string, unknown>) => {
     if (!Object.keys(ch).length) return;
     target.params = { ...(target.params ?? {}), ...ch };
@@ -149,6 +164,7 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
       if (origin.kind === "camera" && base.shots.length) for (const k of ["zoom", "panX", "panY"]) if (ch[k] !== undefined) (cameraDirty = true), delete ch[k];
       mergeParams(src, ch);
       layerFields(src, b, e, duration, 0);
+      effectsField(src, id, b, e, 0);
       continue;
     }
     if (origin.kind === "shot") {
@@ -166,6 +182,8 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
         o.params = { ...(o.params ?? {}), ...ch };
       }
       if (e.enabled !== b.enabled) override(s, key).enabled = e.enabled;
+      const fx = fxChanged(id, b, e, inSub(id) ? 0 : p.start);
+      if (fx) override(s, key).effects = fx.value ?? [];
       if (key !== "content" && key !== "inner") {
         const [ea, eb] = timingOf(e), [ba, bb] = timingOf(b);
         const t0 = inSub(id) ? 0 : p.start;
@@ -188,6 +206,7 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
       mergeParams(s.layers![li]!, paramChanges(id, inSub(id) ? 0 : p.start));
       if (inSub(id)) layerFields(s.layers![li]!, b, e, p.end - p.start, 0);
       else layerFields(s.layers![li]!, b, e, p.end, p.start);
+      effectsField(s.layers![li]!, id, b, e, inSub(id) ? 0 : p.start);
       continue;
     }
     if (origin.kind === "clip") {
@@ -329,6 +348,19 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
 }
 
 /** Name, enabled, parent, in/out of a layer (times relative to `t0` inside a shot). */
+/** A layer's effects as the scene writes them (picture effects, or audio effects on audio layers); keyed params stay in the layer's params (fx:<id>:<param>). */
+type KeysFor = (layerId: string, param: string) => unknown;
+/** A layer's effects as the scene writes them (picture, or audio on audio layers); keyed params as keyframes in the effect. */
+function fxOf(l: LayerInstance, keysFor: KeysFor): Layer["effects"] {
+  const list = (l.type === "audio" ? l.audioEffects : l.effects) as { id: string; type: string; enabled?: boolean; params: Record<string, number> }[] | undefined;
+  if (!list?.length) return undefined;
+  return list.map((fx) => {
+    const params: Record<string, unknown> = {};
+    for (const [p, v] of Object.entries(fx.params)) params[p] = keysFor(l.id, `fx:${fx.id}:${p}`) ?? v;
+    return { id: fx.id, type: fx.type, ...(fx.enabled === false ? { enabled: false } : {}), params } as NonNullable<Layer["effects"]>[number];
+  });
+}
+
 function layerFields(src: Layer, b: LayerInstance, e: LayerInstance, end: number, t0: number) {
   if (e.name !== b.name) src.name = e.name;
   if (e.enabled !== b.enabled) e.enabled ? delete src.enabled : (src.enabled = false);

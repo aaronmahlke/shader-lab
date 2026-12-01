@@ -56,7 +56,7 @@ export type LayerTiming = {
 };
 
 /** One effect on a layer: params animate as `fx:<id>:<param>`. */
-export type LayerEffect = { id: string; type: string; enabled?: boolean; values: Record<string, unknown> };
+export type LayerEffect = { id: string; type: string; enabled?: boolean; params: Record<string, number> };
 
 export type LayerInstance = {
   id: string;

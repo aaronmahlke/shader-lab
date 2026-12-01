@@ -57,7 +57,7 @@ export const Layer = z
     is3D: z.boolean().optional(),
     motionBlur: z.boolean().optional(),
     params: z.record(z.string(), Param).optional().describe("Every parameter of the layer type (and the transform: layerPositionX, layerScale, layerOpacity, …)."),
-    effects: z.array(AudioEffect).optional(),
+    effects: z.array(AudioEffect).optional().describe("Effects: audio layers → audio effects (filter, eq, …); picture layers → picture effects (gaussianBlur, …). Params can be keyframed."),
   })
   .strict();
 
@@ -91,6 +91,7 @@ export const Override = z
     out: Time.optional(),
     parent: Id.optional(),
     params: z.record(z.string(), Param).optional(),
+    effects: z.array(AudioEffect).optional().describe("The layer's effects (replaces the generated ones)."),
     removed: z.boolean().optional(),
   })
   .strict()

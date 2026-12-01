@@ -98,6 +98,26 @@ describe("writeBack", () => {
     });
     expect(r.scene.score!.map((t) => [t.id, t.clips.map((x) => x.id)])).toEqual([["whoosh", []], ["trk-new", ["w1"]]]);
   });
+  test("picture effect on a free layer → layer.effects; expands back; stable", () => {
+    const r = edit((c) => (L(c, "bg").effects = [{ id: "b1", type: "gaussianBlur", params: { radius: 12 } }]));
+    expect(r.scene.layers.find((l) => l.id === "bg")!.effects).toEqual([{ id: "b1", type: "gaussianBlur", params: { radius: 12 } }]);
+    const x = expandScene(r.scene);
+    expect(L(x.comp, "bg").effects).toEqual([{ id: "b1", type: "gaussianBlur", enabled: true, params: { radius: 12 } }]);
+    expect(writeBack(r.scene, x.comp, {}, x.subcomps).changed).toBe(false);
+  });
+  test("effect on a shot's content (inside the precomp) → override.inner.effects; keyed radius → fx param keys", () => {
+    const r = edit((_c, subs) => {
+      const content = L(subs["shot-claim"], "content");
+      content.effects = [{ id: "b1", type: "gaussianBlur", params: { radius: 30 } }];
+      subs["shot-claim"]!.tracks!.push({ layerId: "content", paramName: "fx:b1:radius", enabled: true, keys: [{ time: 0, value: 30 }, { time: 0.5, value: 0 }] });
+    });
+    const o = r.scene.shots[2]!.override!.inner!;
+    expect(o.effects).toEqual([{ id: "b1", type: "gaussianBlur", params: { radius: { keys: [[0, 30], [0.5, 0]] } } }]);
+    const x = expandScene(r.scene);
+    expect(L(x.subcomps["shot-claim"], "content").effects[0].params.radius).toBe(30);
+    expect(T(x.subcomps["shot-claim"], "content", "fx:b1:radius").keys.map((k: any) => k.value)).toEqual([30, 0]);
+    expect(writeBack(r.scene, x.comp, {}, x.subcomps).changed).toBe(false);
+  });
   test("round trip is stable", () => {
     const r1 = edit((c) => (L(c, "grain").values.grainIntensity = 0.03));
     const x2 = expandScene(r1.scene);

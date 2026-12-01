@@ -11,6 +11,7 @@ import type {
 } from "@shader-lab/core";
 import {
   LAYER_TEMPLATES,
+  LAYER_EFFECTS,
   DEFAULT_COMPOSITION_SETTINGS,
   UNIVERSAL_LAYER_UNIFORMS,
   drivingCameraIdFor,
@@ -1863,6 +1864,31 @@ function onMoveClips(ids: string[], trackId: string | null) {
   overwriteBy(ids, false);
   history.record();
 }
+// ---- picture effects: the Effects list adds to layers (drag onto a layer, or double-click = the selected ones)
+const effectsOpen = ref(false);
+const selectedIdsForEffects = () => [...(selectedLayerIds.value.size ? selectedLayerIds.value : selectedLayerId.value ? [selectedLayerId.value] : [])];
+function addEffect(layerIds: string[], type: string) {
+  const def = LAYER_EFFECTS[type];
+  if (!def) return;
+  let added = 0;
+  for (const l of layers.value) {
+    if (!layerIds.includes(l.id) || l.type === "audio") continue;
+    const id = `${type}-${Math.random().toString(36).slice(2, 7)}`;
+    l.effects = [...(l.effects ?? []), { id, type, params: Object.fromEntries(def.params.map((p) => [p.name, p.default])) }];
+    added++;
+  }
+  if (added) history.record();
+}
+function onEffectDragOver(e: DragEvent) {
+  if (e.dataTransfer?.types.includes("application/x-effect")) e.preventDefault();
+}
+/** Dropped on the inspector / viewer: the selected layers get it. */
+function onEffectDrop(e: DragEvent, layerId: string | null) {
+  const type = e.dataTransfer?.getData("application/x-effect");
+  if (!type) return;
+  e.preventDefault();
+  addEffect(layerId ? [layerId] : selectedIdsForEffects(), type);
+}
 /** Sound mode's time selection (Ableton): across tracks, ⌘E / ⌫ / ⌘D act on it. */
 const timeSelection = ref<{ t0: number; t1: number; tracks: string[] } | null>(null);
 watch(soundsOpen, (on) => {
@@ -2274,8 +2300,17 @@ function paramValue(layerId: string, paramName: string, fallback: number): numbe
   const layer = layers.value.find((l) => l.id === layerId);
   if (!layer) return fallback;
   const track = findPropertyTrack(tracks.value, layerId, paramName);
-  const base = (layer.values[paramName] as number) ?? fallback;
+  const base = effectParamBase(layer, paramName) ?? (layer.values[paramName] as number) ?? fallback;
   return evaluatePropertyTrack(track, currentTime.value, base);
+}
+/** `fx:<effect id>:<param>`: the effect's own value (picture effects keyframe like any param). */
+function effectParamBase(layer: LayerInstance, paramName: string): number | undefined {
+  const m = /^fx:(.+):([^:]+)$/.exec(paramName);
+  if (!m) return undefined;
+  const fx = layer.effects?.find((e) => e.id === m[1]);
+  const v = fx?.params?.[m[2]!];
+  if (typeof v === "number") return v;
+  return fx ? LAYER_EFFECTS[fx.type]?.params.find((p) => p.name === m[2])?.default : undefined;
 }
 
 /** Params an edit applies to: all position axes while Position is linked (AE). */
@@ -2285,6 +2320,8 @@ function linkedParamsFor(layerId: string, paramName: string): string[] {
 
 function paramFallback(layerId: string, paramName: string): number {
   const layer = layers.value.find((l) => l.id === layerId);
+  const fxBase = layer ? effectParamBase(layer, paramName) : undefined;
+  if (fxBase !== undefined) return fxBase;
   const def = layer ? findLayerParamDef(layer, paramName) : undefined;
   return (def?.default as number) ?? 0;
 }
@@ -3668,6 +3705,8 @@ registerKeyboard({
           class="min-w-0 flex-1 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
           :class="previewing ? 'fixed inset-0 z-[100] bg-black' : 'relative'"
           @click="previewing && stopPreview()"
+          @dragover="onEffectDragOver"
+          @drop="onEffectDrop($event, null)"
         >
         <ClientOnly>
           <div class="size-full min-h-0 select-none">
@@ -3890,6 +3929,15 @@ registerKeyboard({
               </StudioButton>
               <StudioButton
                 variant="ghost"
+                :active="effectsOpen"
+                class="!h-[16px]"
+                title="Effects: drag onto a layer, or double-click to add to the selected layers"
+                @click="effectsOpen = !effectsOpen"
+              >
+                <StudioIcon name="shape" /> Effects
+              </StudioButton>
+              <StudioButton
+                variant="ghost"
                 :active="mixerOpen"
                 class="!h-[16px]"
                 title="Mixer (channel strips, meters)"
@@ -3938,9 +3986,15 @@ registerKeyboard({
           <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" v-model:lanes="soundLanes" @place="(id: string) => onDropClip(selectedLayer?.track ?? null, currentTime, id)" @solo="onSoloSelectedTrack" :session-id="soundsSession ?? undefined" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
         </aside>
 
+        <aside v-if="effectsOpen && !previewing" class="w-[240px] shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]">
+          <EditorEffectsBrowser @apply="(t: string) => addEffect(selectedIdsForEffects(), t)" @close="effectsOpen = false" />
+        </aside>
+
         <aside
           v-show="!previewing"
           class="flex w-editor-panel shrink-0 flex-col overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
+          @dragover="onEffectDragOver"
+          @drop="onEffectDrop($event, null)"
         >
           <EditorEasingPanel
             v-if="selectedKeyframes.length > 0"
@@ -4045,6 +4099,7 @@ registerKeyboard({
             @drop-clip="onDropClip"
             @update-track="onUpdateTrack"
             @move-clips="onMoveClips"
+            @drop-effect="(id: string, t: string) => addEffect([id], t)"
             @clips-placed="(ids: string[]) => overwriteBy(ids)"
             @swap-clip-sound="onSwapClipSound"
             @focus-track="(id: string) => (focusedTrackId = id)"

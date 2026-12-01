@@ -35,7 +35,7 @@ import {
   ViewfinderCircleIcon,
   CursorArrowRaysIcon,
 } from "@heroicons/vue/16/solid";
-import { onClickOutside, useEventListener } from "@vueuse/core";
+import { onClickOutside, useEventListener, useResizeObserver } from "@vueuse/core";
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from "reka-ui";
 import { newComment, type CompComment } from "#shared/editor/comments";
 import {
@@ -175,6 +175,8 @@ type Emits = {
   "swap-clip-sound": [clipId: string, soundId: string];
   /** A track header was clicked (the selected track, also when it has no clips). */
   "focus-track": [trackId: string];
+  /** An effect from the Effects list dropped on a layer (row or bar). */
+  "drop-effect": [layerId: string, type: string];
   /** The Picture row's chevron: back to picture mode. */
   "toggle-sound-mode": [];
   /** Scoring mode: change a track (mute, solo, name…). */
@@ -366,6 +368,9 @@ watch(
 );
 
 const timelineWidth = computed(() => settings.duration * pxPerSecond.value);
+/** Lanes fill the visible width when zoomed out (Ableton): the part past the comp end is dimmed, not missing. */
+const viewportWidth = ref(0);
+const laneWidth = computed(() => Math.max(timelineWidth.value, viewportWidth.value));
 const playheadX = computed(() => timeToX(currentTime.value));
 /** The ruler triangle: the start marker (falls back to the playhead). */
 const markerX = computed(() => timeToX(startMarker ?? currentTime.value));
@@ -569,6 +574,7 @@ function onTimelineWheel(e: WheelEvent) {
 }
 
 const bodyScrollRef = ref<HTMLElement | null>(null);
+useResizeObserver(bodyScrollRef, (entries) => (viewportWidth.value = entries[0]?.contentRect.width ?? 0));
 const rulerScrollRef = ref<HTMLElement | null>(null);
 const labelsScrollRef = ref<HTMLElement | null>(null);
 const tracksContentRef = ref<HTMLElement | null>(null);
@@ -638,6 +644,22 @@ const audioTracks = computed(() => settings.audioTracks ?? []);
 const audioTrackIds = computed(() => new Set(audioTracks.value.map((t) => t.id)));
 /** Sound tracks show in every view (one world): one row per track with its clips, compact outside scoring. */
 const trackRows = computed(() => audioTracks.value.length > 0);
+/** Effects list drag: the layer row / bar under it lights up; a drop adds the effect to that layer. */
+const effectDropId = ref<string | null>(null);
+function onEffectOver(e: DragEvent, layerId: string) {
+  if (!e.dataTransfer?.types.includes("application/x-effect")) return;
+  e.preventDefault();
+  e.stopPropagation();
+  effectDropId.value = layerId;
+}
+function onEffectDropOn(e: DragEvent, layerId: string) {
+  const type = e.dataTransfer?.getData("application/x-effect");
+  if (!type) return;
+  e.preventDefault();
+  e.stopPropagation();
+  effectDropId.value = null;
+  emit("drop-effect", layerId, type);
+}
 /** Sound mode tracks are taller by default (waveforms), like Ableton's arrangement. */
 const SOUND_ROW_H = 56;
 const trackRowH = (t: { height?: number }) =>
@@ -3015,7 +3037,7 @@ function selectAllLayers() {
           @scroll="onRulerScroll"
           @pointerdown="onRulerPointerDown"
         >
-          <div class="relative h-full" :style="{ width: `${timelineWidth}px` }">
+          <div class="relative h-full" :style="{ width: `${laneWidth}px` }">
             <!-- RAM preview: rendered frames (AE's green bar), in the ruler so it never scrolls away. -->
             <div
               v-for="([a, b], i) in cachedRanges"
@@ -3172,6 +3194,9 @@ function selectAllLayers() {
               v-for="(layer, i) in layers"
               :key="layer.id"
               v-show="!soundMode && layerMatchesSearch(layer)"
+              @dragover="(e: DragEvent) => onEffectOver(e, layer.id)"
+              @dragleave="effectDropId === layer.id && (effectDropId = null)"
+              @drop="(e: DragEvent) => onEffectDropOn(e, layer.id)"
               class="layer-group relative"
               :class="[
                 !layer.enabled && 'opacity-50',
@@ -3589,7 +3614,7 @@ function selectAllLayers() {
           <div
             ref="tracksContentRef"
             class="relative min-h-full shrink-0 touch-none select-none"
-            :style="{ width: `${timelineWidth}px`, ...frameGridStyle }"
+            :style="{ width: `${laneWidth}px`, ...frameGridStyle }"
             @pointerdown="onTracksMarqueePointerDown"
           >
             <div class="min-h-full">
@@ -3638,9 +3663,12 @@ function selectAllLayers() {
               <div
                 v-for="layer in layers"
                 v-show="!soundMode && layerMatchesSearch(layer)"
+                @dragover="(e: DragEvent) => onEffectOver(e, layer.id)"
+                @dragleave="effectDropId === layer.id && (effectDropId = null)"
+                @drop="(e: DragEvent) => onEffectDropOn(e, layer.id)"
                 :key="`t-${layer.id}`"
                 class="layer-group"
-                :class="!layer.enabled && 'opacity-50'"
+                :class="[!layer.enabled && 'opacity-50', effectDropId === layer.id && 'outline outline-1 -outline-offset-1 outline-[var(--s-accent)]']"
               >
                 <div class="relative border-b border-[var(--s-frame)] bg-[var(--s-inset)]" :style="{ height: `${rowHeight(layer)}px` }">
                   <div
@@ -3922,6 +3950,12 @@ function selectAllLayers() {
               :style="{ left: `${b.x}px` }"
             />
 
+            <!-- Past the comp end (zoomed out): the lanes go on, dimmed. -->
+            <div
+              v-if="laneWidth > timelineWidth"
+              class="pointer-events-none absolute -top-px bottom-0 z-[5] bg-black/35"
+              :style="{ left: `${timelineWidth}px`, width: `${laneWidth - timelineWidth}px` }"
+            />
             <!-- Drilled into a nested comp: dim what the parent does NOT show (Live-style). -->
             <template v-if="usedRange">
               <div

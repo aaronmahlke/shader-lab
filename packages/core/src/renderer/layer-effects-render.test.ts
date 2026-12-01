@@ -24,7 +24,7 @@ describe.skipIf(!GL_LOADABLE)("layer effects: Gaussian Blur", () => {
         type: "shape",
         enabled: true,
         values: { ...buildLayerValues("shape"), u_color: "#ffffff", shapeWidth: 0.5, shapeHeight: 0.5 },
-        ...(radius == null ? {} : { effects: [{ id: "b1", type: "gaussianBlur", values: { radius } }] }),
+        ...(radius == null ? {} : { effects: [{ id: "b1", type: "gaussianBlur", params: { radius } }] }),
       },
     ];
     const createGL = await loadHeadlessGl();

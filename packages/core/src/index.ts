@@ -109,6 +109,7 @@ export {
 export type { KeyframePasteItem } from "./animation/property-tracks";
 export { setKeyframesEasing } from "./animation/property-tracks";
 export { LAYER_EFFECTS, effectParamName, type EffectDef, type EffectParamDef } from "./compiler/layer-effects";
+export type { LayerEffect } from "./types/editor";
 export {
   cubicBezierProgress,
   evaluateCubicBezier,

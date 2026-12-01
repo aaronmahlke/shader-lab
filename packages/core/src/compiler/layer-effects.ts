@@ -27,7 +27,7 @@ export const effectParamName = (fx: LayerEffect, param: string) => `fx:${fx.id}:
 
 /** An effect's param at this frame (keys / LFOs through the modulation fn). */
 export function effectParam(layer: LayerInstance, fx: LayerEffect, def: EffectParamDef, modFn: ModulationFn | null): number {
-  const raw = fx.values?.[def.name];
+  const raw = fx.params?.[def.name];
   const base = typeof raw === "number" ? raw : def.default;
   return modFn ? modFn(layer.id, effectParamName(fx, def.name), base) : base;
 }

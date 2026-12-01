@@ -169,7 +169,7 @@ const THREED_DISPLAY_ORDER: LayerUniformDef[] = [
  * opacity only. object3d/light are always lit/emitting — no toggle for them.
  */
 export function universalUniformsFor(
-  layer: Pick<LayerInstance, "type"> & Partial<Pick<LayerInstance, "is3D">>,
+  layer: Pick<LayerInstance, "type"> & Partial<Pick<LayerInstance, "is3D" | "values">>,
 ): LayerUniformDef[] {
   const template = LAYER_TEMPLATES[layer.type];
   if (template?.category !== "generator") return [OPACITY_UNIFORM];
@@ -177,13 +177,16 @@ export function universalUniformsFor(
   if (layer.type === "effector") {
     return ["layerPositionX", "layerPositionY", "layerPositionZ"].map(findUniform);
   }
+  // Blur is an effect now (Gaussian Blur in the layer's effects); the old property only shows where it's still used.
+  const legacyBlur = Number((layer as { values?: Record<string, unknown> }).values?.layerBlur ?? 0) > 0;
+  const noBlur = (d: LayerUniformDef) => legacyBlur || d.name !== "layerBlur";
   if (isLayer3D(layer)) {
     if (ALWAYS_3D.has(layer.type)) {
-      return THREED_DISPLAY_ORDER.filter((def) => def.name !== "layerAcceptsLight" && def.name !== "layerFaces");
+      return THREED_DISPLAY_ORDER.filter((def) => def.name !== "layerAcceptsLight" && def.name !== "layerFaces" && noBlur(def));
     }
-    return THREED_DISPLAY_ORDER;
+    return THREED_DISPLAY_ORDER.filter(noBlur);
   }
-  return [...TRANSFORM_UNIFORMS, OPACITY_UNIFORM, BLUR_UNIFORM, BLEND_MODE_UNIFORM];
+  return legacyBlur ? [...TRANSFORM_UNIFORMS, OPACITY_UNIFORM, BLUR_UNIFORM, BLEND_MODE_UNIFORM] : [...TRANSFORM_UNIFORMS, OPACITY_UNIFORM, BLEND_MODE_UNIFORM];
 }
 
 /** Find a param def by name across the layer's template uniforms and the universal set. */

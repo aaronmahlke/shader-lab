@@ -20,6 +20,10 @@ import {
   isPropertyTrackActive,
   supports3D,
   universalUniformsFor,
+  isControlLayer,
+  LAYER_EFFECTS,
+  effectParamName,
+  type LayerEffect,
 } from "@shader-lab/core";
 import {
   layerBoundsInCompUv,
@@ -579,6 +583,28 @@ const mediaKind = computed<MediaUploadKind>(() =>
 /** Audio layers have no picture: no Transform / Appearance sections. */
 const isAudio = computed(() => layer.type === "audio");
 
+// ---- picture effects (layer.effects; params keyframe as fx:<id>:<param>)
+const PICTURE_EFFECT_DEFS = Object.entries(LAYER_EFFECTS).map(([type, d]) => ({ type, label: d.label, params: d.params }));
+/** Layers that draw something of their own (generators, precomps) take effects; adjustment / control layers don't. */
+const hasPictureEffects = computed(() => !isAudio.value && (LAYER_TEMPLATES[layer.type]?.category === "generator" || layer.type === "composition") && !isControlLayer(layer));
+function newPictureEffect(type: string): LayerEffect {
+  const def = LAYER_EFFECTS[type]!;
+  return { id: `${type}-${Math.random().toString(36).slice(2, 7)}`, type, params: Object.fromEntries(def.params.map((p) => [p.name, p.default])) };
+}
+function fxKeyState(fx: { id: string }, p: string): "off" | "animated" | "on" {
+  const name = effectParamName(fx as LayerEffect, p);
+  return isKeyedAtPlayhead(name) ? "on" : isTrackEnabled(name) ? "animated" : "off";
+}
+function fxAnimatedValue(fx: { id: string }, p: string, base: number): number {
+  const track = findPropertyTrack(tracks, layer.id, effectParamName(fx as LayerEffect, p));
+  return isPropertyTrackActive(track) ? evaluatePropertyTrack(track, currentTime, base) : base;
+}
+function fxToggleKey(fxId: string, p: string) {
+  const name = `fx:${fxId}:${p}`;
+  if (isTrackEnabled(name)) emit("toggle-keyframe", name);
+  else emit("toggle-stopwatch", name);
+}
+
 // Pointer: components pick one (same comp); cursor images pick a built-in graphic.
 const pointerOptions = computed(() =>
   (editorLayers?.value ?? [])
@@ -934,6 +960,20 @@ function isUniformVisible(def: LayerUniformDef): boolean {
     <EditorCompPropsFields v-if="layer.type === 'composition'" :layer="layer" />
 
     <EditorAudioSynthField v-if="layer.type === 'audio'" :layer="layer" />
+
+    <!-- Picture effects (AE's Effect Controls): the layer's own stack; drag more from the Effects list. -->
+    <EditorInspectorSection v-if="hasPictureEffects" title="Effects">
+      <EditorEffectsField
+        :model-value="(layer.effects ?? []) as LayerEffect[]"
+        :defs="PICTURE_EFFECT_DEFS"
+        :key-state="fxKeyState"
+        :animated-value="fxAnimatedValue"
+        :new-effect="newPictureEffect"
+        @update:model-value="layer.effects = $event.length ? ($event as LayerEffect[]) : undefined; history?.record()"
+        @toggle-key="(fx: { id: string }, p: string) => fxToggleKey(fx.id, p)"
+        @set-key="(fx: { id: string }, p: string, v: number) => emit('set-animated-value', effectParamName(fx as LayerEffect, p), v)"
+      />
+    </EditorInspectorSection>
 
     <EditorInspectorSection v-if="layer.type === 'audio' || (layer.type === 'composition' && compHasAudio)" title="Audio effects">
       <EditorAudioEffectsField
