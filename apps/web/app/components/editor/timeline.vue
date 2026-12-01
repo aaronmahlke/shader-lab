@@ -174,6 +174,10 @@ type Emits = {
   "drop-clip": [trackId: string | null, time: number, soundId: string];
   /** Clips dragged onto another track; null = a new track (the empty row below the tracks). */
   "move-clips": [clipIds: string[], trackId: string | null];
+  /** Clips placed by a drag (moved / trimmed): they overwrite what they cover on their track (Ableton). */
+  "clips-placed": [clipIds: string[]];
+  /** A library sound ⌥-dropped on a clip: same clip, new sound. */
+  "swap-clip-sound": [clipId: string, soundId: string];
   /** A track header was clicked (the selected track, also when it has no clips). */
   "focus-track": [trackId: string];
   /** Scoring mode: change a track (mute, solo, name…). */
@@ -696,6 +700,12 @@ function onTrackDrop(e: DragEvent, trackId: string | null) {
     return d * pxPerSecond.value <= 8 && (!b || d < b.d) ? { t: m.time, d } : b;
   }, null);
   if (near && snapping.value) time = near.t;
+  // ⌥ onto a clip: swap its sound (position, length, fades and volume stay).
+  if (e.altKey && trackId) {
+    const t = Math.max(0, x / pxPerSecond.value);
+    const hit = clipsOn(trackId).find((c) => layerInPoint(c) <= t && t <= layerOutPoint(c));
+    if (hit) return emit("swap-clip-sound", hit.id, id);
+  }
   emit("drop-clip", trackId, time, id);
 }
 
@@ -2672,12 +2682,12 @@ function onLayerBarPointerDown(layer: LayerInstance, mode: LayerBarDragMode, e: 
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
     if (dragging) history?.commitGesture();
+    const clipIds = movedLayers.filter((l) => l.track).map((l) => l.id);
     if (targetTrack) {
-      const ids = movedLayers.filter((l) => l.track).map((l) => l.id);
-      emit("move-clips", ids, targetTrack === "__new" ? null : targetTrack);
+      emit("move-clips", clipIds, targetTrack === "__new" ? null : targetTrack);
       targetTrack = null;
       trackDropKey.value = null;
-    }
+    } else if (dragging && clipIds.length) emit("clips-placed", clipIds);
   }
 
   window.addEventListener("pointermove", onMove);

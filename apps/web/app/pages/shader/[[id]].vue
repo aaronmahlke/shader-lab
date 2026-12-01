@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { overwriteClips } from "#shared/editor/clip-overwrite";
 import type {
   LayerInstance,
   LayerType,
@@ -1711,7 +1712,7 @@ async function onDropClip(trackId: string | null, time: number, soundId: string)
   layers.value = [...layers.value, { id, type: "audio", name: r.name, enabled: true, track: tid, timing: { in: time, out: Math.min(settings.value.duration, time + dur) }, values: { src: r.url, volume: 0 } } as LayerInstance];
   selectedLayerId.value = id;
   selectedLayerIds.value = new Set([id]);
-  history.record();
+  overwriteBy([id]);
 }
 // ---- single source: the scene file is the document. The server writes every save of this comp back into it
 // (scene documents: server/utils/scene-doc.ts); here only the event times (anchored clips follow them).
@@ -1857,6 +1858,31 @@ function onMoveClips(ids: string[], trackId: string | null) {
   }
   // In place (the same clip objects; a drag may still hold them).
   for (const l of layers.value) if (ids.includes(l.id) && l.track) l.track = tid;
+  overwriteBy(ids, false);
+  history.record();
+}
+/** Ableton's overwrite: placed clips cut away what they cover on their track (trim, split, remove). */
+function overwriteBy(ids: string[], record = true) {
+  const r = overwriteClips(layers.value, tracks.value, ids, settings.value.duration, () => `clip-${Math.random().toString(36).slice(2, 10)}`);
+  if (!r.removed.length && !r.added.length) {
+    if (record) history.record();
+    return;
+  }
+  layers.value = [...layers.value.filter((l) => !r.removed.includes(l.id)), ...r.added];
+  tracks.value = [...tracks.value.filter((t) => !r.removed.includes(t.layerId)), ...r.addedTracks];
+  if (r.removed.length) selectedLayerIds.value = new Set([...selectedLayerIds.value].filter((id) => !r.removed.includes(id)));
+  if (record) history.record();
+}
+/** ⌥-drop from the library onto a clip: the clip keeps its place, length (up to the new sound's), fades and volume. */
+async function onSwapClipSound(clipId: string, soundId: string) {
+  const r = await $fetch<{ url: string; name: string; duration: number | null }>("/api/sounds/import", { method: "POST", body: { projectId: projectId.value, id: soundId } }).catch(() => null);
+  const clip = layers.value.find((l) => l.id === clipId);
+  if (!r || !clip) return;
+  const a = clip.timing?.in ?? 0;
+  const b = clip.timing?.out ?? settings.value.duration;
+  clip.name = r.name;
+  clip.values = { ...clip.values, src: r.url, startOffset: 0 };
+  if (r.duration) clip.timing = { ...clip.timing, in: a, out: Math.min(b, a + r.duration) };
   history.record();
 }
 function onUpdateTrack(id: string, patch: Record<string, unknown>, exclusiveSolo = false) {
@@ -3917,6 +3943,8 @@ registerKeyboard({
             @drop-clip="onDropClip"
             @update-track="onUpdateTrack"
             @move-clips="onMoveClips"
+            @clips-placed="(ids: string[]) => overwriteBy(ids)"
+            @swap-clip-sound="onSwapClipSound"
             @focus-track="(id: string) => (focusedTrackId = id)"
             :focused-track="focusedTrackId"
             @select-sound-slot="(k: string) => soundsPanelRef?.selectByKey(k)"

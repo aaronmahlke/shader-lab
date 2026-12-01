@@ -216,6 +216,9 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
       if (!close(eb - ea, bb - ba)) c.dur = r4(eb - ea);
       const v = e.values, bv = b.values;
       const num = (k: string) => (typeof v[k] === "number" ? (v[k] as number) : 0);
+      // Sound swapped (⌥-drop from the library): same clip, new sound.
+      if (!same(v.src, bv.src)) c.sound = soundPathOf(String(v.src ?? ""));
+      if ((e.name ?? "") !== (b.name ?? "")) e.name ? (c.name = e.name) : delete c.name;
       if (!same(v.startOffset, bv.startOffset)) num("startOffset") ? (c.start = r4(num("startOffset"))) : delete c.start;
       if (!same(v.fadeIn, bv.fadeIn)) num("fadeIn") ? (c.fade_in = r4(num("fadeIn"))) : delete c.fade_in;
       if (!same(v.fadeOut, bv.fadeOut)) num("fadeOut") ? (c.fade_out = r4(num("fadeOut"))) : delete c.fade_out;
@@ -273,6 +276,12 @@ export function writeBack(scene: Scene, edited: CompositionConfig, ctx: ExpandCo
         dur: r4(b - a),
         ...(typeof v.volume === "number" && v.volume ? { volume: v.volume } : {}),
         ...(typeof v.startOffset === "number" && v.startOffset ? { start: r4(v.startOffset) } : {}),
+        // A piece of a split clip (overwrite) keeps the clip's sound settings.
+        ...(typeof v.fadeIn === "number" && v.fadeIn ? { fade_in: r4(v.fadeIn) } : {}),
+        ...(typeof v.fadeOut === "number" && v.fadeOut ? { fade_out: r4(v.fadeOut) } : {}),
+        ...(typeof v.pan === "number" && v.pan ? { pan: v.pan } : {}),
+        ...(typeof v.pitch === "number" && v.pitch ? { pitch: v.pitch } : {}),
+        ...(v.reverse ? { reverse: true } : {}),
       });
       continue;
     }
