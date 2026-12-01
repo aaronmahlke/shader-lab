@@ -34,8 +34,12 @@ Images (avatars, logos): copy into `assets/`, reference as `/api/media/local/<pr
    (status = which step `t` is in; build seconds = `floor((t - start) * rate)`; row slide = eased offset over 0.32 s).
 2. **Cues** for sound and sync: `useStageCues(() => [{ time: 1.65, name: "merged" }])`.
 3. **Framing targets**: mark parts the camera may frame with `data-frame="name"`.
-4. **Timing** lives in the component (props from scenes are not supported yet; use small wrappers for variants).
-5. Stage size 3840×2160; app UI usually renders at 1280×720 scaled ×3 inside it.
+4. **Timing** lives in the component. Content that differs per shot comes in as **props** (`"props": {…}` on the
+   shot): one component, many shots. Never copy a component to change a text, a scroll position or a crop.
+5. **Render the whole screen at its real layout size** (an app page at 1280 px wide, as tall as it is). No
+   `transform: scale()` blow-ups for sharpness (capture is zoom-aware: sharp at any zoom) and no scrolled or cropped
+   variants: each shot frames the part it shows with its camera (`frame` a `data-frame` target, or zoom / pan) or the
+   content's position / scale.
 6. Imports: `vue` (auto), `#shaderlab`, `@heroicons/vue/{16,20,24}/solid`, `@heroicons/vue/24/outline`, `@vueuse/core`,
    and other project components (relative paths). One `import` per line.
 

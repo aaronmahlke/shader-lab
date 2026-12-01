@@ -10,6 +10,8 @@ import { z } from "zod";
 import type { ExpandContext } from "./expand";
 import LAYER_TEMPLATES from "../../core/src/compiler/layer-templates";
 import { UNIVERSAL_LAYER_UNIFORMS } from "../../core/src/compiler/universal-uniforms";
+import { LAYER_EFFECTS } from "../../core/src/compiler/layer-effects";
+import { TEXT_ANIMATOR_PARAMS, TEXT_ANIMATOR_PRESETS } from "../../core/src/compiler/text-animators";
 import { Scene } from "./schema";
 
 type Comp = { id: string; name: string; file: string; [k: string]: unknown };
@@ -139,10 +141,19 @@ export function schemaReference(): string {
 export function layerReference(): string {
   const fmt = (u: { name: string; type: string; default: unknown; min?: number; max?: number; options?: { value: unknown }[]; keyframeable?: boolean }) =>
     `\u0060${u.name}\u0060 ${u.type}${u.min != null || u.max != null ? ` ${u.min ?? ""}…${u.max ?? ""}` : ""}${u.options ? ` (${u.options.map((o) => JSON.stringify(o.value)).join(" | ")})` : ""}, default ${JSON.stringify(u.default)?.slice(0, 40)}${u.keyframeable === false ? ", not keyframeable" : ""}`;
-  const out = ["Every layer also has the transform: " + UNIVERSAL_LAYER_UNIFORMS.map((u) => u.name).join(", ") + ".", ""];
+  const LEGACY = new Set(["layerBlur", "animProgress", "animStagger", "animOffsetY", "animFade", "animScaleFrom", "animRotation", "animOffsetX", "animBlur", "animStyle"]);
+  const out = ["Every layer also has the transform: " + UNIVERSAL_LAYER_UNIFORMS.filter((u) => !LEGACY.has(u.name)).map((u) => u.name).join(", ") + ".", ""];
+  // Effects and text animators (generated from the code, like the layer types).
+  out.push("## Effects (a layer's `effects`: [{ id, type, params }]; params keyframeable)");
+  for (const [type, d] of Object.entries(LAYER_EFFECTS)) out.push(`- \u0060${type}\u0060 ${d.label} (${d.group}): ${d.description} Params: ${d.params.map((p) => `\u0060${p.name}\u0060 ${p.min}…${p.max}, default ${p.default}`).join("; ")}`);
+  out.push("");
+  out.push("## Text animators (a text layer's `animators`: [{ id, type, params }]; key `progress` 0 → 1)");
+  out.push(`- presets (type): ${TEXT_ANIMATOR_PRESETS.map((p) => `\u0060${p.type}\u0060 ${p.label}`).join(", ")}`);
+  for (const p of TEXT_ANIMATOR_PARAMS) out.push(`- \u0060${p.name}\u0060 ${p.label}${p.options ? ` (${p.options.map((o) => `${o.value} ${o.label}`).join(" | ")})` : ` ${p.min ?? ""}…${p.max ?? ""}`}, default ${p.default}`);
+  out.push("");
   for (const [type, t] of Object.entries(LAYER_TEMPLATES as Record<string, { label: string; category: string; description: string; uniforms: Parameters<typeof fmt>[0][] }>)) {
     out.push(`## ${type} (${t.category}): ${t.description}`);
-    for (const u of t.uniforms) out.push(`- ${fmt(u)}`);
+    for (const u of t.uniforms) if (!LEGACY.has(u.name)) out.push(`- ${fmt(u)}`);
     out.push("");
   }
   return out.join("\n");

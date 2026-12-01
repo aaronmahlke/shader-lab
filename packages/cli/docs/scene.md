@@ -32,7 +32,7 @@ Rules:
   ],
   "shots": [
     { "id": "pr-wide", "name": "PR wide", "dur": 2, "ui": "PrPage", "camera": { "zoom": [1, 1.08], "ease": "linear" } },
-    { "id": "merge-box", "name": "Merge box", "dur": 2, "overlap": 0.5, "ui": "PrMerge",
+    { "id": "merge-box", "name": "Merge box", "dur": 2, "overlap": 0.5, "ui": "PrPage",
       "camera": { "frame": "merge", "size": "close" },
       "cursor": { "path": [[0.2, 0.1, 0.3], [1.0, 0.24, 0.31]], "click": 1.2 },
       "layers": [{ "id": "glow", "type": "noise", "params": { "layerOpacity": { "keys": [[0, 0], [0.4, 60, "out"]] } } }] },
@@ -56,6 +56,26 @@ where the shot sequence sits (default: right below the camera). Any layer type w
 backgrounds, text, images, video (`docs layers` lists every type with its params). Animate with keyframes; drift
 backgrounds with `modulation` (LFOs + links, as in the comp).
 
+## Effects and text animators
+**Effects** (AE's Effect Controls) are a layer's own stack, applied to its pixels in order (`docs layers` lists them
+under effects). Params can be keyframed like any param:
+
+    { "id": "title", "type": "text", "params": { "content": "Every pull request, live." },
+      "effects": [{ "id": "blur", "type": "gaussianBlur", "params": { "radius": { "keys": [[0, 24], [0.6, 0, "out"]] } } }] }
+
+Never fake blur, glow or shadows with extra layers; use the effect. The old `layerBlur` param is legacy.
+
+**Text animators** (AE's Animate ▸): a text layer is plain until it gets one. Each animator moves characters, words or
+lines (`by`: 0 chars, 1 words, 2 lines; `order`: 0 forward, 1 reverse, 2 from center, 3 random; `stagger` 0–0.95;
+`typewriter`: 1 pops units in) from a start state (`opacity` fade amount, `offsetY` rise px, `offsetX` slide px,
+`scale` from, `rotation` °, `blur` px) into place as `progress` goes 0 → 1. Key the progress; several animators stack.
+`type` names the preset it came from (fadeIn, rise, slide, scalePop, blurIn, words, lines, typewriter):
+
+    "animators": [{ "id": "in", "type": "words", "params": { "by": 1, "offsetY": 30, "stagger": 0.6,
+      "progress": { "keys": [[0, 0], [0.8, 1, "out"]] } } }]
+
+The old flat `anim*` text params still render but are legacy; use animators.
+
 ## Shots
 **One component per UI, never a copy per framing.** A component renders the whole screen at its real layout size
 (e.g. a full GitHub page 1280 px wide, no `transform: scale()`, no scrolled/cropped variants). Each shot frames the
@@ -73,9 +93,12 @@ the shot's precomp. For a move across cuts write `camera.keys` (`{ at, zoom, pan
 INTO the key): the scene camera, which films the shots (with their own cameras) like a camera filming screens. `cursor`, `transition` (whip-left/right/up/down over the previous shot's overlap), `scale`,
 `hold`. Extra layers inside a shot go in its `layers` (shot-relative times).
 
-**Overrides**: a shot generates layers (`content`, `cursor`, `pointer`, its `layers`). A change to one of them is stored
-on the shot: `"override": { "content": { "params": { "layerPositionX": 0.05 } } }` (Aaron's editor writes these; you
-can too). `"removed": true` hides a generated layer.
+**Overrides**: a shot generates layers. A change to one of them is stored on the shot:
+`"override": { "<key>": { "params": {…}, "effects": […], "animators": […], "enabled": false, "removed": true } }`.
+Keys: `content` = the shot's precomp layer in the scene (its transform, transitions, effects on the whole shot);
+`inner` = the UI / card inside the shot's precomp (its position, scale, props); `camera` = the shot's own camera
+(`zoom`, `panX`, `panY` keys, shot-relative); `cursor`, `pointer`, or the id of one of the shot's `layers`. Aaron's
+editor writes these; you can too. `"removed": true` hides a generated layer.
 
 ## Sound: let the tool measure
 
