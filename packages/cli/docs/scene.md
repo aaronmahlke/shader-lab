@@ -57,6 +57,11 @@ backgrounds, text, images, video (`docs layers` lists every type with its params
 backgrounds with `modulation` (LFOs + links, as in the comp).
 
 ## Shots
+**One component per UI, never a copy per framing.** A component renders the whole screen at its real layout size
+(e.g. a full GitHub page 1280 px wide, no `transform: scale()`, no scrolled/cropped variants). Each shot frames the
+part it shows with its camera (zoom / pan) or its content's position / scale; sharpness is automatic (the capture
+renders at what the frame needs, camera zoom included).
+
 **Every shot is a precomp** (like an AE precomp, on the shot's own clock): its content, its camera, its `layers`.
 In the editor, double-click a shot to open it. **A camera films its container**: a shot's camera films that shot, the
 scene's camera films the whole scene (shots included), so they nest. Two cameras in the same container at the same

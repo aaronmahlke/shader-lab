@@ -3635,8 +3635,9 @@ function selectAllLayers() {
                   class="absolute inset-y-[3px] cursor-default truncate rounded-[2px] px-[4px] text-[10px] leading-[22px]"
                   :class="selectedLayerIds.has(l.id) ? 'bg-[var(--s-fill)] text-[var(--s-bright)]' : 'bg-[var(--s-raise)] text-[var(--s-txt)]'"
                   :style="{ left: `${layerInPoint(l) * pxPerSecond}px`, width: `${Math.max(2, (layerOutPoint(l) - layerInPoint(l)) * pxPerSecond - 1)}px` }"
-                  :title="`${l.name ?? l.type} · ${layerInPoint(l).toFixed(2)}s – ${layerOutPoint(l).toFixed(2)}s`"
+                  :title="`${l.name ?? l.type} · ${layerInPoint(l).toFixed(2)}s – ${layerOutPoint(l).toFixed(2)}s${l.type === 'composition' ? ' · double-click to open the shot' : ''}`"
                   @pointerdown.stop="selectLayer(l.id, $event)"
+                  @dblclick.stop="l.type === 'composition' && onLayerRowDblClick(l, $event)"
                 >{{ l.name }}</div>
               </div>
               <div
