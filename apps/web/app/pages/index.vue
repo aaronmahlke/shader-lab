@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ProjectWithCompositions, ShaderDoc } from "#shared/types/project";
+import { DialogContent, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from "reka-ui";
 useHead({ title: "Shader Lab" });
 
 const { data: projects, refresh: refreshProjects } =
@@ -51,6 +52,100 @@ const visibleProjects = computed(() => {
   const list = projects.value ?? [];
   return q ? list.filter((p) => p.name.toLowerCase().includes(q)) : list;
 });
+
+// ---- Selection (Finder): click selects, ⇧ range, ⌘ toggle, marquee on empty space; double-click / Enter opens;
+// ⌫ deletes the selection (after a confirm).
+const selected = ref<Set<string>>(new Set());
+let anchor: string | null = null;
+function onSelect(id: string, e: MouseEvent) {
+  const ids = visibleProjects.value.map((p) => p.id);
+  if (e.shiftKey && anchor && ids.includes(anchor)) {
+    const [a, b] = [ids.indexOf(anchor), ids.indexOf(id)].sort((x, y) => x - y);
+    selected.value = new Set([...(e.metaKey || e.ctrlKey ? selected.value : []), ...ids.slice(a, b + 1)]);
+    return;
+  }
+  if (e.metaKey || e.ctrlKey) {
+    const next = new Set(selected.value);
+    next.has(id) ? next.delete(id) : next.add(id);
+    selected.value = next;
+  } else if (!selected.value.has(id) || e.button === 2) {
+    selected.value = new Set([id]);
+  }
+  anchor = id;
+}
+function openProject(p: ProjectWithCompositions) {
+  const comp = p.compositions[0];
+  if (comp) void navigateTo(`/shader/${comp.id}`);
+}
+
+const gridRef = ref<HTMLElement | null>(null);
+const marquee = ref<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+/** Drag on empty space: a box selects every tile it touches (⇧ / ⌘ add to the selection). */
+function onGridPointerDown(e: PointerEvent) {
+  if (e.button !== 0 || (e.target as HTMLElement).closest("[data-project-id]")) return;
+  const box = gridRef.value!.getBoundingClientRect();
+  const sx = e.clientX - box.left + gridRef.value!.scrollLeft, sy = e.clientY - box.top + gridRef.value!.scrollTop;
+  const base = e.shiftKey || e.metaKey || e.ctrlKey ? new Set(selected.value) : new Set<string>();
+  if (!base.size) selected.value = new Set();
+  let moved = false;
+  const move = (ev: PointerEvent) => {
+    const x = ev.clientX - box.left + gridRef.value!.scrollLeft, y = ev.clientY - box.top + gridRef.value!.scrollTop;
+    if (!moved && Math.hypot(x - sx, y - sy) < 4) return;
+    moved = true;
+    marquee.value = { x0: Math.min(sx, x), y0: Math.min(sy, y), x1: Math.max(sx, x), y1: Math.max(sy, y) };
+    const hit = new Set(base);
+    for (const el of gridRef.value!.querySelectorAll<HTMLElement>("[data-project-id]")) {
+      const r = el.getBoundingClientRect();
+      const l = r.left - box.left + gridRef.value!.scrollLeft, t = r.top - box.top + gridRef.value!.scrollTop;
+      if (l <= marquee.value.x1 && l + r.width >= marquee.value.x0 && t <= marquee.value.y1 && t + r.height >= marquee.value.y0) hit.add(el.dataset.projectId!);
+    }
+    selected.value = hit;
+  };
+  const up = () => {
+    window.removeEventListener("pointermove", move);
+    window.removeEventListener("pointerup", up);
+    marquee.value = null;
+  };
+  window.addEventListener("pointermove", move);
+  window.addEventListener("pointerup", up);
+}
+
+// Delete: always through a confirm (several at once); locally only the list entry goes, the folders stay.
+const confirmDelete = ref<string[] | null>(null);
+function askDelete(ids: string[]) {
+  if (ids.length) confirmDelete.value = ids;
+}
+const deleting = ref(false);
+async function doDelete() {
+  const ids = confirmDelete.value ?? [];
+  deleting.value = true;
+  try {
+    for (const id of ids) await $fetch(`/api/projects/${id}`, { method: "DELETE" });
+    selected.value = new Set();
+    await refreshProjects();
+  } finally {
+    deleting.value = false;
+    confirmDelete.value = null;
+  }
+}
+const deleteNames = computed(() => (confirmDelete.value ?? []).map((id) => projects.value?.find((p) => p.id === id)?.name ?? id));
+
+function onKey(e: KeyboardEvent) {
+  const el = e.target as HTMLElement | null;
+  if (el?.closest("input, textarea, [contenteditable]") || confirmDelete.value) return;
+  if ((e.key === "Backspace" || e.key === "Delete") && selected.value.size) {
+    e.preventDefault();
+    askDelete([...selected.value]);
+  } else if (e.key === "Enter" && selected.value.size === 1) {
+    const p = projects.value?.find((x) => selected.value.has(x.id));
+    if (p) openProject(p);
+  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "a") {
+    e.preventDefault();
+    selected.value = new Set(visibleProjects.value.map((p) => p.id));
+  } else if (e.key === "Escape") selected.value = new Set();
+}
+onMounted(() => window.addEventListener("keydown", onKey));
+onUnmounted(() => window.removeEventListener("keydown", onKey));
 
 // Desktop app: real folders (native pickers). Hosted: unchanged.
 const desktop = useDesktop();
@@ -161,6 +256,7 @@ function onDrop(e: DragEvent) {
       <div class="flex h-[var(--s-row)] shrink-0 items-center gap-[6px] bg-[var(--s-band)] pr-[2px] pl-[6px]">
         <span>Projects</span>
         <span v-if="!isEmpty" class="s-num text-[var(--s-dim)]">{{ projects?.length }}</span>
+        <span v-if="selected.size" class="text-[var(--s-dim)]">· {{ selected.size }} selected · ⌫ delete · ↵ open</span>
         <span class="flex-1" />
         <StudioInput v-if="!isEmpty" v-model="query" placeholder="Search" class="w-[180px]">
           <template #leading><StudioIcon name="search" /></template>
@@ -189,23 +285,56 @@ function onDrop(e: DragEvent) {
         <p v-if="isLocal" class="text-[var(--s-dim)]">or drop a project .zip here</p>
       </div>
 
-      <div v-else class="min-h-0 flex-1 overflow-y-auto p-[8px]">
+      <div v-else ref="gridRef" class="relative min-h-0 flex-1 overflow-y-auto p-[8px]" @pointerdown="onGridPointerDown">
         <div class="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-[8px]">
           <DashboardShaderCard
             v-for="project in visibleProjects"
             :key="project.id"
+            :project-id="project.id"
             :id="project.compositions[0]?.id ?? project.id"
             :name="project.name"
             :thumbnail-url="project.compositions[0]?.thumbnailUrl ?? null"
             :updated-at="project.updatedAt"
             :comp-count="project.compositions.length"
-            @delete="deleteProject(project.id)"
+            :selected="selected.has(project.id)"
+            :multi="selected.has(project.id) && selected.size > 1"
+            @select="(e: MouseEvent) => onSelect(project.id, e)"
+            @open="openProject(project)"
+            @delete="askDelete(selected.has(project.id) ? [...selected] : [project.id])"
             @duplicate="duplicateProject(project)"
             @rename="renameProject(project.id, $event)"
           />
         </div>
+        <div
+          v-if="marquee"
+          class="pointer-events-none absolute z-10 border border-[var(--s-select)]/80 bg-[var(--s-select)]/10"
+          :style="{ left: `${marquee.x0}px`, top: `${marquee.y0}px`, width: `${marquee.x1 - marquee.x0}px`, height: `${marquee.y1 - marquee.y0}px` }"
+        />
         <p v-if="!visibleProjects.length" class="py-[24px] text-center text-[var(--s-dim)]">No projects match “{{ query }}”.</p>
       </div>
     </main>
+
+    <DialogRoot :open="!!confirmDelete" @update:open="(v: boolean) => !v && (confirmDelete = null)">
+      <DialogPortal>
+        <DialogOverlay class="fixed inset-0 z-50 bg-black/50" />
+        <DialogContent
+          data-ui="studio"
+          class="fixed top-[20%] left-1/2 z-50 w-[360px] -translate-x-1/2 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)] shadow-[0_0_0_1px_var(--s-edge),0_12px_32px_#000b] outline-none"
+          @keydown.enter.capture.prevent="doDelete"
+        >
+          <div class="flex h-[var(--s-row)] items-center bg-[var(--s-band)] px-[6px]">
+            <DialogTitle class="flex-1 select-none">Delete {{ deleteNames.length === 1 ? "project" : `${deleteNames.length} projects` }}?</DialogTitle>
+          </div>
+          <div class="flex flex-col gap-[6px] p-[8px]">
+            <p class="max-h-[120px] overflow-y-auto text-[var(--s-bright)]">{{ deleteNames.join(", ") }}</p>
+            <p class="text-[var(--s-dim)]">{{ isLocal ? "They leave this list; their folders stay on disk." : "This can't be undone." }}</p>
+            <div class="flex justify-end gap-[3px]">
+              <StudioButton @click="confirmDelete = null">Cancel</StudioButton>
+              <StudioButton active :disabled="deleting" @click="doDelete">{{ isLocal ? "Remove" : "Delete" }}</StudioButton>
+            </div>
+          </div>
+        </DialogContent>
+      </DialogPortal>
+    </DialogRoot>
   </div>
 </template>

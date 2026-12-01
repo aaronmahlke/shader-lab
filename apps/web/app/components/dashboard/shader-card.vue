@@ -10,6 +10,12 @@ type CardData = {
 };
 
 type Props = {
+  /** In the page's selection. */
+  selected?: boolean;
+  /** Project id (the page's marquee finds tiles by it). */
+  projectId?: string;
+  /** Part of a multi-selection (menu acts on all of them). */
+  multi?: boolean;
   /** Composition id (the card links to /shader/<id> and lazy-loads its data). */
   id: string;
   name: string;
@@ -23,11 +29,15 @@ type Props = {
 
 type Emits = {
   delete: [];
+  /** Pressed (select it; the event carries ⇧ / ⌘). */
+  select: [e: MouseEvent];
+  /** Double-click / menu Open. */
+  open: [];
   duplicate: [];
   rename: [name: string];
 };
 
-const { id, name, thumbnailUrl, updatedAt, data, compCount } = defineProps<Props>();
+const { id, name, thumbnailUrl, updatedAt, data, compCount, selected = false, multi = false, projectId } = defineProps<Props>();
 const emit = defineEmits<Emits>();
 
 // --- Preview data (lazy) ---
@@ -258,9 +268,15 @@ const meta = computed(() => {
 
 <template>
   <UiContextMenu @close-auto-focus="onMenuCloseAutoFocus">
-    <NuxtLink
-      :to="`/shader/${id}`"
-      class="group flex cursor-default flex-col gap-[2px] rounded-[var(--s-r)] bg-[var(--s-band)] p-[2px] outline-none select-none hover:bg-[var(--s-raise)] focus-visible:shadow-[inset_0_0_0_1px_var(--s-ring)] data-[state=open]:bg-[var(--s-select)] data-[state=open]:text-[var(--s-select-txt)]"
+    <!-- Finder-style: click selects (⇧ range, ⌘ toggle), double-click opens. -->
+    <div
+      class="group flex cursor-default flex-col gap-[2px] rounded-[var(--s-r)] p-[2px] outline-none select-none data-[state=open]:bg-[var(--s-select)] data-[state=open]:text-[var(--s-select-txt)]"
+      :class="selected ? 'bg-[var(--s-select)] text-[var(--s-select-txt)]' : 'bg-[var(--s-band)] hover:bg-[var(--s-raise)]'"
+      :data-selected="selected || undefined"
+      :data-project-id="projectId"
+      @pointerdown.left="emit('select', $event)"
+      @contextmenu="!selected && emit('select', $event)"
+      @dblclick="emit('open')"
       @pointerenter="onPointerEnter"
       @pointerleave="onPointerLeave"
     >
@@ -306,6 +322,7 @@ const meta = computed(() => {
         <span
           v-else
           class="flex h-[var(--s-ctl)] items-center truncate text-[var(--s-bright)] group-data-[state=open]:text-[var(--s-select-txt)]"
+          :class="selected && '!text-[var(--s-select-txt)]'"
         >{{ name }}</span>
         <span class="flex items-center gap-[6px] text-[var(--s-dim)] group-data-[state=open]:text-[var(--s-select-txt)]/60">
           <span class="flex items-center gap-[3px]"><StudioIcon name="comp" />{{ meta }}</span>
@@ -313,14 +330,14 @@ const meta = computed(() => {
           <span class="s-num">{{ relativeTime }}</span>
         </span>
       </div>
-    </NuxtLink>
+    </div>
 
     <template #menu>
-      <UiContextMenuItem @click="navigateTo(`/shader/${id}`)">Open</UiContextMenuItem>
-      <UiContextMenuItem @click="startRename">Rename</UiContextMenuItem>
-      <UiContextMenuItem @click="emit('duplicate')">Duplicate</UiContextMenuItem>
+      <UiContextMenuItem @click="emit('open')">Open</UiContextMenuItem>
+      <UiContextMenuItem v-if="!multi" @click="startRename">Rename</UiContextMenuItem>
+      <UiContextMenuItem v-if="!multi" @click="emit('duplicate')">Duplicate</UiContextMenuItem>
       <UiContextMenuSeparator />
-      <UiContextMenuItem tone="danger" @click="emit('delete')">Delete</UiContextMenuItem>
+      <UiContextMenuItem tone="danger" @click="emit('delete')">{{ multi ? "Delete selected…" : "Delete…" }}</UiContextMenuItem>
     </template>
   </UiContextMenu>
 </template>
