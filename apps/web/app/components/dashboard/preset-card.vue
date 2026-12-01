@@ -17,12 +17,10 @@ const doc = cloneCompositionPreset(props.preset.id);
 <template>
   <button
     type="button"
-    class="group flex cursor-default flex-col gap-2.5 rounded-2xl p-1 text-left transition-colors duration-150 hover:bg-surface-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
+    class="group flex cursor-default flex-col gap-[2px] rounded-[var(--s-r)] bg-[var(--s-band)] p-[2px] text-left outline-none hover:bg-[var(--s-raise)] focus-visible:shadow-[inset_0_0_0_1px_var(--s-ring)]"
     @click="emit('select')"
   >
-    <div
-      class="relative aspect-video w-full overflow-hidden rounded-xl border border-edge bg-base-0 transition-colors duration-150 group-hover:border-white/[0.08]"
-    >
+    <div class="relative aspect-video w-full overflow-hidden rounded-[2px] bg-[var(--s-inset)] shadow-[inset_0_0_0_1px_var(--s-edge)]">
       <ClientOnly>
         <DashboardCompositionPreview
           :layers="doc.layers"
@@ -31,16 +29,14 @@ const doc = cloneCompositionPreset(props.preset.id);
           :active="active"
         />
         <template #fallback>
-          <div class="flex size-full items-center justify-center">
-            <span class="text-copy-sm text-tertiary">Loading…</span>
-          </div>
+          <div class="flex size-full items-center justify-center text-[var(--s-off)]">Loading…</div>
         </template>
       </ClientOnly>
     </div>
 
-    <div class="flex min-w-0 flex-col gap-0.5 px-1 pb-1">
-      <span class="text-copy-sm text-primary">{{ preset.name }}</span>
-      <span class="line-clamp-2 text-copy-sm text-tertiary">{{ preset.description }}</span>
+    <div class="flex min-w-0 flex-col px-[4px] pt-[1px] pb-[3px]">
+      <span class="text-[var(--s-bright)]">{{ preset.name }}</span>
+      <span class="line-clamp-2 text-[var(--s-dim)]">{{ preset.description }}</span>
     </div>
   </button>
 </template>

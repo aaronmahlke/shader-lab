@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { PopoverRoot, PopoverTrigger, PopoverContent, PopoverPortal } from "reka-ui";
-import { ArrowRightStartOnRectangleIcon } from "@heroicons/vue/16/solid";
 
 const { user, clear } = useUserSession();
 
@@ -13,37 +12,40 @@ async function logout() {
 <template>
   <PopoverRoot>
     <PopoverTrigger as-child>
-      <button class="flex size-8 items-center justify-center overflow-hidden rounded-full bg-surface-1 transition-opacity duration-150 hover:opacity-80">
+      <button
+        type="button"
+        class="flex size-[18px] cursor-default items-center justify-center overflow-hidden rounded-[var(--s-r-ctl)] bg-[var(--s-tile)] text-[var(--s-txt)] outline-none hover:bg-[var(--s-hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--s-ring)]"
+        :aria-label="user?.username ? `Account: ${user.username}` : 'Account'"
+      >
         <img
           v-if="user?.avatarUrl"
           :src="user.avatarUrl"
           :alt="user.username"
           class="size-full object-cover"
         />
-        <span v-else class="text-copy-sm text-tertiary">
-          {{ user?.username?.charAt(0)?.toUpperCase() ?? '?' }}
-        </span>
+        <span v-else>{{ user?.username?.charAt(0)?.toUpperCase() ?? "?" }}</span>
       </button>
     </PopoverTrigger>
     <PopoverPortal>
       <PopoverContent
         side="bottom"
         align="end"
-        :side-offset="8"
+        :side-offset="4"
         :collision-padding="12"
-        class="z-50 w-56 rounded-xl border border-edge bg-base-1 p-1 shadow-2xl backdrop-blur-xl data-[state=open]:animate-contentShow"
+        data-ui="studio"
+        class="z-50 w-[200px] rounded-[var(--s-r-ctl)] bg-[var(--s-band)] p-[2px] shadow-[0_0_0_1px_var(--s-edge),0_6px_16px_#0008] outline-none"
       >
-        <div class="px-2.5 py-2">
-          <div class="text-copy-sm text-primary">{{ user?.username }}</div>
-          <div class="text-copy-sm text-tertiary">{{ user?.email }}</div>
+        <div class="px-[6px] py-[4px]">
+          <div class="truncate text-[var(--s-bright)]">{{ user?.username }}</div>
+          <div class="truncate text-[var(--s-dim)]">{{ user?.email }}</div>
         </div>
-        <div class="my-1 h-px bg-surface-1" />
+        <div class="mx-[2px] my-[2px] h-px bg-[var(--s-edge)]" />
         <button
-          class="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-copy-sm text-secondary transition-colors duration-150 hover:bg-surface-1 hover:text-primary"
+          type="button"
+          class="flex h-[var(--s-row)] w-full cursor-default items-center gap-[6px] rounded-[1px] px-[6px] text-[var(--s-txt)] outline-none hover:bg-[var(--s-select)] hover:text-[var(--s-select-txt)] focus-visible:bg-[var(--s-select)] focus-visible:text-[var(--s-select-txt)]"
           @click="logout"
         >
-          <ArrowRightStartOnRectangleIcon class="size-4" />
-          Log out
+          <StudioIcon name="back" /> Log out
         </button>
       </PopoverContent>
     </PopoverPortal>

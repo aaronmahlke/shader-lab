@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import { PlusIcon } from "@heroicons/vue/16/solid";
-import { SparklesIcon } from "@heroicons/vue/24/outline";
 import type { ProjectWithCompositions, ShaderDoc } from "#shared/types/project";
 useHead({ title: "Shader Lab" });
 
@@ -45,6 +43,14 @@ async function duplicateProject(project: ProjectWithCompositions) {
 }
 
 const isEmpty = computed(() => !projects.value?.length);
+
+// Client-side filter over the loaded list (name match).
+const query = ref("");
+const visibleProjects = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  const list = projects.value ?? [];
+  return q ? list.filter((p) => p.name.toLowerCase().includes(q)) : list;
+});
 
 // Desktop app: real folders (native pickers). Hosted: unchanged.
 const desktop = useDesktop();
@@ -101,14 +107,15 @@ function onDrop(e: DragEvent) {
 
 <template>
   <div
-    class="relative min-h-dvh bg-base-0"
+    data-ui="studio"
+    class="relative flex h-dvh flex-col gap-[2px] overflow-hidden bg-[var(--s-frame)] px-[10px] pb-[10px]"
     @dragover="onDragOver"
     @dragleave.self="zipDragging = false"
     @drop="onDrop"
   >
     <div
       v-if="zipDragging || importing"
-      class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/60 text-copy-sm text-primary"
+      class="pointer-events-none fixed inset-[10px] z-50 flex items-center justify-center rounded-[var(--s-r)] bg-black/60 text-[var(--s-bright)] shadow-[inset_0_0_0_1px_var(--s-accent)]"
     >
       {{ importing ? "Importing project…" : "Drop a project .zip to import it" }}
     </div>
@@ -119,63 +126,85 @@ function onDrop(e: DragEvent) {
       class="hidden"
       @change="importZip(($event.target as HTMLInputElement).files?.[0]); ($event.target as HTMLInputElement).value = ''"
     />
-    <header class="sticky top-0 z-10 flex items-center justify-between border-b border-edge bg-base-0/80 px-6 py-4 backdrop-blur-xl">
-      <h1 class="text-copy-sm text-primary select-none">Shader Lab</h1>
-      <div class="flex items-center gap-3">
-        <span v-if="importError" class="text-copy-sm text-danger">{{ importError }}</span>
-        <UiButton v-if="isLocal" variant="ghost" :disabled="importing" @click="zipInput?.click()">Import zip…</UiButton>
-        <template v-if="desktop">
-          <UiButton variant="ghost" @click="openFromDesktop('openProject')">Open…</UiButton>
-          <UiButton variant="action" :icon-left="PlusIcon" @click="openFromDesktop('newProject')">
-            New project
-          </UiButton>
-        </template>
-        <template v-else>
-          <DashboardNewMenu />
-          <DashboardUserMenu />
-        </template>
-      </div>
+
+    <!-- Top bar (same structure as the editor's) -->
+    <header class="flex h-[32px] shrink-0 items-center gap-[2px] px-[2px]">
+      <span class="flex h-[18px] w-[24px] items-center justify-center bg-[var(--s-tile)]" aria-hidden="true">
+        <span class="flex h-[10px] w-[12px] gap-[2px]"><i class="flex-1 bg-[var(--s-accent)]" /><i class="flex-1 bg-[var(--s-accent)]" /></span>
+      </span>
+      <h1 class="flex h-[18px] items-center bg-[var(--s-tile)] px-[7px] text-[var(--s-bright)] select-none">Shader Lab</h1>
+      <div class="flex-1" />
+      <span v-if="importError" class="px-[6px] text-[var(--s-danger)]">{{ importError }}</span>
+      <StudioButton v-if="isLocal" variant="tile" class="!h-[18px]" :disabled="importing" @click="zipInput?.click()">
+        <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true">
+          <path d="M6 1.5v6M3.5 5 6 7.5 8.5 5M1.5 7v3.5h9V7" stroke="currentColor" stroke-width="1" stroke-linecap="square" />
+        </svg>
+        Import zip…
+      </StudioButton>
+      <template v-if="desktop">
+        <StudioButton variant="tile" class="!h-[18px]" @click="openFromDesktop('openProject')">
+          <StudioIcon name="folder" /> Open…
+        </StudioButton>
+        <StudioButton variant="tile" active class="!h-[18px]" @click="openFromDesktop('newProject')">
+          <StudioIcon name="plus" /> New project
+        </StudioButton>
+      </template>
+      <template v-else>
+        <DashboardNewMenu />
+        <span class="w-[8px] shrink-0" />
+        <DashboardUserMenu />
+      </template>
     </header>
 
-    <main class="mx-auto max-w-5xl px-6 py-8">
-      <div
-        v-if="isEmpty"
-        class="flex flex-col items-center justify-center gap-4 py-24"
-      >
-        <div class="flex size-12 items-center justify-center rounded-2xl border border-edge bg-base-1">
-          <SparklesIcon class="size-5 text-tertiary" aria-hidden="true" />
-        </div>
-        <div class="flex flex-col items-center gap-1">
-          <p class="text-copy-sm text-primary">{{ desktop ? "No projects yet" : "No compositions yet" }}</p>
-          <p class="text-copy-sm text-tertiary">
+    <!-- Project browser -->
+    <main class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]">
+      <div class="flex h-[var(--s-row)] shrink-0 items-center gap-[6px] bg-[var(--s-band)] pr-[2px] pl-[6px]">
+        <span>Projects</span>
+        <span v-if="!isEmpty" class="s-num text-[var(--s-dim)]">{{ projects?.length }}</span>
+        <span class="flex-1" />
+        <StudioInput v-if="!isEmpty" v-model="query" placeholder="Search" class="w-[180px]">
+          <template #leading><StudioIcon name="search" /></template>
+        </StudioInput>
+      </div>
+
+      <div v-if="isEmpty" class="flex flex-1 flex-col items-center justify-center gap-[10px] select-none">
+        <span class="flex size-[40px] items-center justify-center rounded-[var(--s-r)] bg-[var(--s-inset)] text-[var(--s-dim)] shadow-[inset_0_0_0_1px_var(--s-edge)] [&>svg]:size-[18px]">
+          <StudioIcon name="comp" />
+        </span>
+        <div class="flex flex-col items-center gap-[2px]">
+          <p class="text-[var(--s-bright)]">{{ desktop ? "No projects yet" : "No compositions yet" }}</p>
+          <p class="text-[var(--s-dim)]">
             {{ desktop ? "Create a project folder or open an existing one." : "Create your first one to get started." }}
           </p>
         </div>
-        <UiButton
-          variant="action"
-          :icon-left="PlusIcon"
-          @click="desktop ? openFromDesktop('newProject') : navigateTo({ path: '/shader', query: { preset: 'blank' } })"
-        >
-          {{ desktop ? "New project" : "New composition" }}
-        </UiButton>
+        <div class="flex gap-[3px]">
+          <StudioButton v-if="desktop" @click="openFromDesktop('openProject')">Open…</StudioButton>
+          <StudioButton
+            active
+            @click="desktop ? openFromDesktop('newProject') : navigateTo({ path: '/shader', query: { preset: 'blank' } })"
+          >
+            <StudioIcon name="plus" /> {{ desktop ? "New project" : "New composition" }}
+          </StudioButton>
+        </div>
+        <p v-if="isLocal" class="text-[var(--s-dim)]">or drop a project .zip here</p>
       </div>
 
-      <div
-        v-else
-        class="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
-      >
-        <DashboardShaderCard
-          v-for="project in projects ?? []"
-          :key="project.id"
-          :id="project.compositions[0]?.id ?? project.id"
-          :name="project.name"
-          :thumbnail-url="project.compositions[0]?.thumbnailUrl ?? null"
-          :updated-at="project.updatedAt"
-          :comp-count="project.compositions.length"
-          @delete="deleteProject(project.id)"
-          @duplicate="duplicateProject(project)"
-          @rename="renameProject(project.id, $event)"
-        />
+      <div v-else class="min-h-0 flex-1 overflow-y-auto p-[8px]">
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-[8px]">
+          <DashboardShaderCard
+            v-for="project in visibleProjects"
+            :key="project.id"
+            :id="project.compositions[0]?.id ?? project.id"
+            :name="project.name"
+            :thumbnail-url="project.compositions[0]?.thumbnailUrl ?? null"
+            :updated-at="project.updatedAt"
+            :comp-count="project.compositions.length"
+            @delete="deleteProject(project.id)"
+            @duplicate="duplicateProject(project)"
+            @rename="renameProject(project.id, $event)"
+          />
+        </div>
+        <p v-if="!visibleProjects.length" class="py-[24px] text-center text-[var(--s-dim)]">No projects match “{{ query }}”.</p>
       </div>
     </main>
   </div>

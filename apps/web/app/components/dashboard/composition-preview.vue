@@ -103,7 +103,7 @@ watch(
 </script>
 
 <template>
-  <div class="relative size-full bg-base-0">
+  <div class="relative size-full bg-[var(--s-inset)]">
     <canvas
       v-if="!isEmpty"
       ref="displayCanvasRef"
@@ -112,9 +112,9 @@ watch(
     />
     <div
       v-else
-      class="flex size-full items-center justify-center"
+      class="flex size-full items-center justify-center text-[var(--s-off)]"
     >
-      <span class="text-copy-sm text-tertiary">Empty</span>
+      Empty
     </div>
   </div>
 </template>

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { PopoverRoot, PopoverTrigger, PopoverContent, PopoverPortal } from "reka-ui";
-import { ChevronDownIcon, PlusIcon } from "@heroicons/vue/16/solid";
 import { SHADER_PRESETS } from "#shared/editor/shader-presets";
 
 const open = ref(false);
@@ -14,30 +13,30 @@ function startShader(presetId: string) {
 <template>
   <PopoverRoot v-model:open="open">
     <PopoverTrigger as-child>
-      <UiButton variant="action" :icon-left="PlusIcon" :icon-right="ChevronDownIcon">
-        New
-      </UiButton>
+      <StudioButton variant="tile" active class="!h-[18px]">
+        <StudioIcon name="plus" /> New
+        <StudioIcon name="tri-down" class="!size-[8px]" />
+      </StudioButton>
     </PopoverTrigger>
     <PopoverPortal>
       <PopoverContent
         side="bottom"
         align="end"
-        :side-offset="8"
+        :side-offset="4"
         :collision-padding="12"
-        class="z-50 w-56 rounded-xl border border-edge bg-base-1 p-1 shadow-2xl backdrop-blur-xl data-[state=open]:animate-contentShow"
+        data-ui="studio"
+        class="z-50 w-[240px] rounded-[var(--s-r-ctl)] bg-[var(--s-band)] p-[2px] shadow-[0_0_0_1px_var(--s-edge),0_6px_16px_#0008] outline-none"
       >
-        <div class="px-2.5 py-1.5">
-          <span class="text-copy-sm text-tertiary select-none">Shader</span>
-        </div>
+        <div class="px-[6px] pt-[2px] pb-[2px] text-[var(--s-dim)] select-none">New from preset</div>
         <button
           v-for="preset in SHADER_PRESETS"
           :key="preset.id"
           type="button"
-          class="flex w-full cursor-default flex-col gap-0.5 rounded-md px-2.5 py-1.5 text-left transition-colors duration-150 hover:bg-surface-1"
+          class="group flex w-full cursor-default flex-col rounded-[1px] px-[6px] py-[3px] text-left outline-none hover:bg-[var(--s-select)] focus-visible:bg-[var(--s-select)]"
           @click="startShader(preset.id)"
         >
-          <span class="text-copy-sm text-primary">{{ preset.name }}</span>
-          <span class="line-clamp-1 text-copy-sm text-tertiary">{{ preset.description }}</span>
+          <span class="text-[var(--s-bright)] group-hover:text-[var(--s-select-txt)] group-focus-visible:text-[var(--s-select-txt)]">{{ preset.name }}</span>
+          <span class="line-clamp-1 text-[var(--s-dim)] group-hover:text-[var(--s-select-txt)]/60 group-focus-visible:text-[var(--s-select-txt)]/60">{{ preset.description }}</span>
         </button>
       </PopoverContent>
     </PopoverPortal>

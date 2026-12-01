@@ -21,15 +21,8 @@ type Emits = {
 const { id, name, thumbnailUrl, updatedAt, data } = defineProps<Props>();
 const emit = defineEmits<Emits>();
 
-const cardRef = ref<HTMLElement | null>(null);
 const displayCanvasRef = ref<HTMLCanvasElement | null>(null);
 const isHovered = ref(false);
-const tiltX = ref(0);
-const tiltY = ref(0);
-const shimmerX = ref("50%");
-const shimmerY = ref("50%");
-
-const innerGlow = "inset 0 1px 0 0 rgba(255,255,255,0.1), inset 0 -1px 0 0 rgba(0,0,0,0.3), inset 0 20px 30px -15px rgba(255,255,255,0.07), inset 0 -20px 30px -15px rgba(0,0,0,0.5)";
 
 // --- Offscreen rendering at reference resolution ---
 
@@ -113,24 +106,9 @@ function onPointerEnter() {
   nextTick(startBlit);
 }
 
-function onPointerMove(e: PointerEvent) {
-  if (!cardRef.value) return;
-  const rect = cardRef.value.getBoundingClientRect();
-  const x = (e.clientX - rect.left) / rect.width;
-  const y = (e.clientY - rect.top) / rect.height;
-
-  tiltY.value = (x - 0.5) * 20;
-  tiltX.value = (y - 0.5) * -20;
-
-  shimmerX.value = `${x * 100}%`;
-  shimmerY.value = `${y * 100}%`;
-}
-
 function onPointerLeave() {
   isHovered.value = false;
   stopBlit();
-  tiltX.value = 0;
-  tiltY.value = 0;
 }
 
 onUnmounted(stopBlit);
@@ -152,112 +130,38 @@ const relativeTime = computed(() => {
   return new Date(updatedAt).toLocaleDateString();
 });
 
-const wrapperTransform = computed(() => {
-  if (!isHovered.value) return "scale(1)";
-  return "scale(1.05)";
-});
-
-const cardTransform = computed(() => {
-  if (!isHovered.value) return "perspective(600px) rotateX(0deg) rotateY(0deg)";
-  return `perspective(600px) rotateX(${tiltX.value}deg) rotateY(${tiltY.value}deg)`;
-});
-
-// Specular strips — position driven by tilt, sweeps fast
-const specularPos = computed(() => {
-  const normalized = 0.5 - (tiltY.value / 10);
-  return normalized * 100;
-});
-
-// Wide soft strip
-const specularWide = computed(() => {
-  const pos = specularPos.value;
-  return `linear-gradient(60deg, transparent ${pos - 45}%, rgba(255,255,255,0.05) ${pos - 20}%, rgba(255,255,255,0.1) ${pos}%, rgba(255,255,255,0.05) ${pos + 20}%, transparent ${pos + 45}%)`;
-});
-
-// Narrower bright strip (offset slightly from the wide one)
-const specularNarrow = computed(() => {
-  const pos = specularPos.value + 5;
-  return `linear-gradient(60deg, transparent ${pos - 25}%, rgba(255,255,255,0.06) ${pos - 10}%, rgba(255,255,255,0.2) ${pos}%, rgba(255,255,255,0.06) ${pos + 10}%, transparent ${pos + 25}%)`;
-});
 </script>
 
 <template>
   <UiContextMenu>
-    <NuxtLink :to="`/shader/${id}`" class="block">
-      <div class="flex flex-col gap-2.5">
-        <!-- Outer hover wrapper (stable hover zone + scale) -->
-        <div
-          ref="cardRef"
-          class="cursor-default transition-transform duration-300 ease-out-expo"
-          :style="{ transform: wrapperTransform }"
-          @pointerenter="onPointerEnter"
-          @pointermove="onPointerMove"
-          @pointerleave="onPointerLeave"
-        >
-          <!-- Inner card (3D tilt + glow effects) -->
-          <div
-            class="relative aspect-video w-full overflow-hidden rounded-2xl border bg-base-0 transition-all duration-300 ease-out-expo"
-            :class="isHovered ? 'border-white/[0.08]' : 'border-edge'"
-            :style="{ transform: cardTransform }"
-          >
-            <!-- Content wrapper (scales up on hover for parallax depth) -->
-            <div
-              class="absolute inset-0 transition-transform duration-1000 ease-out-expo"
-              :class="isHovered && 'scale-110'"
-            >
-              <!-- Static thumbnail -->
-              <img
-                v-if="thumbnailUrl"
-                :src="thumbnailUrl"
-                :alt="name"
-                class="size-full object-cover transition-opacity duration-200"
-                :class="isHovered ? 'opacity-0' : 'opacity-100'"
-              />
-              <div v-else class="flex size-full items-center justify-center">
-                <span class="text-copy-sm text-tertiary">No preview</span>
-              </div>
-
-              <!-- Display canvas (shows downscaled offscreen render) -->
-              <canvas
-                v-if="isHovered"
-                ref="displayCanvasRef"
-                class="absolute inset-0 size-full"
-              />
-            </div>
-
-            <!-- Specular light strips (sweep across card based on tilt) -->
-            <div
-              v-if="isHovered"
-              class="pointer-events-none absolute inset-0 mix-blend-soft-light"
-              :style="{ background: specularWide }"
-            />
-            <div
-              v-if="isHovered"
-              class="pointer-events-none absolute inset-0 mix-blend-soft-light"
-              :style="{ background: specularNarrow }"
-            />
-
-            <!-- Inner glow overlay (on top of everything) -->
-            <div
-              v-if="isHovered"
-              class="pointer-events-none absolute inset-0 rounded-2xl"
-              :style="{ boxShadow: innerGlow }"
-            />
-          </div>
-        </div>
-
-        <!-- Title + timestamp (static, below the card) -->
-        <div class="flex min-w-0 flex-col gap-0.5 px-3">
-          <span class="truncate text-copy-sm text-primary">{{ name }}</span>
-          <span class="text-copy-sm text-tertiary">{{ relativeTime }}</span>
-        </div>
+    <NuxtLink
+      :to="`/shader/${id}`"
+      class="group flex cursor-default flex-col gap-[2px] rounded-[var(--s-r)] bg-[var(--s-band)] p-[2px] outline-none select-none hover:bg-[var(--s-raise)] focus-visible:shadow-[inset_0_0_0_1px_var(--s-ring)] data-[state=open]:bg-[var(--s-select)]"
+      @pointerenter="onPointerEnter"
+      @pointerleave="onPointerLeave"
+    >
+      <div class="relative aspect-video w-full overflow-hidden rounded-[2px] bg-[var(--s-inset)] shadow-[inset_0_0_0_1px_var(--s-edge)]">
+        <img
+          v-if="thumbnailUrl"
+          :src="thumbnailUrl"
+          :alt="name"
+          draggable="false"
+          class="size-full object-cover"
+          :class="isHovered && 'invisible'"
+        />
+        <div v-else class="flex size-full items-center justify-center text-[var(--s-off)]">No preview</div>
+        <canvas v-if="isHovered" ref="displayCanvasRef" class="absolute inset-0 size-full" />
+      </div>
+      <div class="flex min-w-0 flex-col px-[4px] pt-[1px] pb-[3px]">
+        <span class="truncate text-[var(--s-bright)] group-data-[state=open]:text-[var(--s-select-txt)]">{{ name }}</span>
+        <span class="s-num text-[var(--s-dim)] group-data-[state=open]:text-[var(--s-select-txt)]/60">{{ relativeTime }}</span>
       </div>
     </NuxtLink>
 
     <template #menu>
       <UiContextMenuItem @click="emit('duplicate')">Duplicate</UiContextMenuItem>
       <UiContextMenuSeparator />
-      <UiContextMenuItem @click="emit('delete')">Delete</UiContextMenuItem>
+      <UiContextMenuItem tone="danger" @click="emit('delete')">Delete</UiContextMenuItem>
     </template>
   </UiContextMenu>
 </template>
