@@ -86,11 +86,15 @@ do either.
 4. Presence + live updates. Shared render cache.
 5. Desktop app as cache / offline.
 
+## Decided
+
+- **Hosting**: app on Atlasflow, **Postgres on PlanetScale**, **object storage on Hetzner** (S3-compatible).
+- **Library assets**: **referenced** (by hash, pinned with the library version) **unless the instance is detached** —
+  detaching copies them into the project.
+- **Pricing**: later, not needed for the first test.
+
 ## Open questions
 
-- Hosting: which provider (Postgres + object storage)? Self-hostable for teams?
-- Pricing / quotas (storage, shared frames, cloud renders).
-- Component code in libraries: built where (server bundles `.vue` on publish?), and sandboxing (it's user JS running
-  in every viewer's browser).
-- Do assets (fonts, images) of a library comp copy into projects on use, or stay referenced by hash? (Proposal:
-  referenced by hash, pinned with the library version.)
+- Component code in libraries: built where (server bundles `.vue` on save/publish?), and how much to trust it (it's
+  a teammate's code running in every viewer's browser). Proposal: server builds on save; trust workspace members
+  for now; isolate in a sandboxed iframe later.
