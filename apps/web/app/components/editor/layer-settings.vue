@@ -819,7 +819,7 @@ function isUniformVisible(def: LayerUniformDef): boolean {
         <UiToggle
           label="3D"
           :model-value="!!layer.is3D"
-          title="3D layer"
+          data-tip="3D layer"
           @update:model-value="setLayer3D"
         />
       </template>
@@ -950,7 +950,7 @@ function isUniformVisible(def: LayerUniformDef): boolean {
           size="sm"
           class="!size-6"
           :icon-left="layer.enabled ? EyeIcon : EyeSlashIcon"
-          :title="layer.enabled ? 'Hide layer' : 'Show layer'"
+          :data-tip="layer.enabled ? 'Hide layer' : 'Show layer'"
           @click="toggleLayerEnabled"
         />
       </template>
@@ -1011,7 +1011,7 @@ function isUniformVisible(def: LayerUniformDef): boolean {
     <!-- Text animators (AE's Animate ▸): plain text until one is added; presets add their progress keys. -->
     <EditorInspectorSection v-if="layer.type === 'text'" title="Animators">
       <template v-if="layer.animators?.length" #actions>
-        <StudioButton variant="ghost" class="!h-[16px]" title="Save these animators (with their keys) as a preset" @click="presetDraft = { kind: 'animators', name: '' }">Save preset…</StudioButton>
+        <StudioButton variant="ghost" class="!h-[16px]" data-tip="Save these animators (with their keys) as a preset" @click="presetDraft = { kind: 'animators', name: '' }">Save preset…</StudioButton>
       </template>
       <EditorPresetNameField v-if="presetDraft?.kind === 'animators'" v-model="presetDraft.name" @save="savePreset" @cancel="presetDraft = null" />
       <EditorEffectsField
@@ -1030,7 +1030,7 @@ function isUniformVisible(def: LayerUniformDef): boolean {
     <!-- Picture effects (AE's Effect Controls): the layer's own stack; drag more from the Effects list. -->
     <EditorInspectorSection v-if="hasPictureEffects" title="Effects">
       <template v-if="layer.effects?.length" #actions>
-        <StudioButton variant="ghost" class="!h-[16px]" title="Save this effect stack (with its keys) as a preset" @click="presetDraft = { kind: 'effects', name: '' }">Save preset…</StudioButton>
+        <StudioButton variant="ghost" class="!h-[16px]" data-tip="Save this effect stack (with its keys) as a preset" @click="presetDraft = { kind: 'effects', name: '' }">Save preset…</StudioButton>
       </template>
       <EditorPresetNameField v-if="presetDraft?.kind === 'effects'" v-model="presetDraft.name" @save="savePreset" @cancel="presetDraft = null" />
       <EditorEffectsField
@@ -1103,7 +1103,7 @@ function isUniformVisible(def: LayerUniformDef): boolean {
               size="sm"
               class="!size-7 shrink-0"
               :icon-left="ArrowRightCircleIcon"
-              title="Open composition"
+              data-tip="Open composition"
               @click="openReferencedComposition"
             />
           </div>
@@ -1134,14 +1134,14 @@ function isUniformVisible(def: LayerUniformDef): boolean {
             >
               <span
                 class="h-[var(--s-ctl)] min-w-0 flex-1 truncate px-[5px] leading-[var(--s-ctl)] bg-[var(--s-inset)] shadow-[inset_0_0_0_1px_var(--s-edge)]"
-                :title="getText(def, layer.values)"
+                :data-tip="getText(def, layer.values)"
               >
                 {{ mediaSrcFileName(getText(def, layer.values)) }}
               </span>
               <StudioButton :disabled="mediaUploading" class="shrink-0" @click="openMediaPicker">
                 {{ mediaUploading ? "Uploading…" : "Replace" }}
               </StudioButton>
-              <StudioButton variant="ghost" square :disabled="mediaUploading" title="Remove" aria-label="Remove" class="shrink-0" @click="clearMediaSrc(def)">
+              <StudioButton variant="ghost" square :disabled="mediaUploading" data-tip="Remove" aria-label="Remove" class="shrink-0" @click="clearMediaSrc(def)">
                 <StudioIcon name="close" />
               </StudioButton>
             </div>

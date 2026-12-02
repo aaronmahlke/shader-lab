@@ -829,12 +829,12 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
     <div class="flex h-[var(--s-row)] shrink-0 items-center gap-[6px] bg-[var(--s-band)] pr-[3px] pl-[6px]">
       <StudioIcon name="audio" />
       <span class="text-[var(--s-bright)]">Sounds</span>
-      <span class="size-[6px] rounded-full" :class="focused ? 'bg-[var(--s-accent)]' : 'bg-[var(--s-off)]'" :title="focused ? 'Keys go to the sounds panel' : 'Click the panel to use its keys'" />
+      <span class="size-[6px] rounded-full" :class="focused ? 'bg-[var(--s-accent)]' : 'bg-[var(--s-off)]'" :data-tip="focused ? 'Keys go to the sounds panel' : 'Click the panel to use its keys'" />
       <span class="flex-1" />
       <span v-if="flash" class="min-w-0 truncate text-[var(--s-accent)]">{{ flash }}</span>
       <PopoverRoot v-model:open="shortcutsOpen">
         <PopoverTrigger as-child>
-          <StudioButton variant="ghost" square aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</StudioButton>
+          <StudioButton variant="ghost" square aria-label="Keyboard shortcuts" data-tip="Keyboard shortcuts" data-shortcut="?">?</StudioButton>
         </PopoverTrigger>
         <PopoverPortal>
           <PopoverContent
@@ -857,7 +857,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
           </PopoverContent>
         </PopoverPortal>
       </PopoverRoot>
-      <StudioButton variant="ghost" square aria-label="Close" title="Close" @click="emit('close')"><StudioIcon name="close" /></StudioButton>
+      <StudioButton variant="ghost" square aria-label="Close" data-tip="Close" @click="emit('close')"><StudioIcon name="close" /></StudioButton>
     </div>
 
     <div v-if="loadError" class="p-[8px] text-[var(--s-danger)]">{{ loadError }}</div>

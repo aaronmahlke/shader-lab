@@ -4038,7 +4038,7 @@ registerKeyboard({
           />
         </ClientOnly>
         <!-- The scene file (the document) has problems: the comp shows its last good version. -->
-        <div v-if="sceneProblems" class="absolute top-2 left-2 z-40 max-w-[60%] rounded-[var(--s-r)] bg-[#5a1d1d] px-2 py-1 text-[11px] whitespace-pre-wrap text-[#ffd6d6]" :title="sceneProblems">Scene file: {{ sceneProblems.split("\n")[0] }}</div>
+        <div v-if="sceneProblems" class="absolute top-2 left-2 z-40 max-w-[60%] rounded-[var(--s-r)] bg-[#5a1d1d] px-2 py-1 text-[11px] whitespace-pre-wrap text-[#ffd6d6]" :data-tip="sceneProblems">Scene file: {{ sceneProblems.split("\n")[0] }}</div>
         </main>
 
 

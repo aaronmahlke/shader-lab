@@ -3041,16 +3041,16 @@ function selectAllLayers() {
           <div class="flex h-9 items-center gap-1.5 px-2">
             <span
               class="w-16 shrink-0 tabular-nums text-[var(--s-value)]"
-              :title="`${formatTime(currentTime)} / ${formatTime(settings.duration)} · ${settings.fps} fps`"
+              :data-tip="`${formatTime(currentTime)} / ${formatTime(settings.duration)} · ${settings.fps} fps`"
             >{{ formatTime(currentTime) }}</span>
             <StudioInput v-model="search" class="min-w-0 flex-1" placeholder="Search">
               <template #leading><StudioIcon name="search" /></template>
             </StudioInput>
 
-            <StudioButton square :active="animatedOnly" aria-label="Animated properties only" title="Animated properties only (U)" @click="toggleAnimatedOnly">
+            <StudioButton square :active="animatedOnly" aria-label="Animated properties only" data-tip="Animated properties only" data-shortcut="U" @click="toggleAnimatedOnly">
               <StudioIcon :name="animatedOnly ? 'key-filled' : 'key'" />
             </StudioButton>
-            <StudioButton square aria-label="Add comment" title="Add comment at playhead" @click="addCommentAtPlayhead">
+            <StudioButton square aria-label="Add comment" data-tip="Add comment at playhead" @click="addCommentAtPlayhead">
               <StudioIcon name="comment" />
             </StudioButton>
             <StudioButton
@@ -3058,12 +3058,12 @@ function selectAllLayers() {
               square
               :active="showResolved"
               aria-label="Show resolved comments"
-              :title="showResolved ? 'Hide resolved comments' : 'Show resolved comments'"
+              :data-tip="showResolved ? 'Hide resolved comments' : 'Show resolved comments'"
               @click="showResolved = !showResolved"
             >
               <StudioIcon name="check" />
             </StudioButton>
-            <StudioButton square :active="snapping" aria-label="Snapping" :title="snapping ? 'Snapping on (hold ⌥ to bypass)' : 'Snapping off'" @click="snapping = !snapping">
+            <StudioButton square :active="snapping" aria-label="Snapping" :data-tip="snapping ? 'Snapping on (hold ⌥ to bypass)' : 'Snapping off'" @click="snapping = !snapping">
               <StudioIcon name="magnet" />
             </StudioButton>
           </div>
@@ -3102,7 +3102,7 @@ function selectAllLayers() {
               class="absolute bottom-0 z-[7] w-[2px] -translate-x-1/2"
               :class="{ cut: 'h-[16px] bg-[#f25c5c]', click: 'h-[12px] bg-[#f2d85c]', cue: 'h-[12px] bg-[#4aa3ff]', move: 'h-[8px] bg-white/40', word: 'h-[6px] bg-white/25', in: 'h-[10px] bg-[#5bd16b]' }[m.kind] ?? 'h-[8px] bg-white/40'"
               :style="{ left: `${timeToX(m.time)}px` }"
-              :title="`${m.label} · ${m.time.toFixed(2)}s`"
+              :data-tip="`${m.label} · ${m.time.toFixed(2)}s`"
             />
             <!-- Sound picker: the audition loop + one pin per sound moment (bottom of the ruler). -->
             <div
@@ -3117,7 +3117,7 @@ function selectAllLayers() {
               class="absolute bottom-[2px] z-[8] h-[9px] -translate-x-1/2 cursor-default rounded-[1px]"
               :class="pin.selected ? 'w-[5px] bg-[var(--s-accent)]' : pin.picked ? 'w-[3px] bg-[var(--s-bright)]' : 'w-[3px] bg-[var(--s-dim)] hover:bg-[var(--s-txt)]'"
               :style="{ left: `${timeToX(pin.time)}px` }"
-              :title="pin.label"
+              :data-tip="pin.label"
               :aria-label="pin.label"
               @pointerdown.stop
               @click.stop="emit('select-sound-pin', pin.key)"
@@ -3133,7 +3133,7 @@ function selectAllLayers() {
                 pin.resolved ? 'opacity-40' : '',
               ]"
               :style="{ left: `${timeToX(pin.time) + pin.stack * 16}px` }"
-              :title="pin.label"
+              :data-tip="pin.label"
               @pointerdown.stop
               @click.stop="onPinClick(pin)"
             >
@@ -3216,7 +3216,7 @@ function selectAllLayers() {
                   type="button"
                   class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold"
                   :class="r.soloed ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'"
-                  :title="r.soloed ? 'Unsolo (S)' : 'Solo (S) · ⌘-click to add'"
+                  :data-tip="r.soloed ? 'Unsolo' : 'Solo · ⌘-click to add'" data-shortcut="S"
                   @click.stop="emit('solo-sound-slot', r.key, $event.metaKey || $event.ctrlKey)"
                 >S</button>
               </span>
@@ -3234,7 +3234,7 @@ function selectAllLayers() {
               :min-height="LAYER_ROW_H"
               :expanded="false"
               row-id="picture-folded"
-              title="Picture layers (folded in sound mode) · click the chevron for picture mode"
+              data-tip="Picture layers (folded in sound mode) · click the chevron for picture mode"
               @toggle-expand="emit('toggle-sound-mode')"
             >
               <template #icon><StudioIcon name="comp" /></template>
@@ -3263,7 +3263,7 @@ function selectAllLayers() {
                 :expanded="isLayerChevronOpen(layer.id)"
                 :highlight="!!pickWhip && pickWhipTargetId === layer.id"
                 :row-id="layer.id"
-                :title="layer.type === 'composition' ? 'Double-click to open the composition' : undefined"
+                :data-tip="layer.type === 'composition' ? 'Double-click to open the composition' : undefined"
                 @select="selectLayer(layer.id, $event)"
                 @dblclick="onLayerRowDblClick(layer, $event)"
                 @rename="setLayerName(layer, $event)"
@@ -3297,7 +3297,7 @@ function selectAllLayers() {
                       ? 'bg-[var(--s-accent)] text-[var(--s-on-txt)]'
                       : 'text-[var(--s-dim)] hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-bright)]'"
                     aria-label="Pick whip: drag onto a layer to parent"
-                    title="Drag onto a layer to parent"
+                    data-tip="Drag onto a layer to parent"
                     @pointerdown.stop.prevent="startPickWhip(layer.id, $event)"
                   >
                     <StudioIcon name="pickwhip" />
@@ -3353,7 +3353,7 @@ function selectAllLayers() {
                     type="button"
                     data-drag-exclude
                     class="flex size-5 shrink-0 items-center justify-center rounded-none text-[var(--s-dim)] transition-colors hover:text-[var(--s-bright)]"
-                    :title="axisRowsOpen.has(row.owner) ? 'Hide X / Y' : 'Show X / Y separately'"
+                    :data-tip="axisRowsOpen.has(row.owner) ? 'Hide X / Y' : 'Show X / Y separately'"
                     @pointerdown.stop
                     @click.stop="toggleAxisRows(row.owner)"
                   >
@@ -3371,7 +3371,7 @@ function selectAllLayers() {
                     type="button"
                     data-drag-exclude
                     class="flex size-4 shrink-0 items-center justify-center rounded-none transition-colors hover:bg-[var(--s-inset-hover)]"
-                    :title="`Edit ${row.prefix}`"
+                    :data-tip="`Edit ${row.prefix}`"
                     @pointerdown.stop
                     @click.stop="emit('select-modulator', row.link!.sourceId)"
                   >
@@ -3389,7 +3389,7 @@ function selectAllLayers() {
                     data-drag-exclude
                     class="flex h-4 shrink-0 items-center gap-0.5 rounded-none px-1 transition-colors hover:bg-[var(--s-inset-hover)]"
                     :class="isLinkRowsOpen(row.owner, row.def.name) && 'bg-[var(--s-inset)]'"
-                    :title="`${modTitle(propertyModSources(row.owner, row.def.name)).replace(' — click to edit', '')} — click to show links`"
+                    :data-tip="`${modTitle(propertyModSources(row.owner, row.def.name)).replace(' — click to edit', '')} — click to show links`"
                     @pointerdown.stop
                     @click.stop="toggleLinkRows(row.owner, row.def.name)"
                   >
@@ -3424,7 +3424,7 @@ function selectAllLayers() {
                       v-else
                       data-drag-exclude
                       class="shrink-0 cursor-ew-resize rounded-none px-0.5 tabular-nums text-[var(--s-value)] hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-bright)]"
-                      :title="`${axis.def.label}: drag to scrub, click to type (⇧ fine)`"
+                      :data-tip="`${axis.def.label}: drag to scrub, click to type (⇧ fine)`"
                       @pointerdown.stop.prevent="onValuePointerDown(axis, $event)"
                     >
                       {{ formatRowValue(axis) }}
@@ -3449,7 +3449,7 @@ function selectAllLayers() {
                   data-drag-exclude
                   class="shrink-0 rounded-none px-1 tabular-nums text-[var(--s-value)] hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-bright)]"
                   :class="row.def.type === 'bool' ? 'cursor-default' : 'cursor-ew-resize'"
-                  :title="row.def.type === 'bool' ? 'Click to toggle' : 'Drag to scrub, click to type (⇧ fine)'"
+                  :data-tip="row.def.type === 'bool' ? 'Click to toggle' : 'Drag to scrub, click to type (⇧ fine)'"
                   @pointerdown.stop.prevent="onValuePointerDown(row, $event)"
                 >
                   {{ formatRowValue(row) }}
@@ -3496,7 +3496,7 @@ function selectAllLayers() {
                     >
                       <StudioIcon :name="t.muted ? 'eye-off' : 'eye'" />
                     </button>
-                    <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" title="Solo (⌘-click adds)" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
+                    <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" data-tip="Solo (⌘-click adds)" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
                   </template>
                   <template #icon>
                     <span class="size-[8px] rounded-full" :style="{ background: t.color ?? 'var(--s-accent)' }" />
@@ -3504,7 +3504,7 @@ function selectAllLayers() {
                   <template #trailing>
                     <span
                       class="s-num ml-auto w-[52px] shrink-0 cursor-ew-resize rounded-[2px] bg-[var(--s-inset)] px-[4px] text-right text-[var(--s-txt)]"
-                      title="Track volume: drag (⇧ fine), double-click = 0 dB"
+                      data-tip="Track volume: drag (⇧ fine), double-click = 0 dB"
                       @pointerdown="onTrackVolumeDown(t, $event)"
                       @dblclick.stop="emit('update-track', t.id, { volume: 0 })"
                     >{{ (t.volume ?? 0) > 0 ? "+" : "" }}{{ (t.volume ?? 0).toFixed(1) }}</span>
@@ -3528,7 +3528,7 @@ function selectAllLayers() {
                 <button
                   type="button"
                   class="flex size-5 shrink-0 items-center justify-center rounded-none text-[var(--s-dim)] hover:text-[var(--s-bright)]"
-                  :title="modGroupOpen ? 'Collapse modulators' : 'Expand modulators'"
+                  :data-tip="modGroupOpen ? 'Collapse modulators' : 'Expand modulators'"
                   @click.stop="modGroupOpen = !modGroupOpen"
                 >
                   <ChevronRightIcon class="size-3.5 transition-transform" :class="modGroupOpen && 'rotate-90'" />
@@ -3560,7 +3560,7 @@ function selectAllLayers() {
                     <button
                       type="button"
                       class="min-w-0 flex-1 truncate text-left text-[var(--s-dim)] hover:text-[var(--s-bright)]"
-                      :title="`Edit ${entry.source.label}`"
+                      :data-tip="`Edit ${entry.source.label}`"
                       @click.stop="emit('select-modulator', entry.source.id)"
                     >
                       {{ entry.source.label }}
@@ -3595,7 +3595,7 @@ function selectAllLayers() {
                           type="button"
                           data-drag-exclude
                           class="flex size-4 shrink-0 items-center justify-center rounded-none transition-colors hover:bg-[var(--s-inset-hover)]"
-                          :title="`Edit ${row.prefix}`"
+                          :data-tip="`Edit ${row.prefix}`"
                           @pointerdown.stop
                           @click.stop="emit('select-modulator', row.link!.sourceId)"
                         >
@@ -3610,7 +3610,7 @@ function selectAllLayers() {
                           data-drag-exclude
                           class="flex h-4 shrink-0 items-center gap-0.5 rounded-none px-1 transition-colors hover:bg-[var(--s-inset-hover)]"
                           :class="isLinkRowsOpen(row.owner, row.def.name) && 'bg-[var(--s-inset)]'"
-                          :title="`${modTitle(propertyModSources(row.owner, row.def.name)).replace(' — click to edit', '')} — click to show links`"
+                          :data-tip="`${modTitle(propertyModSources(row.owner, row.def.name)).replace(' — click to edit', '')} — click to show links`"
                           @pointerdown.stop
                           @click.stop="toggleLinkRows(row.owner, row.def.name)"
                         >
@@ -3641,7 +3641,7 @@ function selectAllLayers() {
                         data-drag-exclude
                         class="shrink-0 rounded-none px-1 tabular-nums text-[var(--s-value)] hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-bright)]"
                         :class="row.def.type === 'bool' ? 'cursor-default' : 'cursor-ew-resize'"
-                        :title="row.def.type === 'bool' ? 'Click to toggle' : 'Drag to scrub, click to type (⇧ fine)'"
+                        :data-tip="row.def.type === 'bool' ? 'Click to toggle' : 'Drag to scrub, click to type (⇧ fine)'"
                         @pointerdown.stop.prevent="onValuePointerDown(row, $event)"
                       >
                         {{ formatRowValue(row) }}
@@ -3682,7 +3682,7 @@ function selectAllLayers() {
                   class="absolute inset-y-0 cursor-default rounded-none transition-colors"
                   :class="r.selected ? 'bg-[var(--s-fill)] ring-1 ring-inset ring-[var(--s-select)]' : r.picked ? 'bg-[var(--s-raise)] ring-1 ring-inset ring-[var(--s-accent)]/60' : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
                   :style="layerBarStyle(rowLayer(r))"
-                  :title="`${r.label}${r.name ? ` · ${r.name}` : ''}${slotOffset(r) ? ` · ${slotOffset(r) > 0 ? '+' : ''}${Math.round(slotOffset(r) * 1000)} ms` : ''}${r.music ? '' : ' · drag = offset'}`"
+                  :data-tip="`${r.label}${r.name ? ` · ${r.name}` : ''}${slotOffset(r) ? ` · ${slotOffset(r) > 0 ? '+' : ''}${Math.round(slotOffset(r) * 1000)} ms` : ''}${r.music ? '' : ' · drag = offset'}`"
                   @pointerdown.stop.prevent="!r.music && onSlotPointerDown($event, r)"
                   @click.stop="r.music && emit('select-sound-slot', r.key)"
                 >
@@ -3705,7 +3705,7 @@ function selectAllLayers() {
                   class="absolute inset-y-[3px] cursor-default truncate rounded-[2px] px-[4px] text-[10px] leading-[22px]"
                   :class="selectedLayerIds.has(l.id) ? 'bg-[var(--s-fill)] text-[var(--s-bright)]' : 'bg-[var(--s-raise)] text-[var(--s-txt)]'"
                   :style="{ left: `${layerInPoint(l) * pxPerSecond}px`, width: `${Math.max(2, (layerOutPoint(l) - layerInPoint(l)) * pxPerSecond - 1)}px` }"
-                  :title="`${l.name ?? l.type} · ${layerInPoint(l).toFixed(2)}s – ${layerOutPoint(l).toFixed(2)}s${l.type === 'composition' ? ' · double-click to open the shot' : ''}`"
+                  :data-tip="`${l.name ?? l.type} · ${layerInPoint(l).toFixed(2)}s – ${layerOutPoint(l).toFixed(2)}s${l.type === 'composition' ? ' · double-click to open the shot' : ''}`"
                   @pointerdown.stop="selectLayer(l.id, $event)"
                   @dblclick.stop="l.type === 'composition' && onLayerRowDblClick(l, $event)"
                 >{{ l.name }}</div>
@@ -3728,7 +3728,7 @@ function selectAllLayers() {
                       : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
                     :style="layerBarStyle(layer)"
                     :data-bar-id="layer.id"
-                    :title="`${layerInPoint(layer).toFixed(2)}s – ${layerOutPoint(layer).toFixed(2)}s (double-click to ${layer.type === 'composition' ? 'open' : 'reset'})`"
+                    :data-tip="`${layerInPoint(layer).toFixed(2)}s – ${layerOutPoint(layer).toFixed(2)}s (double-click to ${layer.type === 'composition' ? 'open' : 'reset'})`"
                     @pointerdown.stop.prevent="onLayerBarPointerDown(layer, 'move', $event)"
                     @dblclick.stop="layer.type === 'composition' ? onLayerRowDblClick(layer, $event) : resetLayerTiming(layer)"
                   >
@@ -3744,7 +3744,7 @@ function selectAllLayers() {
                     <div
                       v-if="layerModSources(layer).length"
                       class="pointer-events-none absolute top-1/2 left-3 flex -translate-y-1/2 gap-0.5"
-                      :title="modTitle(layerModSources(layer))"
+                      :data-tip="modTitle(layerModSources(layer))"
                     >
                       <span
                         v-for="src in layerModSources(layer)"
@@ -3850,7 +3850,7 @@ function selectAllLayers() {
                     class="group/bar absolute inset-y-[2px] cursor-default overflow-hidden rounded-[2px] transition-colors"
                     :class="soundMode ? '' : selectedLayerIds.has(clip.id) ? 'bg-[var(--s-fill)] ring-1 ring-inset ring-[var(--s-select)]' : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
                     :style="soundMode ? { ...layerBarStyle(clip), ...clipStyle(t, clip) } : layerBarStyle(clip)"
-                    :title="`${clip.name ?? 'clip'} · ${layerInPoint(clip).toFixed(2)}s – ${layerOutPoint(clip).toFixed(2)}s`"
+                    :data-tip="`${clip.name ?? 'clip'} · ${layerInPoint(clip).toFixed(2)}s – ${layerOutPoint(clip).toFixed(2)}s`"
                     @pointerdown.stop.prevent="soundMode ? onTrackLaneDown($event, t.id, clip) : onLayerBarPointerDown(clip, 'move', $event)"
                   >
                     <!-- Sound mode (Ableton): the title bar moves the clip; the body is for the marker / time selection. -->
@@ -3858,7 +3858,7 @@ function selectAllLayers() {
                       v-if="soundMode"
                       class="absolute inset-x-0 top-0 z-[1] h-[14px] cursor-default"
                       :style="{ background: selectedLayerIds.has(clip.id) ? trackColor(t) : `color-mix(in srgb, ${trackColor(t)} 75%, #000)` }"
-                      title="Drag to move"
+                      data-tip="Drag to move"
                       @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'move', $event)"
                     />
                     <svg v-if="waveformPath(clip)" class="pointer-events-none absolute inset-x-0 bottom-[2px] w-full" :class="soundMode ? 'top-[16px] h-[calc(100%-18px)]' : 'top-[12px] h-[calc(100%-14px)]'" :viewBox="`0 -1 ${waveformPath(clip)!.seconds} 2`" preserveAspectRatio="none" aria-hidden="true">
@@ -3866,7 +3866,7 @@ function selectAllLayers() {
                     </svg>
                     <span class="pointer-events-none absolute top-0 left-[4px] z-[2] max-w-full truncate pr-[4px] text-[10px] leading-[14px]" :class="soundMode ? 'font-medium text-black/85' : 'leading-[12px] text-[var(--s-bright)]'">{{ clip.name }}</span>
                     <!-- What this clip belongs to (recorded for the rules). -->
-                    <span v-if="clip.score" class="pointer-events-none absolute bottom-[1px] left-[4px] rounded-[2px] bg-black/50 px-[3px] text-[9px] leading-[11px] text-[var(--s-bright)]" :title="clip.score.label">{{ clip.score.kind }}{{ clip.score.offset ? ` ${clip.score.offset > 0 ? "+" : ""}${Math.round(clip.score.offset * 1000)}ms` : "" }}</span>
+                    <span v-if="clip.score" class="pointer-events-none absolute bottom-[1px] left-[4px] rounded-[2px] bg-black/50 px-[3px] text-[9px] leading-[11px] text-[var(--s-bright)]" :data-tip="clip.score.label">{{ clip.score.kind }}{{ clip.score.offset ? ` ${clip.score.offset > 0 ? "+" : ""}${Math.round(clip.score.offset * 1000)}ms` : "" }}</span>
                     <!-- Fade shapes + handles (top corners). -->
                     <svg class="pointer-events-none absolute inset-0 h-full w-full" preserveAspectRatio="none" :viewBox="`0 0 ${Math.max(1e-3, layerOutPoint(clip) - layerInPoint(clip))} 1`" aria-hidden="true">
                       <polygon v-if="fadeOf(clip, 'fadeIn')" :points="`0,0 ${fadeOf(clip, 'fadeIn')},0 0,1`" fill="rgb(0 0 0 / 0.35)" />
@@ -3874,8 +3874,8 @@ function selectAllLayers() {
                       <!-- Volume automation (sound mode, Ableton): the clip's volume keys as a line (top +12 dB, bottom -48 dB). -->
                       <polyline v-if="soundMode && volumeLine(clip)" :points="volumeLine(clip)!" fill="none" stroke="rgb(255 255 255 / 0.85)" stroke-width="1.25" vector-effect="non-scaling-stroke" />
                     </svg>
-                    <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ left: `${Math.max(0, fadeOf(clip, 'fadeIn') * pxPerSecond - 3)}px` }" title="Fade in" @pointerdown="onFadeHandleDown(clip, 'fadeIn', $event)" />
-                    <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ right: `${Math.max(0, fadeOf(clip, 'fadeOut') * pxPerSecond - 3)}px` }" title="Fade out" @pointerdown="onFadeHandleDown(clip, 'fadeOut', $event)" />
+                    <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ left: `${Math.max(0, fadeOf(clip, 'fadeIn') * pxPerSecond - 3)}px` }" data-tip="Fade in" @pointerdown="onFadeHandleDown(clip, 'fadeIn', $event)" />
+                    <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ right: `${Math.max(0, fadeOf(clip, 'fadeOut') * pxPerSecond - 3)}px` }" data-tip="Fade out" @pointerdown="onFadeHandleDown(clip, 'fadeOut', $event)" />
                     <div class="absolute inset-y-0 left-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'in', $event)" />
                     <div class="absolute inset-y-0 right-0 w-2 cursor-ew-resize bg-white/10 opacity-0 group-hover/bar:opacity-100" @pointerdown.stop.prevent="onLayerBarPointerDown(clip, 'out', $event)" />
                   </div>
@@ -4041,11 +4041,11 @@ function selectAllLayers() {
           <StudioButton variant="ghost" square aria-label="Zoom out" @click="zoomOut"><StudioIcon name="minus" /></StudioButton>
           <StudioSlider v-model="zoomSlider" :min="0" :max="1" class="w-[120px]" aria-label="Timeline zoom" />
           <StudioButton variant="ghost" square aria-label="Zoom in" @click="zoomIn"><StudioIcon name="plus" /></StudioButton>
-          <StudioButton title="Fit comp to width (⇧Z)" @click="fitTimeline"><StudioIcon name="fit" /> Fit</StudioButton>
+          <StudioButton data-tip="Fit comp to width" data-shortcut="⇧Z" @click="fitTimeline"><StudioIcon name="fit" /> Fit</StudioButton>
           <!-- Scene documents: arrange a library music kit, the drop at the playhead (or auto at 0). -->
           <template v-if="kits.length">
           <DropdownMenuRoot>
-                <DropdownMenuTrigger class="flex h-[20px] items-center gap-[4px] rounded-[2px] px-[6px] hover:bg-[var(--s-inset)] hover:text-[var(--s-bright)]" title="Arrange a music kit over the film, the drop at the playhead (replaces the current kit)">
+                <DropdownMenuTrigger class="flex h-[20px] items-center gap-[4px] rounded-[2px] px-[6px] hover:bg-[var(--s-inset)] hover:text-[var(--s-bright)]" data-tip="Arrange a music kit over the film, the drop at the playhead (replaces the current kit)">
                   <span>♪</span><span>Music kit…</span><span class="text-[10px] opacity-60">{{ currentTime > 0.5 ? `drop ${currentTime.toFixed(2)} s` : "drop auto" }}</span>
                 </DropdownMenuTrigger>
                 <DropdownMenuPortal>
@@ -4083,13 +4083,13 @@ function selectAllLayers() {
             variant="ghost"
             square
             :active="openCommentData.resolved"
-            :title="openCommentData.resolved ? 'Reopen' : 'Resolve'"
+            :data-tip="openCommentData.resolved ? 'Reopen' : 'Resolve'"
             :aria-label="openCommentData.resolved ? 'Reopen' : 'Resolve'"
             @click="patchComment(openCommentData.id, { resolved: !openCommentData.resolved })"
           >
             <StudioIcon name="check" />
           </StudioButton>
-          <StudioButton variant="ghost" square title="Delete comment" aria-label="Delete comment" @click="deleteComment(openCommentData.id)">
+          <StudioButton variant="ghost" square data-tip="Delete comment" aria-label="Delete comment" @click="deleteComment(openCommentData.id)">
             <StudioIcon name="trash" />
           </StudioButton>
         </div>

@@ -30,10 +30,10 @@ register({
 <template>
   <!-- Tools in the top bar (Live keeps tools in its control bar): tile buttons on the frame. -->
   <div class="flex items-center gap-[2px]">
-    <StudioButton variant="tile" square class="!h-[18px] !w-[18px]" :active="tool === 'select'" aria-label="Select" title="Select (V)" @pointerdown.prevent @click="tool = 'select'">
+    <StudioButton variant="tile" square class="!h-[18px] !w-[18px]" :active="tool === 'select'" aria-label="Select" data-tip="Select" data-shortcut="V" @pointerdown.prevent @click="tool = 'select'">
       <StudioIcon name="cursor" />
     </StudioButton>
-    <StudioButton variant="tile" square class="!h-[18px] !w-[18px]" :active="tool === 'text'" aria-label="Text" title="Text (T)" @pointerdown.prevent @click="tool = 'text'">
+    <StudioButton variant="tile" square class="!h-[18px] !w-[18px]" :active="tool === 'text'" aria-label="Text" data-tip="Text" data-shortcut="T" @pointerdown.prevent @click="tool = 'text'">
       <StudioIcon name="text" />
     </StudioButton>
     <EditorLayerAddBar ref="addBarRef" variant="tile" @select="emit('add-layer', $event)" />

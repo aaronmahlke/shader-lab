@@ -43,22 +43,8 @@ const {
     </TooltipPortal>
   </TooltipRoot>
 
-  <!-- Default: uncontrolled, reka-ui handles hover state -->
-  <TooltipRoot v-else :disable-closing-trigger="disableClosingTrigger">
-    <TooltipTrigger as-child>
-      <slot />
-    </TooltipTrigger>
-    <TooltipPortal>
-      <TooltipContent
-        :side="side"
-        :side-offset="4"
-        :collision-padding="12"
-        data-ui="studio"
-        class="z-50 flex items-center gap-[6px] rounded-[var(--s-r-ctl)] bg-[var(--s-band)] px-[6px] py-[3px] text-[var(--s-txt)] shadow-[0_0_0_1px_var(--s-edge),0_4px_12px_#0008]"
-      >
-        {{ label }}
-        <kbd v-if="shortcut" class="s-num inline-flex h-[15px] min-w-[15px] items-center justify-center rounded-[2px] bg-[var(--s-inset)] px-[3px] font-[inherit] text-[10px] text-[var(--s-dim)] shadow-[inset_0_0_0_1px_var(--s-edge)]">{{ shortcut }}</kbd>
-      </TooltipContent>
-    </TooltipPortal>
-  </TooltipRoot>
+  <!-- Default: the app's one tooltip (StudioTipLayer) via data-tip on a box-less wrapper. -->
+  <span v-else class="contents" :data-tip="label" :data-shortcut="shortcut">
+    <slot />
+  </span>
 </template>

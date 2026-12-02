@@ -162,7 +162,7 @@ function onDeleteLfo(id: string) {
     <button
       type="button"
       class="flex h-[var(--s-row)] w-full cursor-default items-center gap-[6px] px-[6px] text-[var(--s-dim)] outline-none hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-txt)]"
-      title="Add LFO"
+      data-tip="Add LFO"
       @click="addLfo"
     >
       <StudioIcon name="plus" />

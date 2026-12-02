@@ -78,7 +78,7 @@ const fileName = (v: unknown) => (typeof v === "string" && v ? decodeURIComponen
           v-if="isSet(r.prop.id)"
           type="button"
           class="cursor-default text-[var(--s-dim)] outline-none hover:text-[var(--s-txt)]"
-          title="Reset to the comp's value"
+          data-tip="Reset to the comp's value"
           @click="reset(r.prop.id)"
         >
           Reset

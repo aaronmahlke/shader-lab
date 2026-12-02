@@ -78,7 +78,7 @@ const fill = (db: number | undefined) => (db === undefined || !Number.isFinite(d
       class="flex w-[76px] shrink-0 flex-col gap-[3px] bg-[var(--s-tile)] p-[4px]"
       :class="s.kind === 'master' && 'ml-auto'"
     >
-      <div class="flex items-center gap-[4px]" :title="s.name">
+      <div class="flex items-center gap-[4px]" :data-tip="s.name">
         <StudioIcon :name="s.kind === 'group' ? 'comp' : s.kind === 'master' ? 'audio' : 'audio'" class="shrink-0 text-[var(--s-dim)]" />
         <span class="min-w-0 flex-1 truncate">{{ s.name }}</span>
       </div>
@@ -105,7 +105,7 @@ const fill = (db: number | undefined) => (db === undefined || !Number.isFinite(d
         :precision="1"
         unit=" dB"
         :default-value="0"
-        :title="keyed(s.layer, s.volParam) ? 'Automated: edit the keys on the timeline' : 'Volume'"
+        :data-tip="keyed(s.layer, s.volParam) ? 'Automated: edit the keys on the timeline' : 'Volume'"
         :class="keyed(s.layer, s.volParam) && 'pointer-events-none opacity-60'"
         @update:model-value="setParam(s.layer!, s.volParam, $event)"
       />
@@ -118,7 +118,7 @@ const fill = (db: number | undefined) => (db === undefined || !Number.isFinite(d
         :precision="1"
         unit=" dB"
         :default-value="0"
-        title="Master volume"
+        data-tip="Master volume"
         @update:model-value="emit('update-settings', { masterVolume: $event })"
       />
 
@@ -139,8 +139,8 @@ const fill = (db: number | undefined) => (db === undefined || !Number.isFinite(d
 
       <!-- mute / solo -->
       <div v-if="s.layer" class="grid grid-cols-2 gap-[2px]">
-        <StudioButton :active="!!s.layer.audioMuted" class="justify-center" title="Mute (sound only)" @click="toggle(s.layer!, 'audioMuted')">M</StudioButton>
-        <StudioButton :active="!!s.layer.audioSolo" class="justify-center" title="Solo" @click="toggle(s.layer!, 'audioSolo')">S</StudioButton>
+        <StudioButton :active="!!s.layer.audioMuted" class="justify-center" data-tip="Mute (sound only)" @click="toggle(s.layer!, 'audioMuted')">M</StudioButton>
+        <StudioButton :active="!!s.layer.audioSolo" class="justify-center" data-tip="Solo" @click="toggle(s.layer!, 'audioSolo')">S</StudioButton>
       </div>
       <div v-else class="h-[var(--s-ctl)]" />
     </div>

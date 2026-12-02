@@ -69,13 +69,13 @@ const shown = (fx: Effect, p: ParamDef) => {
           @click="patch(i, { enabled: fx.enabled === false })"
         />
         <span class="min-w-0 flex-1 truncate">{{ def(fx.type)?.label ?? fx.type }}</span>
-        <StudioButton variant="ghost" square aria-label="Move up" title="Move up" :disabled="i === 0" @click="move(i, -1)">
+        <StudioButton variant="ghost" square aria-label="Move up" data-tip="Move up" :disabled="i === 0" @click="move(i, -1)">
           <svg width="7" height="5" viewBox="0 0 7 5" aria-hidden="true"><path d="M0 5h7L3.5 0z" fill="currentColor" /></svg>
         </StudioButton>
-        <StudioButton variant="ghost" square aria-label="Move down" title="Move down" :disabled="i === list.length - 1" @click="move(i, 1)">
+        <StudioButton variant="ghost" square aria-label="Move down" data-tip="Move down" :disabled="i === list.length - 1" @click="move(i, 1)">
           <svg width="7" height="5" viewBox="0 0 7 5" aria-hidden="true"><path d="M0 0h7L3.5 5z" fill="currentColor" /></svg>
         </StudioButton>
-        <StudioButton variant="ghost" square aria-label="Remove effect" title="Remove effect" @click="remove(i)">
+        <StudioButton variant="ghost" square aria-label="Remove effect" data-tip="Remove effect" @click="remove(i)">
           <StudioIcon name="close" />
         </StudioButton>
       </div>
@@ -100,7 +100,7 @@ const shown = (fx: Effect, p: ParamDef) => {
               :unit="p.unit ?? ''"
               :default-value="p.default"
               :keyframe="keyState?.(fx, p.name)"
-              :title="automated?.(fx, p.name) ? 'Automated (keys)' : undefined"
+              :data-tip="automated?.(fx, p.name) ? 'Automated (keys)' : undefined"
               :class="automated?.(fx, p.name) && 'pointer-events-none opacity-60'"
               @update:model-value="setParam(i, p.name, $event)"
               @toggle-key="emit('toggle-key', fx, p.name)"

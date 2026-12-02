@@ -10,5 +10,6 @@ useHead({
 <template>
   <TooltipProvider :delay-duration="300">
     <NuxtPage />
+    <ClientOnly><StudioTipLayer /></ClientOnly>
   </TooltipProvider>
 </template>

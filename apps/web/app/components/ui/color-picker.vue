@@ -195,7 +195,7 @@ function commitHex(e: Event) {
       <button
         v-if="canPick"
         type="button"
-        title="Pick a color from the screen"
+        data-tip="Pick a color from the screen"
         class="grid size-6 shrink-0 cursor-default place-items-center rounded-md text-[var(--s-dim)] ring-1 ring-edge hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-txt)]"
         @click="pick"
       >

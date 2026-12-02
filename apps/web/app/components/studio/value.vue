@@ -173,14 +173,14 @@ function reset() {
       v-for="row in modRows"
       :key="row.id"
       class="relative h-[8px] cursor-default touch-none bg-[var(--s-inset)] shadow-[inset_0_0_0_1px_var(--s-edge)]"
-      :title="`Drag to set the modulation depth`"
+      :data-tip="`Drag to set the modulation depth`"
       @pointerdown="onModPointerDown(row.id, $event)"
     >
       <div class="pointer-events-none absolute inset-y-px opacity-45" :style="{ left: `calc(1px + (100% - 2px) * ${row.left})`, width: `calc((100% - 2px) * ${row.width})`, background: row.color }" />
       <div class="pointer-events-none absolute inset-y-px w-px bg-[var(--s-txt)]" :style="{ left: `calc(1px + (100% - 3px) * ${row.base})` }" />
       <div class="pointer-events-none absolute inset-y-px w-[2px]" :style="{ left: `calc(1px + (100% - 4px) * ${row.end})`, background: row.color }" />
-      <div v-if="row.overMin" class="pointer-events-none absolute inset-y-0 left-0 w-[2px] bg-[var(--s-danger)]" title="Modulation goes below the minimum" />
-      <div v-if="row.overMax" class="pointer-events-none absolute inset-y-0 right-0 w-[2px] bg-[var(--s-danger)]" title="Modulation goes above the maximum" />
+      <div v-if="row.overMin" class="pointer-events-none absolute inset-y-0 left-0 w-[2px] bg-[var(--s-danger)]" data-tip="Modulation goes below the minimum" />
+      <div v-if="row.overMax" class="pointer-events-none absolute inset-y-0 right-0 w-[2px] bg-[var(--s-danger)]" data-tip="Modulation goes above the maximum" />
       <div v-if="row.live != null" class="pointer-events-none absolute inset-y-0 w-[2px] bg-[var(--s-bright)]" :style="{ left: `calc(1px + (100% - 4px) * ${row.live})` }" />
     </div>
   <div class="flex min-w-0 items-center gap-[3px]">
@@ -226,7 +226,7 @@ function reset() {
     class="flex size-[var(--s-ctl)] shrink-0 cursor-default items-center justify-center outline-none hover:bg-[var(--s-inset-hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--s-ring)]"
     :class="keyframe === 'off' ? 'text-[var(--s-off)] hover:text-[var(--s-txt)]' : 'text-[var(--s-bright)]'"
     :aria-label="keyframe === 'on' ? 'Remove keyframe' : keyframe === 'animated' ? 'Add keyframe' : 'Animate (add keyframe)'"
-    :title="keyframe === 'on' ? 'Remove keyframe' : keyframe === 'animated' ? 'Add keyframe' : 'Animate: add a keyframe'"
+    :data-tip="keyframe === 'on' ? 'Remove keyframe' : keyframe === 'animated' ? 'Add keyframe' : 'Animate: add a keyframe'"
     @click="emit('toggle-key')"
   >
     <StudioIcon :name="keyframe === 'on' ? 'key-filled' : 'key'" />

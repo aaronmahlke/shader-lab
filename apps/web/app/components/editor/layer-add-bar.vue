@@ -48,7 +48,7 @@ defineExpose({ open, openPanel });
               ? 'size-[18px] bg-[var(--s-tile)] hover:bg-[var(--s-hover)]'
               : 'size-[var(--s-ctl)] bg-[var(--s-inset)] shadow-[inset_0_0_0_1px_var(--s-edge)] hover:bg-[var(--s-inset-hover)]'"
             aria-label="Add layer"
-            title="Add layer"
+            data-tip="Add layer"
           >
             <StudioIcon name="plus" />
           </ComboboxTrigger>

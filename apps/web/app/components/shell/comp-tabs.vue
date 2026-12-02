@@ -141,7 +141,7 @@ defineExpose({ refresh });
         </template>
       </template>
     </UiContextMenu>
-    <StudioButton variant="tile" square class="!h-[18px] !w-[18px]" aria-label="New composition" title="New composition" :disabled="busy" @click="create()">
+    <StudioButton variant="tile" square class="!h-[18px] !w-[18px]" aria-label="New composition" data-tip="New composition" :disabled="busy" @click="create()">
       <StudioIcon name="plus" />
     </StudioButton>
   </div>

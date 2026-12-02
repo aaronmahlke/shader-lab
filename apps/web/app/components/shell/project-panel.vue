@@ -48,7 +48,7 @@ function onMenuCloseAutoFocus(id: string, e: Event) {
   <div class="flex h-full w-full flex-col">
     <div class="flex h-[var(--s-row)] shrink-0 items-center justify-between bg-[var(--s-band)] pr-[2px] pl-[6px]">
       <span>Project</span>
-      <StudioButton variant="ghost" square aria-label="New composition" title="New composition" :disabled="busy" @click="create()">
+      <StudioButton variant="ghost" square aria-label="New composition" data-tip="New composition" :disabled="busy" @click="create()">
         <StudioIcon name="plus" />
       </StudioButton>
     </div>
@@ -58,7 +58,7 @@ function onMenuCloseAutoFocus(id: string, e: Event) {
       <UiContextMenu v-for="comp in comps" :key="comp.id" @close-auto-focus="onMenuCloseAutoFocus(comp.id, $event)">
           <div
             draggable="true"
-            :title="`${comp.name}: drag into the timeline to nest, double-click to open`"
+            :data-tip="`${comp.name}: drag into the timeline to nest, double-click to open`"
             @dragstart="onCompDragStart(comp, $event)"
             @dblclick.capture.stop="openComp(comp)"
           >
@@ -89,7 +89,7 @@ function onMenuCloseAutoFocus(id: string, e: Event) {
         v-for="entry in stageComponentEntries()"
         :key="entry.name"
         draggable="true"
-        :title="`${entry.label}: double-click to add, drag onto a Component field`"
+        :data-tip="`${entry.label}: double-click to add, drag onto a Component field`"
         @dragstart="$event.dataTransfer?.setData(COMPONENT_DRAG_TYPE, entry.name)"
         @dblclick="emit('add-component', entry.name)"
       >

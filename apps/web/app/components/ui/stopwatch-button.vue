@@ -17,7 +17,7 @@ const emit = defineEmits<Emits>();
     type="button"
     class="flex size-[16px] shrink-0 cursor-default items-center justify-center outline-none hover:bg-[var(--s-inset-hover)]"
     :class="active ? 'text-[var(--s-accent)]' : 'text-[var(--s-dim)] hover:text-[var(--s-txt)]'"
-    :title="title"
+    :data-tip="title"
     @click.stop="emit('toggle')"
   >
     <StudioIcon name="stopwatch" />

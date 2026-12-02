@@ -128,7 +128,7 @@ function onDrop(e: DragEvent) {
           type="button"
           class="flex h-full w-[16px] shrink-0 cursor-default items-center justify-center text-[var(--s-dim)] outline-none hover:text-[var(--s-txt)]"
           aria-label="Clear"
-          title="Clear"
+          data-tip="Clear"
           @click="model = ''"
         >
           <StudioIcon name="close" />

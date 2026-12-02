@@ -97,7 +97,7 @@ const soundRulesCtx = inject<{ project: Ref<SoundRule[]>; projectId: Ref<string 
           :step="0.1"
           :precision="1"
           :fill="false"
-          title="0 = no grid"
+          data-tip="0 = no grid"
           @update:model-value="emit('update', { bpm: $event > 0 ? $event : undefined })"
         />
       </StudioField>
@@ -111,7 +111,7 @@ const soundRulesCtx = inject<{ project: Ref<SoundRule[]>; projectId: Ref<string 
             :precision="3"
             unit=" s"
             :fill="false"
-            title="Time of a downbeat"
+            data-tip="Time of a downbeat"
             @update:model-value="emit('update', { bpmOffset: $event })"
           />
         </StudioField>
@@ -158,13 +158,13 @@ const soundRulesCtx = inject<{ project: Ref<SoundRule[]>; projectId: Ref<string 
           class="flex h-[var(--s-ctl)] items-center gap-[4px] bg-[var(--s-inset)] pl-[6px] shadow-[inset_0_0_0_1px_var(--s-edge)]"
         >
           <span class="flex-1 truncate" :class="m.id === settings.activeMix ? 'text-[var(--s-accent)]' : ''">{{ m.name }}</span>
-          <StudioButton variant="ghost" :active="m.id === settings.activeMix" title="Use this mix" @click="emit('mix-apply', m.id)">Use</StudioButton>
-          <StudioButton variant="ghost" square title="Delete mix version" aria-label="Delete mix version" @click="emit('mix-delete', m.id)">
+          <StudioButton variant="ghost" :active="m.id === settings.activeMix" data-tip="Use this mix" @click="emit('mix-apply', m.id)">Use</StudioButton>
+          <StudioButton variant="ghost" square data-tip="Delete mix version" aria-label="Delete mix version" @click="emit('mix-delete', m.id)">
             <StudioIcon name="close" />
           </StudioButton>
         </div>
       </div>
-      <StudioButton title="Snapshot the current sound (audio layers, buses, master) as a mix version" @click="emit('mix-save', `Mix ${String.fromCharCode(65 + (settings.mixVersions?.length ?? 0) % 26)}`)">
+      <StudioButton data-tip="Snapshot the current sound (audio layers, buses, master) as a mix version" @click="emit('mix-save', `Mix ${String.fromCharCode(65 + (settings.mixVersions?.length ?? 0) % 26)}`)">
         Save mix version
       </StudioButton>
       <EditorAudioEffectsField

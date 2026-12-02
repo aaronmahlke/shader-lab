@@ -33,8 +33,8 @@ function onDragStart(e: DragEvent, type: string) {
 <template>
   <div class="flex h-full min-h-0 flex-col" data-ui="studio">
     <div class="flex h-[var(--s-row)] shrink-0 items-center gap-[6px] bg-[var(--s-band)] pr-[2px] pl-[6px]">
-      <span class="flex-1 select-none" title="Drag an effect onto a layer (timeline, inspector, viewer), or double-click to add it to the selected layers">Effects</span>
-      <StudioButton variant="ghost" square aria-label="Close" title="Close" @click="emit('close')"><StudioIcon name="close" /></StudioButton>
+      <span class="flex-1 select-none" data-tip="Drag an effect onto a layer (timeline, inspector, viewer), or double-click to add it to the selected layers">Effects</span>
+      <StudioButton variant="ghost" square aria-label="Close" data-tip="Close" @click="emit('close')"><StudioIcon name="close" /></StudioButton>
     </div>
     <div class="p-[4px]"><StudioInput v-model="query" placeholder="Search effects"><template #leading><StudioIcon name="search" /></template></StudioInput></div>
     <div class="min-h-0 flex-1 overflow-y-auto">
@@ -45,7 +45,7 @@ function onDragStart(e: DragEvent, type: string) {
           :key="it.type"
           :selected="selected === it.type"
           draggable="true"
-          :title="it.description"
+          :data-tip="it.description"
           @dragstart="onDragStart($event, it.type)"
           @click="selected = it.type"
           @dblclick="emit('apply', it.type)"
@@ -60,7 +60,7 @@ function onDragStart(e: DragEvent, type: string) {
           <StudioListRow
             :selected="selected === `preset:${p.id}`"
             draggable="true"
-            :title="`${p.kind === 'animators' ? 'Text animators' : 'Effects'}: ${p.items.map((i) => i.type).join(', ')} · drag onto a layer, double-click = selected`"
+            :data-tip="`${p.kind === 'animators' ? 'Text animators' : 'Effects'}: ${p.items.map((i) => i.type).join(', ')} · drag onto a layer, double-click = selected`"
             @dragstart="onDragStart($event, `preset:${p.id}`)"
             @click="selected = `preset:${p.id}`"
             @dblclick="emit('apply', `preset:${p.id}`)"

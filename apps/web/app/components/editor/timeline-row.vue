@@ -58,7 +58,7 @@ defineExpose({ startEditing: () => nameRef.value?.startEditing() });
       :style="{ height: `${height}px`, paddingBottom: `${height - minHeight}px` }"
       :data-layer-id="rowId"
       :class="highlight && 'ring-1 ring-inset ring-[var(--s-select)]'"
-      :title="title"
+      :data-tip="title"
       @click="emit('select', $event)"
       @dblclick.capture="emit('dblclick', $event)"
     >
@@ -66,7 +66,7 @@ defineExpose({ startEditing: () => nameRef.value?.startEditing() });
       <div
         class="absolute inset-x-0 -bottom-[3px] z-10 h-[6px]"
         data-drag-exclude
-        title="Drag to resize the track · double-click to reset"
+        data-tip="Drag to resize the track · double-click to reset"
         @pointerdown.stop.prevent="emit('resize-down', $event)"
         @pointermove="emit('resize-move', $event)"
         @pointerup="emit('resize-up')"

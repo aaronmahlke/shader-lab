@@ -47,7 +47,7 @@ function remove(i: number) {
 <template>
   <EditorInspectorSection title="Props">
     <template #actions>
-      <StudioButton variant="ghost" square aria-label="Add prop" title="Add prop" @click="add">
+      <StudioButton variant="ghost" square aria-label="Add prop" data-tip="Add prop" @click="add">
         <StudioIcon name="plus" />
       </StudioButton>
     </template>
@@ -63,7 +63,7 @@ function remove(i: number) {
           class="h-[var(--s-ctl)] min-w-0 flex-1 bg-[var(--s-inset)] px-[5px] text-[var(--s-txt)] shadow-[inset_0_0_0_1px_var(--s-edge)] outline-none placeholder:text-[var(--s-dim)] focus:shadow-[inset_0_0_0_1px_var(--s-ring)]"
           @change="update(i, { name: ($event.target as HTMLInputElement).value })"
         />
-        <StudioButton variant="ghost" square aria-label="Remove prop" title="Remove prop" @click="remove(i)">
+        <StudioButton variant="ghost" square aria-label="Remove prop" data-tip="Remove prop" @click="remove(i)">
           <StudioIcon name="trash" />
         </StudioButton>
       </div>

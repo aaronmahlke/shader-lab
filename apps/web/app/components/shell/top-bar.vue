@@ -28,7 +28,7 @@ defineExpose({ refresh: () => tabsRef.value?.refresh() });
     <span class="flex h-[18px] w-[24px] items-center justify-center bg-[var(--s-tile)]" aria-hidden="true">
       <span class="flex h-[10px] w-[12px] gap-[2px]"><i class="flex-1 bg-[var(--s-accent)]" /><i class="flex-1 bg-[var(--s-accent)]" /></span>
     </span>
-    <StudioButton variant="tile" square class="!h-[18px] !w-[18px]" aria-label="All projects" title="All projects" @click="navigateTo('/')">
+    <StudioButton variant="tile" square class="!h-[18px] !w-[18px]" aria-label="All projects" data-tip="All projects" @click="navigateTo('/')">
       <StudioIcon name="back" />
     </StudioButton>
     <StudioButton
@@ -38,7 +38,7 @@ defineExpose({ refresh: () => tabsRef.value?.refresh() });
       class="!h-[18px] !w-[18px]"
       :active="projectPanelOpen"
       :aria-label="projectPanelOpen ? 'Hide project' : 'Show project'"
-      :title="projectPanelOpen ? 'Hide project' : 'Show project'"
+      :data-tip="projectPanelOpen ? 'Hide project' : 'Show project'"
       @click="emit('toggle-project-panel')"
     >
       <StudioIcon name="folder" />
@@ -64,7 +64,7 @@ defineExpose({ refresh: () => tabsRef.value?.refresh() });
 
     <slot name="tools" />
     <span class="w-[18px] shrink-0" />
-    <StudioButton variant="tile" class="!h-[18px]" title="Preview (full screen)" @click="emit('preview')">
+    <StudioButton variant="tile" class="!h-[18px]" data-tip="Preview (full screen)" @click="emit('preview')">
       <StudioIcon name="play" /> Preview
     </StudioButton>
     <StudioButton variant="tile" active class="!h-[18px]" @click="emit('export')">

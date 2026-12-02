@@ -74,7 +74,7 @@ function onDoubleClick() {
   >
     <div
       class="absolute inset-y-0 left-[-2px] w-[calc(var(--s-gap)+4px)] cursor-col-resize touch-none select-none"
-      title="Drag to resize · double-click to reset"
+      data-tip="Drag to resize · double-click to reset"
       @pointerdown="onPointerDown"
       @dblclick="onDoubleClick"
     />
@@ -82,7 +82,7 @@ function onDoubleClick() {
   <div v-else class="relative z-20 h-[var(--s-gap)] shrink-0" aria-hidden="true">
     <div
       class="absolute inset-x-0 -top-[2px] -bottom-[2px] cursor-row-resize touch-none select-none"
-      title="Drag to resize · double-click to reset"
+      data-tip="Drag to resize · double-click to reset"
       @pointerdown="onPointerDown"
       @dblclick="onDoubleClick"
     />

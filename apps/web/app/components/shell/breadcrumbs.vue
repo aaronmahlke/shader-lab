@@ -45,7 +45,7 @@ register({
     class="flex items-center gap-[2px] bg-[var(--s-band)] p-[2px] shadow-[0_0_0_1px_var(--s-edge)]"
     @pointerdown.stop
   >
-    <StudioButton square aria-label="Up one level" title="Up one level (⌘↑)" @click="goTo(trail.length - 1)">
+    <StudioButton square aria-label="Up one level" data-tip="Up one level" data-shortcut="⌘↑" @click="goTo(trail.length - 1)">
       <StudioIcon name="back" />
     </StudioButton>
     <template v-for="(step, i) in trail" :key="`${step.id}-${i}`">

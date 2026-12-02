@@ -104,7 +104,7 @@ function applyPreset(key: string) {
     <div class="flex h-[var(--s-row)] items-center gap-[6px] bg-[var(--s-band)] pr-[2px] pl-[6px]">
       <UiLfoSineIcon class="h-1.5 w-4 shrink-0" :style="{ color: lfo.color }" />
       <UiEditableText v-model="lfo.label" fill class="min-w-0 flex-1 !text-[length:var(--s-fs)]" />
-      <StudioButton variant="ghost" square aria-label="Close" title="Close" @click="emit('close')">
+      <StudioButton variant="ghost" square aria-label="Close" data-tip="Close" @click="emit('close')">
         <StudioIcon name="close" />
       </StudioButton>
     </div>

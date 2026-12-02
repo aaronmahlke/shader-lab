@@ -106,7 +106,7 @@ const summary = (r: SoundRule) =>
     <template v-for="scope in (['project', 'comp'] as const)" :key="scope">
       <div class="flex h-[var(--s-row)] items-center gap-[4px] text-[var(--s-dim)]">
         <span class="flex-1">{{ scope === "project" ? "Project (every comp)" : "This comp" }}</span>
-        <StudioButton variant="ghost" square :title="`Add a ${scope === 'project' ? 'project' : 'comp'} rule`" :aria-label="`Add ${scope} rule`" @click="add(scope)">
+        <StudioButton variant="ghost" square :data-tip="`Add a ${scope === 'project' ? 'project' : 'comp'} rule`" :aria-label="`Add ${scope} rule`" @click="add(scope)">
           <StudioIcon name="plus" />
         </StudioButton>
       </div>
@@ -120,7 +120,7 @@ const summary = (r: SoundRule) =>
             v-if="scope === 'project'"
             variant="ghost"
             square
-            :title="overridden.has(rule.id) ? 'Off or overridden in this comp — click to use the project rule' : 'Turn off in this comp'"
+            :data-tip="overridden.has(rule.id) ? 'Off or overridden in this comp — click to use the project rule' : 'Turn off in this comp'"
             :aria-label="overridden.has(rule.id) ? 'Use in this comp' : 'Turn off in this comp'"
             @click="toggleForComp(rule)"
           >
@@ -130,15 +130,15 @@ const summary = (r: SoundRule) =>
             type="button"
             class="flex min-w-0 flex-1 cursor-default flex-col items-start text-left"
             :class="scope === 'project' && overridden.has(rule.id) ? 'opacity-40' : ''"
-            :title="summary(rule)"
+            :data-tip="summary(rule)"
             @click="open = open === rule.id ? null : rule.id"
           >
             <span class="w-full truncate">{{ rule.label || defaultRuleLabel(rule) }}</span>
           </button>
-          <StudioButton variant="ghost" square :title="scope === 'project' ? 'Move to this comp' : 'Move to project (every comp)'" :aria-label="scope === 'project' ? 'Move to comp' : 'Move to project'" @click="move(scope, rule)">
+          <StudioButton variant="ghost" square :data-tip="scope === 'project' ? 'Move to this comp' : 'Move to project (every comp)'" :aria-label="scope === 'project' ? 'Move to comp' : 'Move to project'" @click="move(scope, rule)">
             <StudioIcon :name="scope === 'project' ? 'back' : 'forward'" />
           </StudioButton>
-          <StudioButton variant="ghost" square title="Delete rule" aria-label="Delete rule" @click="remove(scope, rule)">
+          <StudioButton variant="ghost" square data-tip="Delete rule" aria-label="Delete rule" @click="remove(scope, rule)">
             <StudioIcon name="trash" />
           </StudioButton>
         </div>
@@ -161,7 +161,7 @@ const summary = (r: SoundRule) =>
           </StudioField>
           <StudioField label="Sound">
             <div class="flex items-center gap-[4px]">
-              <span class="h-[var(--s-ctl)] min-w-0 flex-1 truncate bg-[var(--s-tile)] px-[5px] leading-[var(--s-ctl)]" :title="rule.src">{{ soundName(rule.src) }}</span>
+              <span class="h-[var(--s-ctl)] min-w-0 flex-1 truncate bg-[var(--s-tile)] px-[5px] leading-[var(--s-ctl)]" :data-tip="rule.src">{{ soundName(rule.src) }}</span>
               <label class="flex h-[var(--s-ctl)] cursor-default items-center bg-[var(--s-tile)] px-[6px] shadow-[inset_0_0_0_1px_var(--s-edge)] hover:bg-[var(--s-inset-hover)]">
                 {{ uploading === rule.id ? "Uploading…" : "File…" }}
                 <input type="file" class="hidden" accept="audio/*" @change="upload(scope, rule, $event)" />
@@ -217,7 +217,7 @@ const summary = (r: SoundRule) =>
               Add alternate…
               <input type="file" class="hidden" accept="audio/*" @change="upload(scope, rule, $event, true)" />
             </label>
-            <StudioButton v-if="rule.alternates?.length" variant="ghost" square title="Clear alternates" aria-label="Clear alternates" @click="patch(scope, rule, { alternates: undefined })">
+            <StudioButton v-if="rule.alternates?.length" variant="ghost" square data-tip="Clear alternates" aria-label="Clear alternates" @click="patch(scope, rule, { alternates: undefined })">
               <StudioIcon name="close" />
             </StudioButton>
           </div>

@@ -47,7 +47,7 @@ function shape(key: Keyframe): "linear" | "eased" | "hold" {
       type="button"
       class="absolute top-1/2 z-10 size-2.5 -translate-x-1/2 -translate-y-1/2 cursor-default border-0 bg-transparent p-0 outline-none"
       :style="{ left: left(key.time) }"
-      :title="`${label} @ ${key.time.toFixed(2)}s`"
+      :data-tip="`${label} @ ${key.time.toFixed(2)}s`"
       @pointerdown.stop="emit('key-pointerdown', key.time, $event)"
     >
       <UiKeyframeDiamond

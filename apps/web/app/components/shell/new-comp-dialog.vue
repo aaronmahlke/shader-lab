@@ -67,7 +67,7 @@ async function create() {
       >
         <div class="flex h-[var(--s-row)] items-center bg-[var(--s-band)] pr-[2px] pl-[6px]">
           <DialogTitle class="flex-1 select-none">New composition</DialogTitle>
-          <StudioButton variant="ghost" square aria-label="Close" title="Close (Esc)" @click="close(null)">
+          <StudioButton variant="ghost" square aria-label="Close" data-tip="Close" data-shortcut="Esc" @click="close(null)">
             <StudioIcon name="close" />
           </StudioButton>
         </div>

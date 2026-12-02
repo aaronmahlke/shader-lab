@@ -44,7 +44,7 @@ function onClick(e: MouseEvent) {
         class="absolute top-[3px] bottom-[3px] -translate-x-1/2 rounded-[1px]"
         :class="i === selected ? 'w-[3px] bg-[var(--s-accent)]' : m.picked ? 'w-[2px] bg-[var(--s-bright)]' : 'w-px bg-[var(--s-off)]'"
         :style="{ left: pct(m.time) }"
-        :title="m.label"
+        :data-tip="m.label"
       />
     </div>
     <span v-if="playhead != null" class="pointer-events-none absolute inset-y-0 w-px bg-[var(--s-bright)]" :style="{ left: pct(playhead) }" />
