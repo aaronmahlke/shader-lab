@@ -3995,36 +3995,26 @@ registerKeyboard({
             >
               <span v-if="playing && frameCache.buffering.value" class="mr-auto pl-[4px] text-[var(--s-dim)]">Rendering…</span>
               <span v-if="soundsNote" class="mr-auto pl-[4px] text-[var(--s-accent)]">{{ soundsNote }}</span>
-              <StudioButton
-                variant="ghost"
-                :active="soundsOpen"
-                class="!h-[16px]"
-                title="Sounds: pick a sound for each sound moment (keyboard)"
-                @click="toggleSounds"
-              >
-                <StudioIcon name="audio" /> Sounds
-              </StudioButton>
-              <StudioButton
-                variant="ghost"
-                :active="effectsOpen"
-                class="!h-[16px]"
-                title="Effects: drag onto a layer, or double-click to add to the selected layers"
-                @click="effectsOpen = !effectsOpen"
-              >
-                <StudioIcon name="shape" /> Effects
-              </StudioButton>
-              <StudioButton
-                variant="ghost"
-                :active="mixerOpen"
-                class="!h-[16px]"
-                title="Mixer (channel strips, meters)"
-                @click="toggleMixer"
-              >
-                <StudioIcon name="audio" /> Mixer
-              </StudioButton>
-              <div class="grid w-[78px]" title="Preview resolution">
-                <StudioSelect v-model="previewResolution" :options="PREVIEW_RES_OPTIONS" />
-              </div>
+              <UiTooltip label="Sound mode" shortcut="⇧ Tab" side="top">
+                <StudioButton variant="ghost" :active="soundsOpen" class="!h-[16px]" @click="toggleSounds">
+                  <StudioIcon name="audio" /> Sounds
+                </StudioButton>
+              </UiTooltip>
+              <UiTooltip label="Effects and presets" side="top">
+                <StudioButton variant="ghost" :active="effectsOpen" class="!h-[16px]" @click="effectsOpen = !effectsOpen">
+                  <StudioIcon name="shape" /> Effects
+                </StudioButton>
+              </UiTooltip>
+              <UiTooltip label="Mixer" side="top">
+                <StudioButton variant="ghost" :active="mixerOpen" class="!h-[16px]" @click="toggleMixer">
+                  <StudioIcon name="audio" /> Mixer
+                </StudioButton>
+              </UiTooltip>
+              <UiTooltip label="Preview resolution" side="top">
+                <div class="grid w-[78px]">
+                  <StudioSelect v-model="previewResolution" :options="PREVIEW_RES_OPTIONS" />
+                </div>
+              </UiTooltip>
               <div class="grid w-[78px]">
                 <StudioSelect
                   :model-value="viewport.fitMode.value ? 'fit' : String(viewport.zoomPercent.value)"
