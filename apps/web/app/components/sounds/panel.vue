@@ -829,7 +829,7 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
     <div class="flex h-[var(--s-row)] shrink-0 items-center gap-[6px] bg-[var(--s-band)] pr-[3px] pl-[6px]">
       <StudioIcon name="audio" />
       <span class="text-[var(--s-bright)]">Sounds</span>
-      <span class="size-[6px] rounded-full" :class="focused ? 'bg-[var(--s-accent)]' : 'bg-[var(--s-off)]'" :data-tip="focused ? 'Keys go to the sounds panel' : 'Click the panel to use its keys'" />
+      <span class="size-[6px] rounded-full" :class="focused ? 'bg-[var(--s-accent)]' : 'bg-[var(--s-off)]'" :data-tip="focused ? 'Keys go to this panel' : 'Click to use the panel’s keys'" />
       <span class="flex-1" />
       <span v-if="flash" class="min-w-0 truncate text-[var(--s-accent)]">{{ flash }}</span>
       <PopoverRoot v-model:open="shortcutsOpen">

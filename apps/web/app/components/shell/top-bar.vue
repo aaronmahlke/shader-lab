@@ -25,12 +25,16 @@ defineExpose({ refresh: () => tabsRef.value?.refresh() });
 
 <template>
   <header class="flex h-[32px] shrink-0 items-center gap-[2px] px-[2px]">
-    <span class="flex h-[18px] w-[24px] items-center justify-center bg-[var(--s-tile)]" aria-hidden="true">
-      <span class="flex h-[10px] w-[12px] gap-[2px]"><i class="flex-1 bg-[var(--s-accent)]" /><i class="flex-1 bg-[var(--s-accent)]" /></span>
-    </span>
-    <StudioButton variant="tile" square class="!h-[18px] !w-[18px]" aria-label="All projects" data-tip="All projects" @click="navigateTo('/')">
-      <StudioIcon name="back" />
-    </StudioButton>
+    <!-- The logo is the home button (all projects). -->
+    <button
+      type="button"
+      class="group flex h-[18px] w-[24px] cursor-default items-center justify-center rounded-[var(--s-r-ctl)] bg-[var(--s-tile)] outline-none hover:bg-[var(--s-hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--s-ring)]"
+      aria-label="All projects"
+      data-tip="All projects"
+      @click="navigateTo('/')"
+    >
+      <span class="flex h-[10px] w-[12px] gap-[2px]"><i class="flex-1 bg-[var(--s-accent)] group-hover:brightness-110" /><i class="flex-1 bg-[var(--s-accent)] group-hover:brightness-110" /></span>
+    </button>
     <StudioButton
       v-if="projectId"
       variant="tile"
@@ -64,7 +68,7 @@ defineExpose({ refresh: () => tabsRef.value?.refresh() });
 
     <slot name="tools" />
     <span class="w-[18px] shrink-0" />
-    <StudioButton variant="tile" class="!h-[18px]" data-tip="Preview (full screen)" @click="emit('preview')">
+    <StudioButton variant="tile" class="!h-[18px]" data-tip="Preview full screen" @click="emit('preview')">
       <StudioIcon name="play" /> Preview
     </StudioButton>
     <StudioButton variant="tile" active class="!h-[18px]" @click="emit('export')">

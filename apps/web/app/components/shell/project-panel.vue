@@ -58,7 +58,7 @@ function onMenuCloseAutoFocus(id: string, e: Event) {
       <UiContextMenu v-for="comp in comps" :key="comp.id" @close-auto-focus="onMenuCloseAutoFocus(comp.id, $event)">
           <div
             draggable="true"
-            :data-tip="`${comp.name}: drag into the timeline to nest, double-click to open`"
+            :data-tip="`${comp.name} · double-click to open · drag into the timeline to nest`"
             @dragstart="onCompDragStart(comp, $event)"
             @dblclick.capture.stop="openComp(comp)"
           >
@@ -89,7 +89,7 @@ function onMenuCloseAutoFocus(id: string, e: Event) {
         v-for="entry in stageComponentEntries()"
         :key="entry.name"
         draggable="true"
-        :data-tip="`${entry.label}: double-click to add, drag onto a Component field`"
+        :data-tip="`${entry.label} · double-click to add`"
         @dragstart="$event.dataTransfer?.setData(COMPONENT_DRAG_TYPE, entry.name)"
         @dblclick="emit('add-component', entry.name)"
       >

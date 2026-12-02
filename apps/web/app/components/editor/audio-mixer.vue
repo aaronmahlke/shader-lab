@@ -105,7 +105,7 @@ const fill = (db: number | undefined) => (db === undefined || !Number.isFinite(d
         :precision="1"
         unit=" dB"
         :default-value="0"
-        :data-tip="keyed(s.layer, s.volParam) ? 'Automated: edit the keys on the timeline' : 'Volume'"
+        :data-tip="keyed(s.layer, s.volParam) ? 'Automated · edit the keys on the timeline' : 'Volume'"
         :class="keyed(s.layer, s.volParam) && 'pointer-events-none opacity-60'"
         @update:model-value="setParam(s.layer!, s.volParam, $event)"
       />
@@ -139,7 +139,7 @@ const fill = (db: number | undefined) => (db === undefined || !Number.isFinite(d
 
       <!-- mute / solo -->
       <div v-if="s.layer" class="grid grid-cols-2 gap-[2px]">
-        <StudioButton :active="!!s.layer.audioMuted" class="justify-center" data-tip="Mute (sound only)" @click="toggle(s.layer!, 'audioMuted')">M</StudioButton>
+        <StudioButton :active="!!s.layer.audioMuted" class="justify-center" data-tip="Mute sound" @click="toggle(s.layer!, 'audioMuted')">M</StudioButton>
         <StudioButton :active="!!s.layer.audioSolo" class="justify-center" data-tip="Solo" @click="toggle(s.layer!, 'audioSolo')">S</StudioButton>
       </div>
       <div v-else class="h-[var(--s-ctl)]" />

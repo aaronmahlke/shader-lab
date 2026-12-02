@@ -100,7 +100,7 @@ const shown = (fx: Effect, p: ParamDef) => {
               :unit="p.unit ?? ''"
               :default-value="p.default"
               :keyframe="keyState?.(fx, p.name)"
-              :data-tip="automated?.(fx, p.name) ? 'Automated (keys)' : undefined"
+              :data-tip="automated?.(fx, p.name) ? 'Automated' : undefined"
               :class="automated?.(fx, p.name) && 'pointer-events-none opacity-60'"
               @update:model-value="setParam(i, p.name, $event)"
               @toggle-key="emit('toggle-key', fx, p.name)"

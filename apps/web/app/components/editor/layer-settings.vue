@@ -1011,7 +1011,7 @@ function isUniformVisible(def: LayerUniformDef): boolean {
     <!-- Text animators (AE's Animate ▸): plain text until one is added; presets add their progress keys. -->
     <EditorInspectorSection v-if="layer.type === 'text'" title="Animators">
       <template v-if="layer.animators?.length" #actions>
-        <StudioButton variant="ghost" class="!h-[16px]" data-tip="Save these animators (with their keys) as a preset" @click="presetDraft = { kind: 'animators', name: '' }">Save preset…</StudioButton>
+        <StudioButton variant="ghost" class="!h-[16px]" data-tip="Save as preset (with keys)" @click="presetDraft = { kind: 'animators', name: '' }">Save preset…</StudioButton>
       </template>
       <EditorPresetNameField v-if="presetDraft?.kind === 'animators'" v-model="presetDraft.name" @save="savePreset" @cancel="presetDraft = null" />
       <EditorEffectsField
@@ -1030,7 +1030,7 @@ function isUniformVisible(def: LayerUniformDef): boolean {
     <!-- Picture effects (AE's Effect Controls): the layer's own stack; drag more from the Effects list. -->
     <EditorInspectorSection v-if="hasPictureEffects" title="Effects">
       <template v-if="layer.effects?.length" #actions>
-        <StudioButton variant="ghost" class="!h-[16px]" data-tip="Save this effect stack (with its keys) as a preset" @click="presetDraft = { kind: 'effects', name: '' }">Save preset…</StudioButton>
+        <StudioButton variant="ghost" class="!h-[16px]" data-tip="Save as preset (with keys)" @click="presetDraft = { kind: 'effects', name: '' }">Save preset…</StudioButton>
       </template>
       <EditorPresetNameField v-if="presetDraft?.kind === 'effects'" v-model="presetDraft.name" @save="savePreset" @cancel="presetDraft = null" />
       <EditorEffectsField

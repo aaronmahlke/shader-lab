@@ -173,7 +173,7 @@ function reset() {
       v-for="row in modRows"
       :key="row.id"
       class="relative h-[8px] cursor-default touch-none bg-[var(--s-inset)] shadow-[inset_0_0_0_1px_var(--s-edge)]"
-      :data-tip="`Drag to set the modulation depth`"
+      data-tip="Modulation depth · drag"
       @pointerdown="onModPointerDown(row.id, $event)"
     >
       <div class="pointer-events-none absolute inset-y-px opacity-45" :style="{ left: `calc(1px + (100% - 2px) * ${row.left})`, width: `calc((100% - 2px) * ${row.width})`, background: row.color }" />
@@ -226,7 +226,7 @@ function reset() {
     class="flex size-[var(--s-ctl)] shrink-0 cursor-default items-center justify-center outline-none hover:bg-[var(--s-inset-hover)] focus-visible:shadow-[inset_0_0_0_1px_var(--s-ring)]"
     :class="keyframe === 'off' ? 'text-[var(--s-off)] hover:text-[var(--s-txt)]' : 'text-[var(--s-bright)]'"
     :aria-label="keyframe === 'on' ? 'Remove keyframe' : keyframe === 'animated' ? 'Add keyframe' : 'Animate (add keyframe)'"
-    :data-tip="keyframe === 'on' ? 'Remove keyframe' : keyframe === 'animated' ? 'Add keyframe' : 'Animate: add a keyframe'"
+    :data-tip="keyframe === 'on' ? 'Remove keyframe' : keyframe === 'animated' ? 'Add keyframe' : 'Animate · add a keyframe'"
     @click="emit('toggle-key')"
   >
     <StudioIcon :name="keyframe === 'on' ? 'key-filled' : 'key'" />

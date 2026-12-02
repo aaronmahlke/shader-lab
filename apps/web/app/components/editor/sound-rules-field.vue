@@ -120,7 +120,7 @@ const summary = (r: SoundRule) =>
             v-if="scope === 'project'"
             variant="ghost"
             square
-            :data-tip="overridden.has(rule.id) ? 'Off or overridden in this comp — click to use the project rule' : 'Turn off in this comp'"
+            :data-tip="overridden.has(rule.id) ? 'Off in this comp · click to use the project rule' : 'Turn off in this comp'"
             :aria-label="overridden.has(rule.id) ? 'Use in this comp' : 'Turn off in this comp'"
             @click="toggleForComp(rule)"
           >
@@ -135,7 +135,7 @@ const summary = (r: SoundRule) =>
           >
             <span class="w-full truncate">{{ rule.label || defaultRuleLabel(rule) }}</span>
           </button>
-          <StudioButton variant="ghost" square :data-tip="scope === 'project' ? 'Move to this comp' : 'Move to project (every comp)'" :aria-label="scope === 'project' ? 'Move to comp' : 'Move to project'" @click="move(scope, rule)">
+          <StudioButton variant="ghost" square :data-tip="scope === 'project' ? 'Move to this comp' : 'Move to project (all comps)'" :aria-label="scope === 'project' ? 'Move to comp' : 'Move to project'" @click="move(scope, rule)">
             <StudioIcon :name="scope === 'project' ? 'back' : 'forward'" />
           </StudioButton>
           <StudioButton variant="ghost" square data-tip="Delete rule" aria-label="Delete rule" @click="remove(scope, rule)">

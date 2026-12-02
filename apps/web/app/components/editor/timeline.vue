@@ -1442,7 +1442,7 @@ function layerModSources(layer: LayerInstance): ModSource[] {
 }
 
 function modTitle(sources: ModSource[]): string {
-  return `Modulated by ${sources.map((s) => s.label).join(", ")} — click to edit`;
+  return `Modulated by ${sources.map((s) => s.label).join(", ")} · click to edit`;
 }
 
 type ModCurve = { base: string; mod: string; color: string };
@@ -3063,7 +3063,7 @@ function selectAllLayers() {
             >
               <StudioIcon name="check" />
             </StudioButton>
-            <StudioButton square :active="snapping" aria-label="Snapping" :data-tip="snapping ? 'Snapping on (hold ⌥ to bypass)' : 'Snapping off'" @click="snapping = !snapping">
+            <StudioButton square :active="snapping" aria-label="Snapping" :data-tip="snapping ? 'Snapping on · hold ⌥ to bypass' : 'Snapping off'" @click="snapping = !snapping">
               <StudioIcon name="magnet" />
             </StudioButton>
           </div>
@@ -3234,7 +3234,7 @@ function selectAllLayers() {
               :min-height="LAYER_ROW_H"
               :expanded="false"
               row-id="picture-folded"
-              data-tip="Picture layers (folded in sound mode) · click the chevron for picture mode"
+              data-tip="Picture layers · back to picture mode" data-shortcut="⇧ Tab"
               @toggle-expand="emit('toggle-sound-mode')"
             >
               <template #icon><StudioIcon name="comp" /></template>
@@ -3297,7 +3297,7 @@ function selectAllLayers() {
                       ? 'bg-[var(--s-accent)] text-[var(--s-on-txt)]'
                       : 'text-[var(--s-dim)] hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-bright)]'"
                     aria-label="Pick whip: drag onto a layer to parent"
-                    data-tip="Drag onto a layer to parent"
+                    data-tip="Parent · drag onto a layer"
                     @pointerdown.stop.prevent="startPickWhip(layer.id, $event)"
                   >
                     <StudioIcon name="pickwhip" />
@@ -3389,7 +3389,7 @@ function selectAllLayers() {
                     data-drag-exclude
                     class="flex h-4 shrink-0 items-center gap-0.5 rounded-none px-1 transition-colors hover:bg-[var(--s-inset-hover)]"
                     :class="isLinkRowsOpen(row.owner, row.def.name) && 'bg-[var(--s-inset)]'"
-                    :data-tip="`${modTitle(propertyModSources(row.owner, row.def.name)).replace(' — click to edit', '')} — click to show links`"
+                    :data-tip="`${modTitle(propertyModSources(row.owner, row.def.name)).replace(' · click to edit', '')} · click to show links`"
                     @pointerdown.stop
                     @click.stop="toggleLinkRows(row.owner, row.def.name)"
                   >
@@ -3424,7 +3424,7 @@ function selectAllLayers() {
                       v-else
                       data-drag-exclude
                       class="shrink-0 cursor-ew-resize rounded-none px-0.5 tabular-nums text-[var(--s-value)] hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-bright)]"
-                      :data-tip="`${axis.def.label}: drag to scrub, click to type (⇧ fine)`"
+                      :data-tip="`${axis.def.label} · drag to scrub · click to type · ⇧ fine`"
                       @pointerdown.stop.prevent="onValuePointerDown(axis, $event)"
                     >
                       {{ formatRowValue(axis) }}
@@ -3449,7 +3449,7 @@ function selectAllLayers() {
                   data-drag-exclude
                   class="shrink-0 rounded-none px-1 tabular-nums text-[var(--s-value)] hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-bright)]"
                   :class="row.def.type === 'bool' ? 'cursor-default' : 'cursor-ew-resize'"
-                  :data-tip="row.def.type === 'bool' ? 'Click to toggle' : 'Drag to scrub, click to type (⇧ fine)'"
+                  :data-tip="row.def.type === 'bool' ? 'Click to toggle' : 'Drag to scrub · click to type · ⇧ fine'"
                   @pointerdown.stop.prevent="onValuePointerDown(row, $event)"
                 >
                   {{ formatRowValue(row) }}
@@ -3496,7 +3496,7 @@ function selectAllLayers() {
                     >
                       <StudioIcon :name="t.muted ? 'eye-off' : 'eye'" />
                     </button>
-                    <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" data-tip="Solo (⌘-click adds)" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
+                    <button type="button" class="flex h-[16px] w-[18px] items-center justify-center rounded-[2px] text-[10px] font-semibold" :class="t.solo ? 'bg-[#4aa3ff] text-black' : 'bg-[var(--s-inset)] text-[var(--s-dim)] hover:text-[var(--s-bright)]'" data-tip="Solo · ⌘-click to add" @click.stop="emit('update-track', t.id, { solo: !t.solo }, !($event.metaKey || $event.ctrlKey))">S</button>
                   </template>
                   <template #icon>
                     <span class="size-[8px] rounded-full" :style="{ background: t.color ?? 'var(--s-accent)' }" />
@@ -3504,7 +3504,7 @@ function selectAllLayers() {
                   <template #trailing>
                     <span
                       class="s-num ml-auto w-[52px] shrink-0 cursor-ew-resize rounded-[2px] bg-[var(--s-inset)] px-[4px] text-right text-[var(--s-txt)]"
-                      data-tip="Track volume: drag (⇧ fine), double-click = 0 dB"
+                      data-tip="Track volume · drag · double-click resets to 0 dB"
                       @pointerdown="onTrackVolumeDown(t, $event)"
                       @dblclick.stop="emit('update-track', t.id, { volume: 0 })"
                     >{{ (t.volume ?? 0) > 0 ? "+" : "" }}{{ (t.volume ?? 0).toFixed(1) }}</span>
@@ -3610,7 +3610,7 @@ function selectAllLayers() {
                           data-drag-exclude
                           class="flex h-4 shrink-0 items-center gap-0.5 rounded-none px-1 transition-colors hover:bg-[var(--s-inset-hover)]"
                           :class="isLinkRowsOpen(row.owner, row.def.name) && 'bg-[var(--s-inset)]'"
-                          :data-tip="`${modTitle(propertyModSources(row.owner, row.def.name)).replace(' — click to edit', '')} — click to show links`"
+                          :data-tip="`${modTitle(propertyModSources(row.owner, row.def.name)).replace(' · click to edit', '')} · click to show links`"
                           @pointerdown.stop
                           @click.stop="toggleLinkRows(row.owner, row.def.name)"
                         >
@@ -3641,7 +3641,7 @@ function selectAllLayers() {
                         data-drag-exclude
                         class="shrink-0 rounded-none px-1 tabular-nums text-[var(--s-value)] hover:bg-[var(--s-inset-hover)] hover:text-[var(--s-bright)]"
                         :class="row.def.type === 'bool' ? 'cursor-default' : 'cursor-ew-resize'"
-                        :data-tip="row.def.type === 'bool' ? 'Click to toggle' : 'Drag to scrub, click to type (⇧ fine)'"
+                        :data-tip="row.def.type === 'bool' ? 'Click to toggle' : 'Drag to scrub · click to type · ⇧ fine'"
                         @pointerdown.stop.prevent="onValuePointerDown(row, $event)"
                       >
                         {{ formatRowValue(row) }}
@@ -3682,7 +3682,7 @@ function selectAllLayers() {
                   class="absolute inset-y-0 cursor-default rounded-none transition-colors"
                   :class="r.selected ? 'bg-[var(--s-fill)] ring-1 ring-inset ring-[var(--s-select)]' : r.picked ? 'bg-[var(--s-raise)] ring-1 ring-inset ring-[var(--s-accent)]/60' : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
                   :style="layerBarStyle(rowLayer(r))"
-                  :data-tip="`${r.label}${r.name ? ` · ${r.name}` : ''}${slotOffset(r) ? ` · ${slotOffset(r) > 0 ? '+' : ''}${Math.round(slotOffset(r) * 1000)} ms` : ''}${r.music ? '' : ' · drag = offset'}`"
+                  :data-tip="`${r.label}${r.name ? ` · ${r.name}` : ''}${slotOffset(r) ? ` · ${slotOffset(r) > 0 ? '+' : ''}${Math.round(slotOffset(r) * 1000)} ms` : ''}${r.music ? '' : ' · drag to offset'}`"
                   @pointerdown.stop.prevent="!r.music && onSlotPointerDown($event, r)"
                   @click.stop="r.music && emit('select-sound-slot', r.key)"
                 >
@@ -3728,7 +3728,7 @@ function selectAllLayers() {
                       : 'bg-[var(--s-raise)] hover:bg-[#56565c]'"
                     :style="layerBarStyle(layer)"
                     :data-bar-id="layer.id"
-                    :data-tip="`${layerInPoint(layer).toFixed(2)}s – ${layerOutPoint(layer).toFixed(2)}s (double-click to ${layer.type === 'composition' ? 'open' : 'reset'})`"
+                    :data-tip="`${layerInPoint(layer).toFixed(2)}s – ${layerOutPoint(layer).toFixed(2)}s · double-click to ${layer.type === 'composition' ? 'open' : 'reset'}`"
                     @pointerdown.stop.prevent="onLayerBarPointerDown(layer, 'move', $event)"
                     @dblclick.stop="layer.type === 'composition' ? onLayerRowDblClick(layer, $event) : resetLayerTiming(layer)"
                   >
@@ -4045,7 +4045,7 @@ function selectAllLayers() {
           <!-- Scene documents: arrange a library music kit, the drop at the playhead (or auto at 0). -->
           <template v-if="kits.length">
           <DropdownMenuRoot>
-                <DropdownMenuTrigger class="flex h-[20px] items-center gap-[4px] rounded-[2px] px-[6px] hover:bg-[var(--s-inset)] hover:text-[var(--s-bright)]" data-tip="Arrange a music kit over the film, the drop at the playhead (replaces the current kit)">
+                <DropdownMenuTrigger class="flex h-[20px] items-center gap-[4px] rounded-[2px] px-[6px] hover:bg-[var(--s-inset)] hover:text-[var(--s-bright)]" data-tip="Arrange a music kit · drop at the playhead · replaces the current kit">
                   <span>♪</span><span>Music kit…</span><span class="text-[10px] opacity-60">{{ currentTime > 0.5 ? `drop ${currentTime.toFixed(2)} s` : "drop auto" }}</span>
                 </DropdownMenuTrigger>
                 <DropdownMenuPortal>

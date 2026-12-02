@@ -97,7 +97,7 @@ const soundRulesCtx = inject<{ project: Ref<SoundRule[]>; projectId: Ref<string 
           :step="0.1"
           :precision="1"
           :fill="false"
-          data-tip="0 = no grid"
+          data-tip="Beat grid · 0 = off"
           @update:model-value="emit('update', { bpm: $event > 0 ? $event : undefined })"
         />
       </StudioField>
@@ -164,7 +164,7 @@ const soundRulesCtx = inject<{ project: Ref<SoundRule[]>; projectId: Ref<string 
           </StudioButton>
         </div>
       </div>
-      <StudioButton data-tip="Snapshot the current sound (audio layers, buses, master) as a mix version" @click="emit('mix-save', `Mix ${String.fromCharCode(65 + (settings.mixVersions?.length ?? 0) % 26)}`)">
+      <StudioButton data-tip="Save the current mix as a version" @click="emit('mix-save', `Mix ${String.fromCharCode(65 + (settings.mixVersions?.length ?? 0) % 26)}`)">
         Save mix version
       </StudioButton>
       <EditorAudioEffectsField
