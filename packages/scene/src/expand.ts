@@ -108,6 +108,10 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
   const [width, height] = scene.size === "4k" ? [3840, 2160] : scene.size === "1080p" ? [1920, 1080] : scene.size;
   const fps = scene.fps;
   const bpm = scene.bpm;
+  // Framings are measured in a browser (`shaderlab check` does it): unmeasured = no camera move, said out loud.
+  scene.shots.forEach((sh, i) => {
+    if (sh.camera?.frame && ctx.framings && !ctx.framings.get(sh.id)) warn(`shots[${i}].camera.frame`, `"${sh.camera.frame}" isn't measured yet: run \`shaderlab check\` (it measures framings in a browser)`);
+  });
 
   // ---- ids unique
   const unique = (list: { id: string }[], path: string) => {

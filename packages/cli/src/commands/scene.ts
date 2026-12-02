@@ -63,13 +63,46 @@ function report(c: Compiled): boolean {
   return false;
 }
 
+/**
+ * Scene documents: measure every `camera.frame` (the target's bounds in a headless browser, inside the shot's precomp,
+ * at mid-shot) into .cache/framings/<scene>.json — the expansion reads it, so the editor and renders frame it.
+ */
+async function measureFramings(folder: string, rel: string, url: string | undefined): Promise<number> {
+  const json = JSON.parse(readFileSync(join(folder, rel), "utf8")) as { shots?: { id: string; dur?: number; camera?: { frame?: string; size?: string } }[] };
+  const framed = (json.shots ?? []).filter((s) => s.camera?.frame);
+  if (!framed.length) return 0;
+  const comp = registerScenes(folder).find((c) => c.file === rel);
+  if (!comp) return 0;
+  const out: Record<string, { zoom: number; pan: [number, number] }> = {};
+  for (const s of framed) {
+    const sel = /^[.#\[]/.test(s.camera!.frame!) ? s.camera!.frame! : `[data-frame="${s.camera!.frame}"]`;
+    const session = await openSession({ project: folder, comp: `${comp.id}--shot-${s.id}`, renderer: defaultRenderer(), url });
+    try {
+      const { page } = await session.openPage();
+      const layers = (await page.evaluate((t, q) => (window as any).__shaderlab.inspect(t, [q]), Math.max(0, (s.dur ?? 2) / 2), sel)) as { layerId: string; frameMatches?: Record<string, number[] | null> }[];
+      const hit = layers.find((l) => l.frameMatches?.[sel]);
+      if (hit) {
+        out[s.id] = frameRect(hit.frameMatches![sel]!, (s.camera!.size ?? "close") as never);
+        log(`frame "${s.id}": ${sel} at [${hit.frameMatches![sel]!.join(", ")}] → zoom ${out[s.id]!.zoom}, pan ${out[s.id]!.pan.join(", ")}`);
+      } else log(`⚠ frame "${s.id}": no visible ${sel} in the shot`);
+    } finally {
+      await session.close();
+    }
+  }
+  const dir = join(folder, ".cache", "framings");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${rel.replace(/[\\/]/g, "_")}.json`), JSON.stringify(out, null, 2));
+  return Object.keys(out).length;
+}
+
 export const checkCommand = defineCommand({
-  meta: { name: "check", description: "Validate a scene file: shots, names, components, comps, sound roles, time keys. Nothing is written." },
-  args: sceneArgs,
-  run({ args }) {
+  meta: { name: "check", description: "Validate a scene file: shots, names, components, comps, sound roles, time keys. Scene documents: also measures camera framings (headless browser) unless --offline." },
+  args: { ...sceneArgs, offline: { type: "boolean", description: "Don't open a browser (framings stay as last measured)" }, url: { type: "string", description: "Editor server URL (default: start one)" } },
+  async run({ args }) {
     if (isDoc(String(args.scene))) {
       const folder = resolve(String(args.project));
       const rel = relativeScene(folder, String(args.scene));
+      if (!args.offline && checkDoc(folder, rel).r?.scene) await measureFramings(folder, rel, args.url ? String(args.url) : undefined);
       const { r, error } = checkDoc(folder, rel);
       if (error || !r) return void (log(`✗ ${error}`), (process.exitCode = 1));
       if (reportDoc(r)) log(`✓ ok: ${r.shots.length} shots, ${r.comp.settings!.duration.toFixed(2)} s, ${r.comp.layers.length} layers (open it in the editor or render it as "${r.scene!.name}")`);

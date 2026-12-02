@@ -23,6 +23,6 @@ export const initCommand = defineCommand({
     const tpl = resolve(dirname(new URL(import.meta.url).pathname), "../../templates/helpers");
     for (const f of readdirSync(tpl)) copyFileSync(join(tpl, f), join(folder, "components", "helpers", f));
     log(`✓ ${name} → ${folder}`);
-    log("next: put UI components in components/ (see `shaderlab docs components`), write scenes/film.yaml (`shaderlab docs scene`), then `shaderlab build`.");
+    log("next: UI components in components/ (`shaderlab docs components`), a scene document scenes/film.json (`shaderlab docs scene`, `shaderlab docs layers`), then `shaderlab check <project> scenes/film.json` and `shaderlab still` to look at frames.");
   },
 });

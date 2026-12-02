@@ -30,6 +30,11 @@ const stagedLayers = computed(() =>
   props.layers.filter((layer) => layer.type === "component" && layer.enabled),
 );
 
+function stageProps(layer: LayerInstance): Record<string, unknown> {
+  const p = layer.values.props;
+  return p && typeof p === "object" && !Array.isArray(p) ? (p as Record<string, unknown>) : {};
+}
+
 function stagedComponent(layer: LayerInstance) {
   const name = componentNameFromValues(layer.values);
   return name ? resolveStageComponent(name) : null;
@@ -65,7 +70,8 @@ defineExpose({
       :class="{ [PROJECT_THEME_CLASS]: projectThemeActive && !!projectComponentInfo(componentNameFromValues(layer.values) ?? '') }"
     >
       <EditorStageSequenceScope :layer-id="layer.id">
-        <component :is="stagedComponent(layer)" v-if="stagedComponent(layer)" />
+        <!-- Props per shot / instance (scene "props"): one component, different content. -->
+        <component :is="stagedComponent(layer)" v-if="stagedComponent(layer)" v-bind="stageProps(layer)" />
       </EditorStageSequenceScope>
     </div>
   </div>

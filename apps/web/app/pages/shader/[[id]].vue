@@ -1192,6 +1192,23 @@ if (import.meta.client) {
           }),
         );
         const mine = cues.filter((c) => c.layerId === l.id);
+        // The same matches in FRAME fractions (camera framing): the stage's content box spans the frame width,
+        // centered vertically, at the layer's untransformed placement.
+        const frameMatches = Object.fromEntries(
+          Object.entries(matches).map(([sel, m]) => {
+            if (!m || !host || !root || !box) return [sel, null];
+            const cs = getComputedStyle(host);
+            const hb = host.getBoundingClientRect();
+            const left = hb.left + parseFloat(cs.paddingLeft), top = hb.top + parseFloat(cs.paddingTop);
+            const cw = hb.width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+            const ch = hb.height - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+            const fw = Number(settings.value.width ?? 1920), fh = Number(settings.value.height ?? 1080);
+            const hFrac = (ch / Math.max(1, cw)) * (fw / fh);
+            const el = { x: box.left + m[0]! * box.width, y: box.top + m[1]! * box.height, w: m[2]! * box.width, h: m[3]! * box.height };
+            const top0 = 0.5 - hFrac / 2;
+            return [sel, [(el.x - left) / cw, top0 + ((el.y - top) / ch) * hFrac, el.w / cw, (el.h / ch) * hFrac].map((v) => Math.round(v * 10000) / 10000)];
+          }),
+        );
         return {
           layer: l.name ?? l.id,
           layerId: l.id,
@@ -1201,6 +1218,7 @@ if (import.meta.client) {
           targets,
           visible: !!root && !!box && box.width > 0 && getComputedStyle(host!).visibility !== "hidden" && getComputedStyle(host!).display !== "none",
           matches,
+          frameMatches,
         };
       });
     },

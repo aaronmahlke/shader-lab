@@ -1,0 +1,24 @@
+# Night log (2026-12-02 → 03)
+
+Aaron asked: build overnight, prepare everything possible. Rules I kept: only my own test project and the
+`feat/scene-model-v2` branch; no deploys; nothing touches Aaron's projects (Kit test, Atlasflow previews) or Atlasflow.
+
+## Done
+
+1. **Agent docs** (`db26e09`): effects + text animators in `docs/scene.md` and the generated `docs layers`; shot
+   override keys explained; legacy params hidden from the reference. `components.md` told agents to make a wrapper
+   per variant and to scale app UI ×3 — the exact cause of the PrPage/PrMerge mess. Now: one component per UI, props
+   per shot, whole screen at real layout size, framing by the shot.
+
+2. **From-scratch run** (a 10 s film in a fresh project, only from the docs; my scratchpad `night-film`). Worked
+   first time: `init`, words-rise text animator, blur-in effect, mesh background, `check`, `outline`, `still`. Fixed:
+   - **Shot `props` never reached the component** (the stage rendered `<component :is>` without them). Cards hid it by
+     generating one component per card text. Now props work: one component, different content per shot.
+   - **`camera.frame` did nothing for scene documents**, silently. Now `shaderlab check` measures every framing in a
+     headless browser (inside the shot's precomp, mid-shot) into `.cache/framings/`; the editor and renders use it;
+     an unmeasured framing is a warning. Verified: list framed medium, badge close-up (sharp at zoom 8).
+   - `init` pointed agents to the old YAML + `build` flow.
+
+## In progress
+
+## Open / for Aaron
