@@ -56,7 +56,9 @@ Aaron asked: build overnight, prepare everything possible. Rules I kept: only my
   it *decoding* the SVG, because every capture embeds the whole editor's CSS (≈1.4–1.7 MB: Tailwind + tokens +
   fonts). I tried pruning it to the rules that match the component (+ root rules): it changed the layout of some
   frames (spacing), so I reverted it (the unpruned build reproduces the reference frames exactly). Worth a careful
-  daytime pass (find which dropped rule matters; e.g. ancestor-dependent selectors).
+  daytime pass. Follow-up test: rendering the Inbox component with all 967 rules vs only the 136 matching ones
+  (fonts excluded on both sides) is **pixel-identical**, so pruning itself is sound; my shipped attempt broke
+  something in how it re-added the @font-face rules (moved before everything, per-family) — that's where to look.
 - Components narrower than the frame sit at the **left** edge (the stage spans the frame width, the component is
   left-aligned in it). Framing fixes it per shot; a "center by default" change would shift existing scenes (the
   PrPage conversion assumed left-aligned). Your call.
