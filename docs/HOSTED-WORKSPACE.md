@@ -74,8 +74,9 @@ do either.
 
 - Import a local project folder (today's format: shaderlab.json, scenes/*.json, components/, assets/) into a
   workspace — the zip import path, extended. Atlasflow previews + Kit test first.
-- Sounds: the user's own (Splice) sounds are licensed per person → they stay **personal** unless the license allows
-  sharing; workspace packs hold only shareable / own sounds. Check Splice terms before shipping team packs.
+- Assets (sounds, media, fonts): uploaded files are **shared with the workspace** like any other file, no reference
+  system. Upload / first publish shows a one-time note: "Assets you add are shared with everyone in this workspace —
+  make sure you have the rights to share them." Rights are the uploader's responsibility (also in the terms).
 
 ## 9. Rollout
 
