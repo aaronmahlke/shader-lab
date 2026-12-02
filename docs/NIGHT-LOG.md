@@ -35,6 +35,10 @@ Aaron asked: build overnight, prepare everything possible. Rules I kept: only my
    and keys from the playhead; animator presets only land on text layers. API: GET/POST/DELETE
    `/api/projects/:id/presets` (local mode). Verified save + apply via the UI.
 
+5. **Atlasflow checklist** (`docs/ATLASFLOW-DEPLOY.md`): the 5 causes of the failing deploys (all fixed, docker build
+   + container smoke test pass), env vars, no new migrations since the live version, the local-vs-database-mode
+   caveat, and the exact commands for a preview environment (not run). Nothing deployed.
+
 ## In progress
 
 ## Open / for Aaron
