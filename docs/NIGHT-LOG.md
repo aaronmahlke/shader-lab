@@ -29,6 +29,12 @@ Aaron asked: build overnight, prepare everything possible. Rules I kept: only my
    Directional Blur, Color Correct. Effect passes no longer depend on param values at compile time (an animation
    starting at 0 would never have shown). Verified each in a render.
 
+4. **Presets** (library groundwork, local for now): "Save preset…" on a layer's Effects / Animators section (inline
+   name, no prompt) writes `presets/<name>.json` (items + keys relative to their start); the Effects list shows a
+   Presets group (drag onto a layer or double-click = selected layers; right-click → delete); applying gives new ids
+   and keys from the playhead; animator presets only land on text layers. API: GET/POST/DELETE
+   `/api/projects/:id/presets` (local mode). Verified save + apply via the UI.
+
 ## In progress
 
 ## Open / for Aaron

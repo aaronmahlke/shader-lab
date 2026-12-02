@@ -61,6 +61,8 @@ type Emits = {
   "toggle-stopwatch": [paramName: string];
   "toggle-keyframe": [paramName: string];
   "set-animated-value": [paramName: string, value: number];
+  /** Save the layer's effects / animators as a project preset. */
+  "save-preset": [kind: "effects" | "animators", name: string];
   /** Keys 0 → 1 on a param from the playhead over `dur` seconds (animator presets). */
   "animate-in": [paramName: string, dur: number];
   /** Make this setting a comp prop (settable per precomp instance). */
@@ -615,6 +617,15 @@ function onAnimatorsChange(next: LayerEffect[]) {
   history?.record();
 }
 
+// ---- presets: save this layer's effects / animators (with their keys) into the project
+const presetDraft = ref<{ kind: "effects" | "animators"; name: string } | null>(null);
+function savePreset() {
+  const d = presetDraft.value;
+  if (!d || !d.name.trim()) return;
+  emit("save-preset", d.kind, d.name.trim());
+  presetDraft.value = null;
+}
+
 // ---- picture effects (layer.effects; params keyframe as fx:<id>:<param>)
 const PICTURE_EFFECT_DEFS = Object.entries(LAYER_EFFECTS).map(([type, d]) => ({ type, label: d.label, params: d.params }));
 /** Layers that draw something of their own (generators, precomps) take effects; adjustment / control layers don't. */
@@ -999,6 +1010,10 @@ function isUniformVisible(def: LayerUniformDef): boolean {
 
     <!-- Text animators (AE's Animate ▸): plain text until one is added; presets add their progress keys. -->
     <EditorInspectorSection v-if="layer.type === 'text'" title="Animators">
+      <template v-if="layer.animators?.length" #actions>
+        <StudioButton variant="ghost" class="!h-[16px]" title="Save these animators (with their keys) as a preset" @click="presetDraft = { kind: 'animators', name: '' }">Save preset…</StudioButton>
+      </template>
+      <EditorPresetNameField v-if="presetDraft?.kind === 'animators'" v-model="presetDraft.name" @save="savePreset" @cancel="presetDraft = null" />
       <EditorEffectsField
         :model-value="(layer.animators ?? []) as LayerEffect[]"
         :defs="ANIMATOR_DEFS"
@@ -1014,6 +1029,10 @@ function isUniformVisible(def: LayerUniformDef): boolean {
 
     <!-- Picture effects (AE's Effect Controls): the layer's own stack; drag more from the Effects list. -->
     <EditorInspectorSection v-if="hasPictureEffects" title="Effects">
+      <template v-if="layer.effects?.length" #actions>
+        <StudioButton variant="ghost" class="!h-[16px]" title="Save this effect stack (with its keys) as a preset" @click="presetDraft = { kind: 'effects', name: '' }">Save preset…</StudioButton>
+      </template>
+      <EditorPresetNameField v-if="presetDraft?.kind === 'effects'" v-model="presetDraft.name" @save="savePreset" @cancel="presetDraft = null" />
       <EditorEffectsField
         :model-value="(layer.effects ?? []) as LayerEffect[]"
         :defs="PICTURE_EFFECT_DEFS"

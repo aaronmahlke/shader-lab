@@ -5,7 +5,14 @@
  */
 import { LAYER_EFFECTS } from "@shader-lab/core";
 
-const emit = defineEmits<{ apply: [type: string]; close: [] }>();
+type Preset = { id: string; name: string; kind: "effects" | "animators"; items: { type: string }[] };
+const { presets = [] } = defineProps<{ presets?: Preset[] }>();
+const emit = defineEmits<{ apply: [type: string]; close: []; "delete-preset": [id: string] }>();
+/** Project presets (saved effect stacks and text animators): apply like an effect ("preset:<id>"). */
+const shownPresets = computed(() => {
+  const q = query.value.trim().toLowerCase();
+  return presets.filter((p) => !q || p.name.toLowerCase().includes(q));
+});
 const query = ref("");
 const groups = computed(() => {
   const q = query.value.trim().toLowerCase();
@@ -47,7 +54,27 @@ function onDragStart(e: DragEvent, type: string) {
           {{ it.label }}
         </StudioListRow>
       </template>
-      <p v-if="!groups.length" class="px-[6px] py-[6px] text-[var(--s-dim)]">No effect matches.</p>
+      <template v-if="shownPresets.length">
+        <div class="px-[6px] pt-[6px] pb-[2px] text-[var(--s-dim)] select-none">Presets</div>
+        <UiContextMenu v-for="p in shownPresets" :key="`p-${p.id}`">
+          <StudioListRow
+            :selected="selected === `preset:${p.id}`"
+            draggable="true"
+            :title="`${p.kind === 'animators' ? 'Text animators' : 'Effects'}: ${p.items.map((i) => i.type).join(', ')} · drag onto a layer, double-click = selected`"
+            @dragstart="onDragStart($event, `preset:${p.id}`)"
+            @click="selected = `preset:${p.id}`"
+            @dblclick="emit('apply', `preset:${p.id}`)"
+          >
+            <template #icon><StudioIcon :name="p.kind === 'animators' ? 'text' : 'shape'" /></template>
+            {{ p.name }}
+            <template #meta>{{ p.kind === "animators" ? "text" : "fx" }}</template>
+          </StudioListRow>
+          <template #menu>
+            <UiContextMenuItem tone="danger" @click="emit('delete-preset', p.id)">Delete preset</UiContextMenuItem>
+          </template>
+        </UiContextMenu>
+      </template>
+      <p v-if="!groups.length && !shownPresets.length" class="px-[6px] py-[6px] text-[var(--s-dim)]">No effect matches.</p>
     </div>
   </div>
 </template>

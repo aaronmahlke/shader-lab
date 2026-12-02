@@ -76,6 +76,13 @@ lines (`by`: 0 chars, 1 words, 2 lines; `order`: 0 forward, 1 reverse, 2 from ce
 
 The old flat `anim*` text params still render but are legacy; use animators.
 
+**Presets** (`<project>/presets/<id>.json`): saved effect stacks / text animators with their keys,
+`{ "id", "name", "kind": "effects" | "animators", "items": [ …effects or animators… ], "keys": [{ "item": <item id>,
+"param": "radius", "keys": [{ "time": 0, "value": 30 }, { "time": 0.7, "value": 0 }] }] }` (key times relative to the
+preset's start). Aaron saves them from the inspector and drags them from the Effects list. To use one in a scene, copy
+its items into the layer's `effects` / `animators` and its keys into those params' keyframes (offset to where it should
+start). Make reusable looks presets instead of re-typing them.
+
 ## Shots
 **One component per UI, never a copy per framing.** A component renders the whole screen at its real layout size
 (e.g. a full GitHub page 1280 px wide, no `transform: scale()`, no scrolled/cropped variants). Each shot frames the

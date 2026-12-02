@@ -6,6 +6,7 @@ import type {
   LFOSource,
   ModulationAssignment,
   PropertyTrack,
+  LayerEffect,
   CompositionConfig,
   CompositionSettings,
 } from "@shader-lab/core";
@@ -1889,6 +1890,7 @@ function onMoveClips(ids: string[], trackId: string | null) {
 const effectsOpen = ref(false);
 const selectedIdsForEffects = () => [...(selectedLayerIds.value.size ? selectedLayerIds.value : selectedLayerId.value ? [selectedLayerId.value] : [])];
 function addEffect(layerIds: string[], type: string) {
+  if (type.startsWith("preset:")) return applyPreset(layerIds, type.slice("preset:".length));
   const def = LAYER_EFFECTS[type];
   if (!def) return;
   let added = 0;
@@ -1899,6 +1901,56 @@ function addEffect(layerIds: string[], type: string) {
     added++;
   }
   if (added) history.record();
+}
+// ---- presets (project presets/*.json; the hosted library will serve the same shape)
+type Preset = { id: string; name: string; kind: "effects" | "animators"; items: LayerEffect[]; keys: { item: string; param: string; keys: PropertyTrack["keys"] }[] };
+const presets = ref<Preset[]>([]);
+async function loadPresets() {
+  if (!projectId.value) return;
+  presets.value = (await $fetch<{ presets: Preset[] }>(`/api/projects/${projectId.value}/presets`).catch(() => ({ presets: [] }))).presets;
+}
+watch(projectId, () => void loadPresets(), { immediate: true });
+/** A layer's effects / animators + their keys (times relative to their first key) → presets/<name>.json. */
+async function savePreset(layerId: string, kind: "effects" | "animators", name: string) {
+  const layer = layers.value.find((l) => l.id === layerId);
+  const items = (kind === "effects" ? layer?.effects : layer?.animators) ?? [];
+  if (!layer || !items.length) return;
+  const prefix = kind === "effects" ? "fx" : "anim";
+  const own = tracks.value.filter((t) => t.layerId === layerId && t.enabled && t.keys.length && items.some((i) => t.paramName.startsWith(`${prefix}:${i.id}:`)));
+  const t0 = Math.min(...own.flatMap((t) => t.keys.map((k) => k.time)), Infinity);
+  const keys = own.map((t) => {
+    const [, item, param] = /^[a-z]+:(.+):([^:]+)$/.exec(t.paramName)!;
+    return { item: item!, param: param!, keys: t.keys.map((k) => ({ ...k, time: Math.round((k.time - t0) * 1000) / 1000 })) };
+  });
+  await $fetch(`/api/projects/${projectId.value}/presets`, { method: "POST", body: { name, kind, items: JSON.parse(JSON.stringify(items)), keys } }).catch((e) => console.warn("[presets] save failed", e));
+  await loadPresets();
+}
+async function deletePreset(id: string) {
+  await $fetch(`/api/projects/${projectId.value}/presets/${id}`, { method: "DELETE" }).catch(() => {});
+  await loadPresets();
+}
+/** A preset onto layers: its items (new ids) and their keys from the playhead. Animator presets only on text layers. */
+function applyPreset(layerIds: string[], presetId: string) {
+  const p = presets.value.find((x) => x.id === presetId);
+  if (!p) return;
+  const prefix = p.kind === "effects" ? "fx" : "anim";
+  let next = tracks.value;
+  let applied = 0;
+  for (const l of layers.value) {
+    if (!layerIds.includes(l.id) || l.type === "audio" || (p.kind === "animators" && l.type !== "text")) continue;
+    const ids = new Map(p.items.map((i) => [i.id, `${i.type}-${Math.random().toString(36).slice(2, 7)}`]));
+    const items = p.items.map((i) => ({ ...JSON.parse(JSON.stringify(i)), id: ids.get(i.id)! }));
+    if (p.kind === "effects") l.effects = [...(l.effects ?? []), ...items];
+    else l.animators = [...(l.animators ?? []), ...items];
+    for (const k of p.keys) {
+      const name = `${prefix}:${ids.get(k.item)}:${k.param}`;
+      next = [...next.filter((t) => !(t.layerId === l.id && t.paramName === name)), { layerId: l.id, paramName: name, enabled: true, keys: k.keys.map((key) => ({ ...key, time: Math.round((currentTime.value + key.time) * 1000) / 1000 })) }];
+    }
+    applied++;
+  }
+  if (!applied) return;
+  tracks.value = next;
+  history.record();
 }
 function onEffectDragOver(e: DragEvent) {
   if (e.dataTransfer?.types.includes("application/x-effect")) e.preventDefault();
@@ -4018,7 +4070,7 @@ registerKeyboard({
         </aside>
 
         <aside v-if="effectsOpen && !previewing" class="w-[240px] shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]">
-          <EditorEffectsBrowser @apply="(t: string) => addEffect(selectedIdsForEffects(), t)" @close="effectsOpen = false" />
+          <EditorEffectsBrowser :presets="presets" @apply="(t: string) => addEffect(selectedIdsForEffects(), t)" @delete-preset="deletePreset" @close="effectsOpen = false" />
         </aside>
 
         <aside
@@ -4054,6 +4106,7 @@ registerKeyboard({
           @toggle-keyframe="toggleKeyframeAtPlayhead(selectedLayer.id, $event)"
           @set-animated-value="(param, value) => setAnimatedValue(selectedLayer!.id, param, value)"
           @animate-in="(param: string, dur: number) => animateIn(selectedLayer!.id, param, dur)"
+          @save-preset="(kind: 'effects' | 'animators', name: string) => savePreset(selectedLayer!.id, kind, name)"
           @set-parent="(parentId, point) => setLayerParent(selectedLayer!.id, parentId, point)"
           @expose-prop="(param, label) => exposeProp(selectedLayer!.id, param, label)"
           />
