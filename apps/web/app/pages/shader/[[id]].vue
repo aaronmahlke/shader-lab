@@ -1711,7 +1711,7 @@ watch(
 
 // ---- scoring mode: Ableton-like tracks + clips (clips are audio layers with `track`; tracks in settings.audioTracks)
 const TRACK_COLORS = ["#e8a33a", "#4aa3ff", "#5bd16b", "#d85cf2", "#f25c5c", "#5cf2d8", "#f2d85c", "#9b8cff"];
-/** A library sound dropped on a track (or the empty row → a new track named after its type) at `time`. */
+/** A library sound dropped on a track (or the empty row → a new track named after its type) at `time`. Loops by default (Ableton): dragging its end past the sound repeats it. */
 async function onDropClip(trackId: string | null, time: number, soundId: string) {
   const r = await $fetch<{ url: string; name: string; duration: number | null; category?: string }>("/api/sounds/import", { method: "POST", body: { projectId: projectId.value, id: soundId } }).catch(() => null);
   if (!r) return;
@@ -1726,7 +1726,7 @@ async function onDropClip(trackId: string | null, time: number, soundId: string)
   }
   const dur = r.duration ?? 1;
   const id = `clip-${Math.random().toString(36).slice(2, 10)}`;
-  layers.value = [...layers.value, { id, type: "audio", name: r.name, enabled: true, track: tid, timing: { in: time, out: Math.min(settings.value.duration, time + dur) }, values: { src: r.url, volume: 0 } } as LayerInstance];
+  layers.value = [...layers.value, { id, type: "audio", name: r.name, enabled: true, track: tid, timing: { in: time, out: Math.min(settings.value.duration, time + dur) }, values: { src: r.url, volume: 0, loop: true } } as LayerInstance];
   selectedLayerId.value = id;
   selectedLayerIds.value = new Set([id]);
   overwriteBy([id]);
