@@ -900,7 +900,9 @@ let lastExportFrameTime: number | null = null;
 function seekStageToCompTime(tSec: number): void {
   const offsets = new Map<string, number>();
   for (const { layer, inOffset } of stagedComponents.value) {
-    offsets.set(layer.id, Math.max(0, (tSec - inOffset - (layer.timing?.in ?? 0)) * 1000));
+    // startOffset: the component starts that far into its own time (a cut-in continues where the wide shot was).
+    const skip = typeof layer.values.startOffset === "number" ? layer.values.startOffset : 0;
+    offsets.set(layer.id, Math.max(0, (tSec - inOffset - (layer.timing?.in ?? 0) + skip) * 1000));
   }
   seekStageSequences((layerId) => {
     if (layerId === null) return Math.max(0, tSec * 1000);

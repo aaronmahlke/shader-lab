@@ -87,7 +87,7 @@ In the editor, double-click a shot to open it. **A camera films its container**:
 scene's camera films the whole scene (shots included), so they nest. Two cameras in the same container at the same
 time: the topmost wins (AE's rule).
 
-One thing per shot: `ui` (a real product component), `card` (word reveal) or `scene` (a nested scene). `camera` is a
+One thing per shot: `ui` (a real product component), `card` (word reveal) or `scene` (a nested scene). `props` gives the ui component its content for this shot; `from` starts it that many seconds into its own time, so a cut-in on the same screen continues where the previous shot was (same `ui`, same `props`, `from` = the previous shot's length). `camera` is a
 move over the shot (`zoom` target or [from, to], `pan`, `ease`, `cut`, `frame` + `size`): it becomes the camera inside
 the shot's precomp. For a move across cuts write `camera.keys` (`{ at, zoom, pan, ease, cut }`, the ease is the move
 INTO the key): the scene camera, which films the shots (with their own cameras) like a camera filming screens. `cursor`, `transition` (whip-left/right/up/down over the previous shot's overlap), `scale`,

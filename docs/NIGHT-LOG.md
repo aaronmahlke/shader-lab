@@ -19,6 +19,12 @@ Aaron asked: build overnight, prepare everything possible. Rules I kept: only my
      an unmeasured framing is a warning. Verified: list framed medium, badge close-up (sharp at zoom 8).
    - `init` pointed agents to the old YAML + `build` flow.
 
+   - **Cut-ins restarted the screen's clock** (each shot is its own precomp): new shot field `from` (component
+     `startOffset`, like audio's): the close-up continues where the wide shot was. Cues shift with it. Verified at
+     the cut (badge stays at 3).
+   - Sound: `score kit --drop in:claim` warned that two cuts were off the beat → put shots on the bar grid → drop
+     lands on the claim cut. Full render 300 frames in 6 s, QA clean (-14.1 LUFS, 3 cuts).
+
 ## In progress
 
 ## Open / for Aaron

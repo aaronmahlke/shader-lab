@@ -110,6 +110,7 @@ export const Shot = z
       .describe("The next shot starts this much before this one ends (its transition time). Negative = a gap: the next shot starts that much after this one ends."),
     ui: z.string().optional().describe("A Vue component in components/ (real product UI)."),
     props: z.record(z.string(), z.unknown()).optional().describe("Props for the ui component / settings for the nested scene."),
+    from: z.number().min(0).optional().describe("Start the ui component this many seconds into its own time: a cut-in on the same screen continues where the previous shot was (same component, same props)."),
     card: z.string().optional().describe("Text card: words reveal one by one."),
     scene: z.string().optional().describe("Nest another scene (by id) as this shot, like an AE precomp."),
     transition: z

@@ -252,7 +252,7 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
     let content: LayerInstance | null = null;
     if (s.ui) {
       if (ctx.components && !ctx.components.has(s.ui)) err(`${path}.ui`, `no component "${s.ui}" in components/`);
-      content = { id: sid, type: "component", name: p.name, enabled: true, timing, values: { ...defaults("component"), componentName: s.ui, stageWidth: width, captureScale: CAPTURE_FLOOR, ...(s.props ? { props: s.props } : {}) } };
+      content = { id: sid, type: "component", name: p.name, enabled: true, timing, values: { ...defaults("component"), componentName: s.ui, stageWidth: width, captureScale: CAPTURE_FLOOR, ...(s.props ? { props: s.props } : {}), ...(s.from ? { startOffset: s.from } : {}) } };
     } else if (s.card) {
       const name = ctx.cardComponent?.(s.card) ?? "SceneCard";
       content = { id: sid, type: "component", name: p.name, enabled: true, timing, values: { ...defaults("component"), componentName: name, stageWidth: width, captureScale: CAPTURE_FLOOR, props: { text: s.card } } };
@@ -382,7 +382,7 @@ export function expand(scene: Scene, ctx: ExpandContext = {}): Expanded {
 
   // ---- every shot is a precomp: content + camera + its layers on the shot's clock
   const subcomps: Record<string, CompositionConfig> = {};
-  const CONTENT_VALUE_KEYS = new Set(["componentName", "stageWidth", "captureScale", "props", "compRefId", "pointer"]);
+  const CONTENT_VALUE_KEYS = new Set(["componentName", "stageWidth", "captureScale", "props", "compRefId", "pointer", "startOffset"]);
   scene.shots.forEach((s, i) => {
     const p = shots[i]!;
     const sid = `shot:${s.id}`;

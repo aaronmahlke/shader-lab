@@ -341,6 +341,17 @@ export const LAYER_TEMPLATES: Record<LayerType, LayerTemplate> = {
         step: 1,
         keyframeable: false,
       },
+      {
+        // Start this far into the component's own time (a cut-in continues where the wide shot was).
+        name: "startOffset",
+        type: "float",
+        label: "Start at",
+        default: 0,
+        min: 0,
+        max: 600,
+        step: 0.01,
+        keyframeable: false,
+      },
       // Pointer layer (same comp) that drives :hover / :active in this component.
       { name: "pointer", type: "text", label: "Pointer", default: "", keyframeable: false },
       {

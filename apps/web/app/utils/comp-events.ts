@@ -166,8 +166,11 @@ function walk(
 
     // Component cues (declared in layer time).
     if (layer.type === "component") {
+      // A component started later in its own time (startOffset) shows its cues that much earlier; ones before it never happen.
+      const skip = typeof layer.values.startOffset === "number" ? layer.values.startOffset : 0;
       for (const c of cuesForLayer(id)) {
-        out.push({ ...base, time: offset + (layer.timing?.in ?? 0) + c.time, type: "cue", name: c.name, data: c.data });
+        if (c.time < skip - 1e-6) continue;
+        out.push({ ...base, time: offset + (layer.timing?.in ?? 0) + c.time - skip, type: "cue", name: c.name, data: c.data });
       }
     }
 
