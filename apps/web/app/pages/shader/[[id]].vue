@@ -1117,14 +1117,20 @@ if (import.meta.client) {
     select: (id: string | null) => { selectedLayerIds.value = new Set(id ? [id] : []); selectedLayerId.value = id ?? null; },
     captureStats: () => lastCaptureStats,
     /** Bench one preview frame at `t`: seek, component capture, render (ms per phase, no readback). */
-    benchFrame: async (t: number) => {
+    benchFrame: async (t: number, full = false) => {
       const a = performance.now();
       seekStageToCompTime(t);
       await nextTick();
       const b = performance.now();
       await componentCapture.captureAll(t);
       const c = performance.now();
-      renderFrame(t);
+      // full: as the RAM preview renders kept frames (every motion-blur sample).
+      fullQualityRender = full;
+      try {
+        renderFrame(t);
+      } finally {
+        fullQualityRender = false;
+      }
       const gl = (getCanvas() as HTMLCanvasElement | null)?.getContext("webgl2") ?? (getCanvas() as HTMLCanvasElement | null)?.getContext("webgl");
       if (gl) { const px = new Uint8Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); }
       const d = performance.now();

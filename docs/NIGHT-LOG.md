@@ -39,6 +39,13 @@ Aaron asked: build overnight, prepare everything possible. Rules I kept: only my
    + container smoke test pass), env vars, no new migrations since the live version, the local-vs-database-mode
    caveat, and the exact commands for a preview environment (not run). Nothing deployed.
 
+6. **RAM preview speed check** (old open item): RAM preview renders kept frames with every motion-blur sample (like
+   AE's RAM preview, deliberate). Measured on the Kit test copy: render 2–13 ms per frame with 2 samples or all of
+   them, so it isn't the bottleneck (DOM capture of components is). No change; `benchFrame(t, full)` hook kept.
+7. **Sanity**: scene 29/29, web shared 100/100, core 215 pass / 7 fail — all 7 are GPU tests whose native `gl` module
+   doesn't load under bun on this Mac (6 failed before tonight; the 7th is the new blur test, verified by renders
+   instead). Typecheck clean (web, cli, scene, core sources).
+
 ## In progress
 
 ## Open / for Aaron
