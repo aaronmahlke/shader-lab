@@ -146,13 +146,6 @@ const timelineSnapping = computed({
   set: (snapping) => updateLayoutPrefs({ timelineSnapping: snapping }),
 });
 
-const { onPointerDown: onTimelineResizePointerDown } = useVerticalPaneResize({
-  height: timelineHeight,
-  min: 120,
-  getMax: () => Math.max(160, (editorSplitRef.value?.clientHeight ?? 600) - 120),
-  // Each mode remembers its own height (sound mode: taller, for the tracks).
-  onResizeEnd: () => updateLayoutPrefs(soundsOpen.value ? { soundTimelineHeight: timelineHeight.value } : { timelineHeight: timelineHeight.value }),
-});
 
 // --- Load composition from server or preset ---
 
@@ -1614,22 +1607,15 @@ onMounted(() => (draftRaf = requestAnimationFrame(draftSync)));
 onBeforeUnmount(() => draftRaf !== null && cancelAnimationFrame(draftRaf));
 
 /** Sounds panel width (right side): drag its left edge; remembered. */
-const soundsWidth = ref(720);
-onMounted(() => {
-  const w = Number(localStorage.getItem("sounds.width"));
-  if (w >= 320) soundsWidth.value = w;
-});
-function onSoundsResize(e: PointerEvent) {
-  e.preventDefault();
-  const x0 = e.clientX, w0 = soundsWidth.value;
-  const move = (ev: PointerEvent) => (soundsWidth.value = Math.round(Math.min(window.innerWidth * 0.75, Math.max(320, w0 + (x0 - ev.clientX)))));
-  const up = () => {
-    window.removeEventListener("pointermove", move);
-    window.removeEventListener("pointerup", up);
-    localStorage.setItem("sounds.width", String(soundsWidth.value));
-  };
-  window.addEventListener("pointermove", move);
-  window.addEventListener("pointerup", up);
+/** Side panel widths: one shared resize handle (StudioResizeHandle), remembered in the layout cookie. */
+const panelWidths = reactive({ ...layoutPrefs.value.panelWidths });
+function savePanelWidths() {
+  updateLayoutPrefs({ panelWidths: { ...panelWidths } });
+}
+/** The viewer keeps at least this much room whatever the panels do. */
+function panelMax(own: keyof typeof panelWidths): number {
+  const others = (projectId.value && projectPanelOpen.value ? panelWidths.project : 0) + (soundsOpen.value ? panelWidths.sounds : 0) + (effectsOpen.value ? panelWidths.effects : 0) + panelWidths.inspector - panelWidths[own];
+  return window.innerWidth - others - 360;
 }
 // ---- scoring mode: picture events as markers (snap targets) + what each clip belongs to
 type ScoreMarker = { time: number; kind: "cut" | "click" | "cue" | "move" | "word" | "in"; label: string };
@@ -3781,6 +3767,7 @@ registerKeyboard({
         <aside
           v-if="projectId && projectPanelOpen && !previewing"
           class="shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
+          :style="{ width: `${panelWidths.project}px` }"
         >
           <ShellProjectPanel
             :project-id="projectId"
@@ -3789,6 +3776,7 @@ registerKeyboard({
             @add-component="(name) => addLayer('component', { componentName: name })"
           />
         </aside>
+        <StudioResizeHandle v-if="projectId && projectPanelOpen && !previewing" v-model="panelWidths.project" side="before" :min="PANEL_WIDTH_MIN.project" :max="() => panelMax('project')" :reset="PANEL_WIDTH_DEFAULTS.project" @end="savePanelWidths" />
 
         <main
           class="min-w-0 flex-1 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
@@ -4065,23 +4053,25 @@ registerKeyboard({
 
 
 
+        <StudioResizeHandle v-if="soundsOpen && !previewing" v-model="panelWidths.sounds" :min="PANEL_WIDTH_MIN.sounds" :max="() => panelMax('sounds')" :reset="PANEL_WIDTH_DEFAULTS.sounds" @end="savePanelWidths" />
         <aside
           v-if="soundsOpen && !previewing"
           class="relative shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
-          :style="{ width: `${soundsWidth}px` }"
+          :style="{ width: `${panelWidths.sounds}px` }"
         >
-          <!-- Drag the left edge to resize (remembered). -->
-          <div class="absolute inset-y-0 left-0 z-30 w-[5px] cursor-col-resize hover:bg-[var(--s-accent)]/40" title="Drag to resize" @pointerdown="onSoundsResize" @dblclick="soundsWidth = 720" />
           <SoundsPanel ref="soundsPanelRef" v-model:pins="soundPins" v-model:lanes="soundLanes" @place="(id: string) => onDropClip(selectedLayer?.track ?? null, currentTime, id)" @solo="onSoloSelectedTrack" :session-id="soundsSession ?? undefined" :editor="soundsEditor" :draft="soundsDraft" @close="toggleSounds" />
         </aside>
 
-        <aside v-if="effectsOpen && !previewing" class="w-[240px] shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]">
+        <StudioResizeHandle v-if="effectsOpen && !previewing" v-model="panelWidths.effects" :min="PANEL_WIDTH_MIN.effects" :max="() => panelMax('effects')" :reset="PANEL_WIDTH_DEFAULTS.effects" @end="savePanelWidths" />
+        <aside v-if="effectsOpen && !previewing" class="shrink-0 overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]" :style="{ width: `${panelWidths.effects}px` }">
           <EditorEffectsBrowser :presets="presets" @apply="(t: string) => addEffect(selectedIdsForEffects(), t)" @delete-preset="deletePreset" @close="effectsOpen = false" />
         </aside>
 
+        <StudioResizeHandle v-show="!previewing" v-model="panelWidths.inspector" :min="PANEL_WIDTH_MIN.inspector" :max="() => panelMax('inspector')" :reset="PANEL_WIDTH_DEFAULTS.inspector" @end="savePanelWidths" />
         <aside
           v-show="!previewing"
-          class="flex w-editor-panel shrink-0 flex-col overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
+          class="flex shrink-0 flex-col overflow-hidden rounded-[var(--s-r)] bg-[var(--s-tile)]"
+          :style="{ width: `${panelWidths.inspector}px` }"
           @dragover="onEffectDragOver"
           @drop="onEffectDrop($event, null)"
         >
@@ -4141,12 +4131,14 @@ registerKeyboard({
       </div>
 
       <template v-if="!previewing">
-        <div class="group relative h-[var(--s-gap)] shrink-0" title="Drag to resize timeline">
-          <div
-            class="absolute inset-x-0 -top-1.5 -bottom-1.5 z-10 cursor-ns-resize touch-none select-none"
-            @pointerdown="onTimelineResizePointerDown"
-          />
-        </div>
+        <StudioResizeHandle
+          v-model="timelineHeight"
+          axis="y"
+          :min="120"
+          :max="() => Math.max(160, (editorSplitRef?.clientHeight ?? 600) - 120)"
+          :reset="soundsOpen ? EDITOR_LAYOUT_DEFAULTS.soundTimelineHeight : EDITOR_LAYOUT_DEFAULTS.timelineHeight"
+          @end="(h: number) => updateLayoutPrefs(soundsOpen ? { soundTimelineHeight: h } : { timelineHeight: h })"
+        />
         <div v-if="mixerOpen" class="mb-[var(--s-gap)] h-[176px] shrink-0 overflow-hidden rounded-[var(--s-r)]">
           <EditorAudioMixer
             :layers="audioLayers"

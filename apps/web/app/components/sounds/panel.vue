@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useResizeObserver } from "@vueuse/core";
+import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
 /**
  * Sounds panel (editor): audition sounds for the film's sound moments with the keyboard. The selected moment
  * loops in the editor's own playback with the candidate swapped in (in memory, never saved); Enter puts it into the current pack (music: picked for the film)
@@ -511,6 +512,27 @@ onBeforeUnmount(() => editor.solo(null));
 
 // ---------------------------------------------------------------- picks + favorites
 
+const shortcutsOpen = ref(false);
+const SHORTCUTS: [string, string][] = [
+  ["↑ ↓", "listen to the next / previous"],
+  ["← →", "switch category"],
+  ["⏎", "place at the playhead"],
+  ["Space", "play the timeline"],
+  ["F", "favorite"],
+  ["X", "mark as bad"],
+  ["U", "undo bad"],
+  ["H", "show / hide bad sounds"],
+  ["T", "set type"],
+  ["B", "add to a pack"],
+  ["N", "save as pack"],
+  ["G", "same family"],
+  ["A", "all categories"],
+  ["D", "dry listen (without the film)"],
+  ["S", "solo the selected track"],
+  ["C", "listen again"],
+  ["/", "search"],
+  ["?", "this list"],
+];
 const flash = ref<string | null>(null);
 let flashTimer: ReturnType<typeof setTimeout> | null = null;
 function say(msg: string) {
@@ -722,6 +744,7 @@ function onKey(e: KeyboardEvent): boolean {
       else player.stop();
       return true;
     case "/": searchRef.value?.querySelector("input")?.focus(); return true;
+    case "?": shortcutsOpen.value = !shortcutsOpen.value; return true;
   }
   const l = k.toLowerCase();
   if (l === "f") return void toggleFavorite(), true;
@@ -808,8 +831,33 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
       <span class="text-[var(--s-bright)]">Sounds</span>
       <span class="size-[6px] rounded-full" :class="focused ? 'bg-[var(--s-accent)]' : 'bg-[var(--s-off)]'" :title="focused ? 'Keys go to the sounds panel' : 'Click the panel to use its keys'" />
       <span class="flex-1" />
-      <span class="text-[var(--s-dim)]">drag onto the timeline · ⏎ at the playhead</span>
-      <StudioButton variant="ghost" square aria-label="Close" @click="emit('close')"><StudioIcon name="close" /></StudioButton>
+      <span v-if="flash" class="min-w-0 truncate text-[var(--s-accent)]">{{ flash }}</span>
+      <PopoverRoot v-model:open="shortcutsOpen">
+        <PopoverTrigger as-child>
+          <StudioButton variant="ghost" square aria-label="Keyboard shortcuts" title="Keyboard shortcuts (?)">?</StudioButton>
+        </PopoverTrigger>
+        <PopoverPortal>
+          <PopoverContent
+            side="bottom"
+            align="end"
+            :side-offset="2"
+            :collision-padding="8"
+            data-ui="studio"
+            class="z-[1000] w-[230px] rounded-[var(--s-r-ctl)] bg-[var(--s-band)] p-[6px] shadow-[0_0_0_1px_var(--s-edge),0_6px_16px_#0008] outline-none"
+            @close-auto-focus.prevent="rootRef?.focus()"
+          >
+            <div class="mb-[4px] text-[var(--s-bright)]">Shortcuts</div>
+            <div class="grid grid-cols-[auto_1fr] items-center gap-x-[8px] gap-y-[3px] text-[var(--s-txt)]">
+              <template v-for="[k, label] in SHORTCUTS" :key="k">
+                <span class="justify-self-start"><SoundsKbd>{{ k }}</SoundsKbd></span>
+                <span>{{ label }}</span>
+              </template>
+            </div>
+            <div class="mt-[6px] text-[var(--s-dim)]">Drag a sound onto the timeline to place it.</div>
+          </PopoverContent>
+        </PopoverPortal>
+      </PopoverRoot>
+      <StudioButton variant="ghost" square aria-label="Close" title="Close" @click="emit('close')"><StudioIcon name="close" /></StudioButton>
     </div>
 
     <div v-if="loadError" class="p-[8px] text-[var(--s-danger)]">{{ loadError }}</div>
@@ -860,32 +908,34 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
       <div class="flex min-h-0 min-w-0 flex-1 flex-col">
       <!-- filters -->
       <div class="flex shrink-0 items-center gap-[4px] px-[6px] py-[4px]">
-        <div ref="searchRef" class="min-w-0 flex-1">
-          <StudioInput v-model="query" placeholder="Search  /">
-            <template #leading><StudioIcon name="search" /></template>
-          </StudioInput>
-        </div>
+        <UiTooltip label="Search" shortcut="/">
+          <div ref="searchRef" class="min-w-0 flex-1">
+            <StudioInput v-model="query" placeholder="Search">
+              <template #leading><StudioIcon name="search" /></template>
+            </StudioInput>
+          </div>
+        </UiTooltip>
         <StudioSegmented v-model="source" :options="SOURCES" />
-        <StudioButton :active="favOnly" square aria-label="Favorites only" @click="favOnly = !favOnly">★</StudioButton>
+        <UiTooltip label="Favorites only"><StudioButton :active="favOnly" square aria-label="Favorites only" @click="favOnly = !favOnly">★</StudioButton></UiTooltip>
       </div>
       <div class="flex shrink-0 flex-wrap items-center gap-[3px] px-[6px] pb-[4px]">
-        <button
-          v-for="c in CATS"
-          :key="c"
-          type="button"
-          class="h-[18px] cursor-default rounded-[3px] px-[6px] text-[11px] capitalize"
-          :class="category === c ? 'bg-[var(--s-accent)] text-black' : 'bg-[var(--s-inset)] text-[var(--s-txt)] hover:bg-[var(--s-inset-hover)]'"
-          @click="category = c; rootRef?.focus()"
-        >{{ c }}</button>
+        <UiTooltip v-for="c in CATS" :key="c" :label="`Show ${c === 'all' ? 'all sounds' : c}`" shortcut="← →">
+          <button
+            type="button"
+            class="h-[18px] cursor-default rounded-[3px] px-[6px] text-[11px] capitalize"
+            :class="category === c ? 'bg-[var(--s-accent)] text-black' : 'bg-[var(--s-inset)] text-[var(--s-txt)] hover:bg-[var(--s-inset-hover)]'"
+            @click="category = c; rootRef?.focus()"
+          >{{ c }}</button>
+        </UiTooltip>
       </div>
       <div class="flex h-[17px] shrink-0 items-center gap-[6px] bg-[var(--s-tile)] px-[6px] text-[11px] text-[var(--s-dim)]">
         <span class="capitalize text-[var(--s-txt)]">{{ family ?? (query ? "Search" : category) }}</span>
         <span class="s-num">{{ list.length }}</span>
         <span class="flex-1" />
-        <StudioButton v-if="family" variant="ghost" class="!h-[15px]" @click="family = null">G · clear ×</StudioButton>
-        <StudioButton v-else-if="!query" variant="ghost" :active="allCategories" class="!h-[15px]" @click="allCategories = !allCategories">A · all</StudioButton>
+        <UiTooltip v-if="family" label="Back to the category" shortcut="G"><StudioButton variant="ghost" class="!h-[15px]" @click="family = null">clear ×</StudioButton></UiTooltip>
+        <UiTooltip v-else-if="!query" label="Show every category" shortcut="A"><StudioButton variant="ghost" :active="allCategories" class="!h-[15px]" @click="allCategories = !allCategories">all</StudioButton></UiTooltip>
       </div>
-      <div ref="listRef" class="sounds-panel-list min-h-0 flex-1 overflow-y-auto bg-[var(--s-inset)]" :class="wide && 'is-wide'" @scroll.passive="onListScroll">
+      <div ref="listRef" class="sounds-panel-list min-h-0 flex-1 overflow-y-auto bg-[var(--s-inset)]" :class="wide ? 'is-wide' : rootWidth < 480 ? 'is-narrow' : rootWidth < 640 ? 'is-medium' : ''" @scroll.passive="onListScroll">
         <div v-if="!items.length" class="flex h-full items-center justify-center"><UiGridLoader /></div>
         <div :style="{ height: `${windowStart * ROW}px` }" aria-hidden="true" />
         <SoundsRow
@@ -903,28 +953,13 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
           @dblclick="pick()"
         >
           <template v-if="it.kind !== 'kit'" #actions>
-            <div class="w-[94px] shrink-0"><StudioSelect :model-value="it.category" :options="typeOptions" @update:model-value="(t) => setType(it, String(t))" /></div>
-            <div class="w-[86px] shrink-0" :title="packsOf(it.id).length ? `In: ${packsOf(it.id).join(', ')}` : 'Add to a pack'"><StudioSelect :model-value="undefined" :options="packOptionsFor(it)" :placeholder="packsOf(it.id).length ? `✓ ${packsOf(it.id).length === 1 ? packsOf(it.id)[0] : `${packsOf(it.id).length} packs`}` : '+ pack'" @update:model-value="(p) => intoPack(it, String(p))" /></div>
+            <UiTooltip label="Type" shortcut="T"><div class="w-[94px] shrink-0"><StudioSelect :model-value="it.category" :options="typeOptions" @update:model-value="(t) => setType(it, String(t))" /></div></UiTooltip>
+            <UiTooltip :label="packsOf(it.id).length ? `In: ${packsOf(it.id).join(', ')}` : 'Add to a pack'" shortcut="B"><div class="sr-pack w-[86px] shrink-0"><StudioSelect :model-value="undefined" :options="packOptionsFor(it)" :placeholder="packsOf(it.id).length ? `✓ ${packsOf(it.id).length === 1 ? packsOf(it.id)[0] : `${packsOf(it.id).length} packs`}` : '+ pack'" @update:model-value="(p) => intoPack(it, String(p))" /></div></UiTooltip>
           </template>
         </SoundsRow>
         <div :style="{ height: `${Math.max(0, list.length - windowEnd) * ROW}px` }" aria-hidden="true" />
       </div>
       </div>
-      </div>
-      <!-- hints -->
-      <div class="flex shrink-0 flex-wrap items-center gap-x-[9px] gap-y-[2px] border-t-2 border-[var(--s-frame)] px-[6px] py-[3px] text-[var(--s-dim)]">
-        <span class="flex items-center gap-[3px]"><SoundsKbd>↑↓</SoundsKbd> listen</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>←→</SoundsKbd> category</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>⏎</SoundsKbd> at playhead</span>
-        <span class="flex items-center gap-[3px]">drag → timeline</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>Space</SoundsKbd> play</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>F</SoundsKbd> fav</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>X</SoundsKbd> bad</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>T</SoundsKbd> type</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>B</SoundsKbd> to pack</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>G</SoundsKbd> family</span>
-        <span class="flex items-center gap-[3px]"><SoundsKbd>/</SoundsKbd> search</span>
-        <span v-if="flash" class="ml-auto text-[var(--s-accent)]">{{ flash }}</span>
       </div>
     </template>
       <div v-if="menu" class="absolute inset-x-[6px] top-[64px] z-20 flex max-h-[70%] flex-col overflow-hidden rounded-[4px] bg-[var(--s-band)] shadow-[0_8px_24px_rgba(0,0,0,0.5)] ring-1 ring-black/40">
@@ -959,5 +994,20 @@ const currentProgress = computed(() => (current.value && player.current.value?.i
 }
 .sounds-panel-list.is-wide :deep(.sound-row) {
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.45fr) 46px 64px 200px 186px;
+}
+/* Narrower panels drop columns instead of squeezing the name to nothing: family + tempo/key first, then the pack menu. */
+.sounds-panel-list.is-medium :deep(.sound-row) {
+  grid-template-columns: minmax(0, 1fr) 42px 72px 186px;
+}
+.sounds-panel-list.is-narrow :deep(.sound-row) {
+  grid-template-columns: minmax(0, 1fr) 40px 56px 94px;
+}
+.sounds-panel-list.is-medium :deep(.sr-family),
+.sounds-panel-list.is-medium :deep(.sr-meta),
+.sounds-panel-list.is-narrow :deep(.sr-family),
+.sounds-panel-list.is-narrow :deep(.sr-meta),
+.sounds-panel-list.is-narrow :deep(.sr-pack),
+.sounds-panel-list.is-narrow :deep(.sr-tag) {
+  display: none;
 }
 </style>

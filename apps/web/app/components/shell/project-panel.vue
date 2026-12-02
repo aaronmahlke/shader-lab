@@ -45,7 +45,7 @@ function onMenuCloseAutoFocus(id: string, e: Event) {
 </script>
 
 <template>
-  <div class="flex h-full w-[220px] flex-col">
+  <div class="flex h-full w-full flex-col">
     <div class="flex h-[var(--s-row)] shrink-0 items-center justify-between bg-[var(--s-band)] pr-[2px] pl-[6px]">
       <span>Project</span>
       <StudioButton variant="ghost" square aria-label="New composition" title="New composition" :disabled="busy" @click="create()">

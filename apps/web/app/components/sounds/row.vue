@@ -39,12 +39,12 @@ const loop = computed(() => item.tags.includes("loop"));
     <span class="flex min-w-0 items-center gap-[5px]">
       <span class="w-[9px] shrink-0 text-center text-[10px]" :class="favorite ? (selected ? '' : 'text-[var(--s-accent)]') : 'opacity-0'">★</span>
       <span class="min-w-0 truncate" :class="!selected && 'text-[var(--s-bright)]'">{{ item.name }}</span>
-      <span v-if="item.used" class="shrink-0 rounded-[2px] px-[3px] text-[10px] leading-[13px]" :class="selected ? 'bg-black/15' : 'bg-[var(--s-fill)] text-[var(--s-fill-txt)]'" title="Used in your own films">you</span>
-      <span v-if="loop" class="shrink-0 text-[10px]" :class="selected ? 'opacity-60' : 'text-[var(--s-dim)]'">loop</span>
+      <span v-if="item.used" class="sr-tag shrink-0 rounded-[2px] px-[3px] text-[10px] leading-[13px]" :class="selected ? 'bg-black/15' : 'bg-[var(--s-fill)] text-[var(--s-fill-txt)]'" title="Used in your own films">you</span>
+      <span v-if="loop" class="sr-tag shrink-0 text-[10px]" :class="selected ? 'opacity-60' : 'text-[var(--s-dim)]'">loop</span>
     </span>
-    <span class="min-w-0 truncate" :class="selected ? 'opacity-70' : 'text-[var(--s-dim)]'">{{ item.family }}</span>
+    <span class="sr-family min-w-0 truncate" :class="selected ? 'opacity-70' : 'text-[var(--s-dim)]'">{{ item.family }}</span>
     <span class="s-num text-right" :class="selected ? 'opacity-70' : 'text-[var(--s-value)]'">{{ len }}</span>
-    <span class="s-num truncate text-right" :class="selected ? 'opacity-70' : 'text-[var(--s-dim)]'">{{ [item.bpm || null, item.key].filter(Boolean).join(" · ") }}</span>
+    <span class="sr-meta s-num truncate text-right" :class="selected ? 'opacity-70' : 'text-[var(--s-dim)]'">{{ [item.bpm || null, item.key].filter(Boolean).join(" · ") }}</span>
     <span class="h-[13px]" :class="selected ? 'text-[var(--s-select-txt)]' : 'text-[var(--s-txt)]'">
       <SoundsWaveform :peaks="peaks" :progress="progress" />
     </span>

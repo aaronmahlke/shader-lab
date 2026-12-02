@@ -4,13 +4,19 @@ export type EditorLayoutPreferences = {
   soundTimelineHeight: number;
   timelinePxPerSecond: number;
   timelineSnapping: boolean;
+  /** Side panel widths (px), resized with the shared handle. */
+  panelWidths: PanelWidths;
 };
+export type PanelWidths = { project: number; sounds: number; effects: number; inspector: number };
+export const PANEL_WIDTH_DEFAULTS: PanelWidths = { project: 220, sounds: 720, effects: 240, inspector: 260 };
+export const PANEL_WIDTH_MIN: PanelWidths = { project: 160, sounds: 320, effects: 180, inspector: 240 };
 
 export const EDITOR_LAYOUT_DEFAULTS: EditorLayoutPreferences = {
   timelineHeight: 224,
   soundTimelineHeight: 460,
   timelinePxPerSecond: 96,
   timelineSnapping: true,
+  panelWidths: { ...PANEL_WIDTH_DEFAULTS },
 };
 
 const COOKIE_NAME = "shader-lab-editor-layout";
@@ -40,6 +46,12 @@ export function normalizeEditorLayoutPreferences(
     // Anything but an explicit false (e.g. cookies from before the field
     // existed) means snapping on.
     timelineSnapping: value?.timelineSnapping !== false,
+    panelWidths: Object.fromEntries(
+      (Object.keys(PANEL_WIDTH_DEFAULTS) as (keyof PanelWidths)[]).map((k) => {
+        const v = value?.panelWidths?.[k];
+        return [k, typeof v === "number" && Number.isFinite(v) ? Math.min(2000, Math.max(PANEL_WIDTH_MIN[k], Math.round(v))) : PANEL_WIDTH_DEFAULTS[k]];
+      }),
+    ) as PanelWidths,
   };
 }
 
