@@ -150,6 +150,9 @@ export type RenderPassType =
   | "layerComposite"
   | "layerComposite3d"
   | "fxGaussianBlur"
+  | "fxGlow"
+  | "fxShadow"
+  | "fxColor"
   | CameraPassType;
 
 /**

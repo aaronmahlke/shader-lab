@@ -132,6 +132,11 @@ function resolvePassUniformValues(
     if (fx && def) for (const p of def.params) out[`u_${p.name}`] = effectParam(layer, fx, p, ctx.getModulatedValue ?? null);
     out.u_blurScale = ctx.contentScale ?? 1;
     out.u_window = ctx.contentWindows?.get(pass.effectSourceId ?? "") ?? FULL_WINDOW;
+    // Directional blur: its direction follows the (animatable) angle.
+    if (fx?.type === "directionalBlur" && typeof out.u_angle === "number") {
+      const a = (out.u_angle * Math.PI) / 180;
+      out.u_direction = [Math.cos(a), -Math.sin(a)];
+    }
     return out;
   }
 

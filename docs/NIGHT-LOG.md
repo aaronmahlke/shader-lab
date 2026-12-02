@@ -25,6 +25,10 @@ Aaron asked: build overnight, prepare everything possible. Rules I kept: only my
    - Sound: `score kit --drop in:claim` warned that two cuts were off the beat → put shots on the bar grid → drop
      lands on the claim cut. Full render 300 frames in 6 s, QA clean (-14.1 LUFS, 3 cuts).
 
+3. **More effects** (Effects list + inspector + scene docs pick them up automatically): Glow, Drop Shadow,
+   Directional Blur, Color Correct. Effect passes no longer depend on param values at compile time (an animation
+   starting at 0 would never have shown). Verified each in a render.
+
 ## In progress
 
 ## Open / for Aaron

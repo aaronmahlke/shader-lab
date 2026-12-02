@@ -304,4 +304,4 @@ export { STBN_TEXTURE_PATH, stbnFrameIndex } from "./modulation/stbn";
  * Bump when rendering output changes for the same inputs (shaders, blur,
  * compositing): editors key cached frames on it so stale frames never show.
  */
-export const RENDER_ENGINE_VERSION = "2026-12-01.text-animators.1";
+export const RENDER_ENGINE_VERSION = "2026-12-02.more-effects.1";

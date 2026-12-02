@@ -24,6 +24,9 @@ import cameraDofFrag from "./layers/camera-dof.frag";
 import bloomPrefilterFrag from "./layers/bloom-prefilter.frag";
 import bloomDownFrag from "./layers/bloom-down.frag";
 import fxGaussianBlurFrag from "./layers/fx-gaussian-blur.frag";
+import fxGlowFrag from "./layers/fx-glow.frag";
+import fxShadowFrag from "./layers/fx-shadow.frag";
+import fxColorFrag from "./layers/fx-color.frag";
 import bloomUpFrag from "./layers/bloom-up.frag";
 import cameraCompositeFrag from "./layers/camera-composite.frag";
 import shapeFrag from "./layers/shape.frag";
@@ -75,6 +78,9 @@ export const FRAG_SHADERS: Record<
   bloomUp: bloomUpFrag,
   cameraComposite: cameraCompositeFrag,
   fxGaussianBlur: fxGaussianBlurFrag,
+  fxGlow: fxGlowFrag,
+  fxShadow: fxShadowFrag,
+  fxColor: fxColorFrag,
 };
 
 export const FULLSCREEN_VERT = fullscreenVert;

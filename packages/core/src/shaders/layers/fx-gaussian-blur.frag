@@ -28,7 +28,7 @@ vec4 fetchPremul(vec2 uv, float lod) {
 void main() {
   vec2 uv = gl_FragCoord.xy / u_resolution;
   // Radius in this buffer's px (a zoomed window magnifies the layer by 1/w).
-  float radiusPx = u_radius * u_blurScale / max(1e-4, (u_direction.x > 0.5 ? u_window.z : u_window.w));
+  float radiusPx = u_radius * u_blurScale / max(1e-4, abs(u_direction.x) * u_window.z + abs(u_direction.y) * u_window.w);
   float sigma = max(radiusPx / 2.0, 1e-3);
   float extent = 3.0 * sigma;
   float spacing = max(1.0, (2.0 * extent) / float(TAPS));

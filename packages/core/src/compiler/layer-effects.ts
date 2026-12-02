@@ -21,6 +21,46 @@ export const LAYER_EFFECTS: Record<string, EffectDef> = {
     description: "A smooth, even blur of the layer (two passes, true Gaussian).",
     params: [{ name: "radius", label: "Blurriness", default: 20, min: 0, max: 500, step: 0.5, unit: "px" }],
   },
+  directionalBlur: {
+    label: "Directional Blur",
+    group: "Blur & Sharpen",
+    description: "Blur along one direction (speed streaks, whip moves).",
+    params: [
+      { name: "radius", label: "Length", default: 30, min: 0, max: 500, step: 0.5, unit: "px" },
+      { name: "angle", label: "Direction", default: 0, min: -180, max: 180, step: 1, unit: "°" },
+    ],
+  },
+  glow: {
+    label: "Glow",
+    group: "Stylize",
+    description: "The layer's bright parts, blurred and added on top (light bleeding out).",
+    params: [
+      { name: "radius", label: "Radius", default: 30, min: 0, max: 300, step: 0.5, unit: "px" },
+      { name: "intensity", label: "Intensity", default: 1, min: 0, max: 4, step: 0.01 },
+      { name: "threshold", label: "Threshold", default: 0.5, min: 0, max: 1, step: 0.01 },
+    ],
+  },
+  dropShadow: {
+    label: "Drop Shadow",
+    group: "Stylize",
+    description: "A soft shadow of the layer's shape under it.",
+    params: [
+      { name: "opacity", label: "Opacity", default: 50, min: 0, max: 100, step: 1, unit: "%" },
+      { name: "distance", label: "Distance", default: 12, min: 0, max: 300, step: 0.5, unit: "px" },
+      { name: "angle", label: "Direction", default: 90, min: -180, max: 180, step: 1, unit: "°" },
+      { name: "radius", label: "Softness", default: 20, min: 0, max: 200, step: 0.5, unit: "px" },
+    ],
+  },
+  colorCorrect: {
+    label: "Color Correct",
+    group: "Color",
+    description: "Brightness, contrast and saturation of the layer.",
+    params: [
+      { name: "brightness", label: "Brightness", default: 0, min: -100, max: 100, step: 1 },
+      { name: "contrast", label: "Contrast", default: 0, min: -100, max: 100, step: 1 },
+      { name: "saturation", label: "Saturation", default: 0, min: -100, max: 100, step: 1 },
+    ],
+  },
 };
 
 export const effectParamName = (fx: LayerEffect, param: string) => `fx:${fx.id}:${param}`;
@@ -40,27 +80,32 @@ export const effectPassId = (layerId: string, fxId: string, step: string) => `${
  */
 export function emitLayerEffects(layer: LayerInstance, contentId: string, modFn: ModulationFn | null, out: RenderPass[], premultiplied: boolean): string {
   let input = contentId;
+  const pm = premultiplied ? 1 : 0;
+  const pass = (fx: LayerEffect, step: string, layerType: RenderPass["layerType"], from: string, uniforms: Record<string, unknown>, colorFrom?: string): string => {
+    const id = effectPassId(layer.id, fx.id, step);
+    out.push({ layerId: id, layerType, uniforms: { ...uniforms, u_premultiplied: pm }, inputLayerId: from, ...(colorFrom ? { colorSourceLayerId: colorFrom } : {}), sourceLayerId: layer.id, effectSourceId: contentId, effectId: fx.id, isOutput: false });
+    return id;
+  };
+  /** Two Gaussian passes (h, v) of `from`. */
+  const blur2 = (fx: LayerEffect, from: string) => pass(fx, "v", "fxGaussianBlur", pass(fx, "h", "fxGaussianBlur", from, { u_direction: [1, 0] }), { u_direction: [0, 1] });
   for (const fx of layer.effects ?? []) {
     if (fx.enabled === false) continue;
     const def = LAYER_EFFECTS[fx.type];
     if (!def) continue;
+    const p = (name: string) => effectParam(layer, fx, def.params.find((d) => d.name === name)!, modFn);
+    // Passes never depend on a param's value (params animate per frame; a radius of 0 is just a copy).
     if (fx.type === "gaussianBlur") {
-      const radius = effectParam(layer, fx, def.params[0]!, modFn);
-      if (radius <= 0.01) continue;
-      for (const dir of ["h", "v"] as const) {
-        const id = effectPassId(layer.id, fx.id, dir);
-        out.push({
-          layerId: id,
-          layerType: "fxGaussianBlur",
-          uniforms: { u_radius: radius, u_direction: dir === "h" ? [1, 0] : [0, 1], u_premultiplied: premultiplied ? 1 : 0 },
-          inputLayerId: input,
-          sourceLayerId: layer.id,
-          effectSourceId: contentId,
-          effectId: fx.id,
-          isOutput: false,
-        });
-        input = id;
-      }
+      input = blur2(fx, input);
+    } else if (fx.type === "directionalBlur") {
+      // u_direction is re-derived from the angle every frame (render-passes).
+      const a = (p("angle") * Math.PI) / 180;
+      input = pass(fx, "d", "fxGaussianBlur", input, { u_direction: [Math.cos(a), -Math.sin(a)] });
+    } else if (fx.type === "glow") {
+      input = pass(fx, "c", "fxGlow", blur2(fx, input), {}, input);
+    } else if (fx.type === "dropShadow") {
+      input = pass(fx, "c", "fxShadow", blur2(fx, input), {}, input);
+    } else if (fx.type === "colorCorrect") {
+      input = pass(fx, "c", "fxColor", input, {});
     }
   }
   return input;
