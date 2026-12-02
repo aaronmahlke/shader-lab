@@ -663,6 +663,20 @@ function onEffectDropOn(e: DragEvent, layerId: string) {
   effectDropId.value = null;
   emit("drop-effect", layerId, type);
 }
+/** A clip's volume keys as polyline points in its fade-SVG space (x: s from the clip's in, y: 0 top … 1 bottom). */
+function volumeLine(clip: LayerInstance): string | null {
+  const track = tracks.value.find((t) => t.layerId === clip.id && t.paramName === "volume" && t.enabled && t.keys.length);
+  if (!track) return null;
+  const a = layerInPoint(clip), b = layerOutPoint(clip), span = Math.max(1e-3, b - a);
+  const y = (db: number) => 1 - (Math.min(12, Math.max(-48, db)) + 48) / 60;
+  const steps = Math.max(2, Math.min(200, Math.round((span * pxPerSecond.value) / 3)));
+  const pts: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = a + (span * i) / steps;
+    pts.push(`${(t - a).toFixed(4)},${y(evaluatePropertyTrack(track, t, Number(clip.values.volume ?? 0))).toFixed(4)}`);
+  }
+  return pts.join(" ");
+}
 /** Sound mode tracks are taller by default (waveforms), like Ableton's arrangement. */
 const SOUND_ROW_H = 56;
 const trackRowH = (t: { height?: number }) =>
@@ -3857,6 +3871,8 @@ function selectAllLayers() {
                     <svg class="pointer-events-none absolute inset-0 h-full w-full" preserveAspectRatio="none" :viewBox="`0 0 ${Math.max(1e-3, layerOutPoint(clip) - layerInPoint(clip))} 1`" aria-hidden="true">
                       <polygon v-if="fadeOf(clip, 'fadeIn')" :points="`0,0 ${fadeOf(clip, 'fadeIn')},0 0,1`" fill="rgb(0 0 0 / 0.35)" />
                       <polygon v-if="fadeOf(clip, 'fadeOut')" :points="`${layerOutPoint(clip) - layerInPoint(clip) - fadeOf(clip, 'fadeOut')},0 ${layerOutPoint(clip) - layerInPoint(clip)},0 ${layerOutPoint(clip) - layerInPoint(clip)},1`" fill="rgb(0 0 0 / 0.35)" />
+                      <!-- Volume automation (sound mode, Ableton): the clip's volume keys as a line (top +12 dB, bottom -48 dB). -->
+                      <polyline v-if="soundMode && volumeLine(clip)" :points="volumeLine(clip)!" fill="none" stroke="rgb(255 255 255 / 0.85)" stroke-width="1.25" vector-effect="non-scaling-stroke" />
                     </svg>
                     <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ left: `${Math.max(0, fadeOf(clip, 'fadeIn') * pxPerSecond - 3)}px` }" title="Fade in" @pointerdown="onFadeHandleDown(clip, 'fadeIn', $event)" />
                     <div class="absolute top-0 z-[2] size-[7px] cursor-ew-resize rounded-[1px] bg-white/80 opacity-0 group-hover/bar:opacity-100" :style="{ right: `${Math.max(0, fadeOf(clip, 'fadeOut') * pxPerSecond - 3)}px` }" title="Fade out" @pointerdown="onFadeHandleDown(clip, 'fadeOut', $event)" />

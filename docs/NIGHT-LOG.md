@@ -46,6 +46,9 @@ Aaron asked: build overnight, prepare everything possible. Rules I kept: only my
    doesn't load under bun on this Mac (6 failed before tonight; the 7th is the new blur test, verified by renders
    instead). Typecheck clean (web, cli, scene, core sources).
 
+8. **Sound mode: volume automation on clips** (Ableton): a clip's volume keys draw as a line over its waveform
+   (top +12 dB, bottom −48 dB). Display only. Verified on the Kit test copy (pad / melody fade-outs).
+
 ## In progress
 
 ## Open / for Aaron
